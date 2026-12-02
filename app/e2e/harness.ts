@@ -188,7 +188,9 @@ export async function resizeWindow(
         win.once('leave-full-screen', () => resolve())
         win.setFullScreen(false)
       })
-      if (win.isMaximized()) await new Promise<void>((resolve) => {
+      // macOS can set the bounds of a zoomed window directly. Waiting for
+      // Electron's unmaximize event on that platform can stall indefinitely.
+      if (process.platform !== 'darwin' && win.isMaximized()) await new Promise<void>((resolve) => {
         win.once('unmaximize', () => resolve())
         win.unmaximize()
       })

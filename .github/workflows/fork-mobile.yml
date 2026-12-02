@@ -114,6 +114,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Select the iOS 27.0 SDK required by the pinned workload
+        run: |
+          set -euo pipefail
+          developer_dir=/Applications/Xcode_27.0.app/Contents/Developer
+          test "$(DEVELOPER_DIR="$developer_dir" xcrun --sdk iphoneos --show-sdk-version)" = 27.0
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
       - name: Build the iOS simulator app
         run: |
           set -euo pipefail

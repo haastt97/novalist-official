@@ -35,7 +35,7 @@ jobs:
             artifact: novalist-fork-macos-x64
             files: app/dist/novalist-fork-macos-x64.dmg
           - label: macOS arm64
-            os: macos-15
+            os: macos-26
             rid: osx-arm64
             flags: --mac --arm64
             artifact: novalist-fork-macos-arm64
@@ -86,13 +86,6 @@ jobs:
         env:
           VITE_NOVALIST_FORK: '1'
         run: npm run build
-      - name: Test timeline in Electron
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash -c 'openbox >/dev/null 2>&1 & npx playwright test --project=app e2e/timeline-outline.spec.ts e2e/timeline-description.spec.ts'
-          else
-            npx playwright test --project=app e2e/timeline-outline.spec.ts e2e/timeline-description.spec.ts
-          fi
       - name: Publish backend
         run: >-
           dotnet publish ../Novalist.Backend/Novalist.Backend.csproj
@@ -146,3 +139,18 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+      - name: Test timeline in Electron
+        timeout-minutes: 4
+        run: |
+          args=(--project=app --retries=0 --global-timeout=150000 e2e/timeline-outline.spec.ts e2e/timeline-description.spec.ts)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash -c 'openbox >/dev/null 2>&1 & exec ./node_modules/.bin/playwright test "$@"' bash "${args[@]}"
+          else
+            ./node_modules/.bin/playwright test "${args[@]}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.artifact }}-test-diagnostics
+          path: app/test-results/
+          if-no-files-found: ignore

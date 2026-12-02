@@ -101,16 +101,30 @@ jobs:
           -o dist-backend
       - name: Package without publishing
         run: npx electron-builder --config electron-builder.fork.yml ${{ matrix.flags }} -p never
+      - name: Mount the release disk image for the packaged test
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mountpoint="$RUNNER_TEMP/novalist-fork-dmg"
+          mkdir -p "$mountpoint"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "dist/novalist-fork-macos-$(node -p process.arch).dmg"
+          bundles=("$mountpoint"/*.app)
+          test "${#bundles[@]}" -eq 1
+          bundle="${bundles[0]}"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Contents/Info.plist")
+          test "$bundle_id" = com.novalist.fork
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Contents/Info.plist")
+          test -x "$bundle/Contents/MacOS/$executable"
+          echo "NOVALIST_E2E_PACKAGED_BIN=$bundle/Contents/MacOS/$executable" >> "$GITHUB_ENV"
       - name: Locate packaged executable
+        if: runner.os != 'macOS'
         run: |
           node <<'NODE'
           const { existsSync, appendFileSync } = require('node:fs')
           const { resolve } = require('node:path')
           const paths = process.platform === 'win32'
             ? ['dist/win-unpacked/novalist-fork.exe', 'dist/win-unpacked/Novalist Fork.exe']
-            : process.platform === 'darwin'
-              ? [`dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/novalist-fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/novalist-fork', `dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/Novalist Fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/Novalist Fork']
-              : ['dist/linux-unpacked/novalist-fork']
+            : ['dist/linux-unpacked/novalist-fork']
           const executable = paths.find(existsSync)
           if (!executable) throw new Error(`Packaged executable not found: ${paths.join(', ')}`)
           appendFileSync(process.env.GITHUB_ENV, `NOVALIST_E2E_PACKAGED_BIN=${resolve(executable)}\n`)
@@ -122,6 +136,11 @@ jobs:
           else
             npx playwright test --project=app e2e/packaged-smoke.spec.ts
           fi
+      - name: Unmount the test disk image
+        if: always() && runner.os == 'macOS'
+        run: |
+          mountpoint="$RUNNER_TEMP/novalist-fork-dmg"
+          if mount | grep -F " on $mountpoint "; then hdiutil detach "$mountpoint"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

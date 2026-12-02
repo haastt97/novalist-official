@@ -73,6 +73,13 @@ jobs:
         run: |
           npm ci
           npm version 3.9.0 --no-git-tag-version --allow-same-version
+      - name: Select the macOS 26 SDK for native speech
+        if: runner.os == 'macOS'
+        run: |
+          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
+          test -d "$developer_dir"
+          DEVELOPER_DIR="$developer_dir" xcrun --sdk macosx --show-sdk-version
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
       - name: Build debug backend for native tests
         run: dotnet build ../Novalist.Backend/Novalist.Backend.csproj -c Debug
       - name: Build fork renderer
@@ -102,7 +109,7 @@ jobs:
           const paths = process.platform === 'win32'
             ? ['dist/win-unpacked/novalist-fork.exe', 'dist/win-unpacked/Novalist Fork.exe']
             : process.platform === 'darwin'
-              ? [`dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/Novalist Fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/Novalist Fork']
+              ? [`dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/novalist-fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/novalist-fork', `dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/Novalist Fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/Novalist Fork']
               : ['dist/linux-unpacked/novalist-fork']
           const executable = paths.find(existsSync)
           if (!executable) throw new Error(`Packaged executable not found: ${paths.join(', ')}`)

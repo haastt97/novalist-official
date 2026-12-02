@@ -6,14 +6,16 @@ import { waitForAppReady } from './appReady'
 
 /** Launches the packaged .app (when present) and verifies the backend handshake. */
 
-const PACKAGED_BIN =
+const PACKAGED_BIN = process.env.NOVALIST_E2E_PACKAGED_BIN ?? (
   process.platform === 'win32'
     ? join('dist', 'win-unpacked', 'Novalist.exe')
     : process.platform === 'darwin'
       ? join('dist', `mac-${process.arch}`, 'Novalist.app', 'Contents', 'MacOS', 'Novalist')
       : join('dist', 'linux-unpacked', 'novalist')
+)
 
 test('packaged app boots and connects to its bundled backend', async () => {
+  if (process.env.NOVALIST_E2E_PACKAGED_BIN) expect(existsSync(PACKAGED_BIN), PACKAGED_BIN).toBe(true)
   test.skip(!existsSync(PACKAGED_BIN), 'packaged app not built')
   test.setTimeout(120_000)
   const workDir = mkdtempSync(join(tmpdir(), 'nl-pack-'))

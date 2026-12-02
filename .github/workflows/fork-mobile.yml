@@ -1,0 +1,138 @@
+name: Fork mobile builds
+
+on:
+  push:
+    branches: [fork-release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [android-x64, android-arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        id: dotnet
+        with:
+          dotnet-version: 10.0.303
+      - name: Select the installed .NET SDK
+        run: |
+          '{"sdk":{"version":"${{ steps.dotnet.outputs.dotnet-version }}","rollForward":"disable"}}' | Set-Content -LiteralPath global.json -Encoding utf8
+          dotnet --version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install Android workload
+        run: dotnet workload install maui-android --skip-manifest-update
+      - name: Install and build mobile renderer
+        working-directory: app
+        env:
+          VITE_NOVALIST_FORK: '1'
+        run: |
+          npm ci --no-audit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:mobile
+          exit $LASTEXITCODE
+      - name: Install Android SDK components
+        run: >-
+          dotnet build Novalist.Mobile/Novalist.Mobile.csproj -f net10.0-android
+          -c Release -r ${{ matrix.runtime }}
+          -t:InstallAndroidDependencies -p:AcceptAndroidSdkLicenses=True
+          -p:EnableImportApi=false -p:UseMonoRuntime=true -p:SelfContained=true
+          -p:AndroidSdkDirectory="$env:ANDROID_HOME" -p:JavaSdkDirectory="$env:JAVA_HOME"
+      - name: Publish candidate APK
+        run: >-
+          dotnet publish Novalist.Mobile/Novalist.Mobile.csproj -f net10.0-android
+          -c Release -r ${{ matrix.runtime }} -maxcpucount:1
+          -p:EnableImportApi=false -p:UseMonoRuntime=true -p:SelfContained=true
+          -p:ContinuousIntegrationBuild=true -p:DebugType=none
+          '-p:ApplicationTitle=Novalist Fork' -p:ApplicationId=com.novalist.fork
+          -p:ApplicationDisplayVersion=3.9.0-alpha -p:ApplicationVersion=3090001
+          -p:AndroidSdkDirectory="$env:ANDROID_HOME" -p:JavaSdkDirectory="$env:JAVA_HOME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: novalist-fork-android-candidate-${{ matrix.runtime }}
+          path: Novalist.Mobile/bin/Release/net10.0-android/${{ matrix.runtime }}/publish/com.novalist.fork-Signed.apk
+          if-no-files-found: error
+
+  emulator-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: novalist-fork-android-candidate-android-x64
+          path: candidate
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install candidate/com.novalist.fork-Signed.apk
+            adb shell monkey -p com.novalist.fork -c android.intent.category.LAUNCHER 1
+            sleep 15
+            adb shell pidof com.novalist.fork
+
+  ios-simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the iOS simulator app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          dotnet workload install maui-ios --version 10.0.401.1
+          npm --prefix app ci --no-audit
+          npm --prefix app run build:mobile
+          dotnet build Novalist.Mobile/Novalist.Mobile.csproj -f net10.0-ios \
+            -p:RuntimeIdentifier=iossimulator-arm64 -p:EnableCodeSigning=false
+      - name: Verify the app launches on an iOS simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for r, devices in runtimes.items() if ".iOS-27-" in r
+              for d in devices if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          bundle=$(find Novalist.Mobile/bin/Debug/net10.0-ios/iossimulator-arm64 -name Novalist.Mobile.app -type d -print -quit)
+          test -n "$bundle"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")
+          xcrun simctl install "$device" "$bundle"
+          xcrun simctl launch "$device" "$id"
+          sleep 5
+          xcrun simctl spawn "$device" launchctl list | grep -F "$id"

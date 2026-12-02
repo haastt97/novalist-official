@@ -1,0 +1,19 @@
+extends: ./electron-builder.yml
+appId: com.novalist.fork
+productName: Novalist Fork
+executableName: novalist-fork
+extraMetadata:
+  name: novalist-fork
+  desktopName: novalist-fork.desktop
+includePdb: false
+mac:
+  identity: null
+  notarize: false
+  artifactName: novalist-fork-macos-${arch}.${ext}
+win:
+  artifactName: novalist-fork-windows-${arch}-setup.${ext}
+nsis:
+  include: null
+linux:
+  artifactName: novalist-fork-linux-x64.${ext}
+  syncDesktopName: true

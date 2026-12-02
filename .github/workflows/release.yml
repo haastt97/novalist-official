@@ -18,6 +18,7 @@ env:
 jobs:
   require-green-ci:
     name: Require green CI for release commit
+    if: github.repository == 'Novalist-Project/novalist-official'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     outputs:

@@ -35,9 +35,18 @@ public sealed class MobileCollaborationHost(Func<object, CancellationToken, Task
     }
 }
 
+internal static class MobileAppIdentity
+{
+#if ANDROID && NOVALIST_FORK
+    public const string CallbackScheme = "com.novalist.fork";
+#else
+    public const string CallbackScheme = "com.novalist.app";
+#endif
+}
+
 internal sealed class MobileSignInBrowser : IHostedSignInBrowser
 {
-    public Uri RedirectUri { get; } = new("com.novalist.app:/oauth/callback");
+    public Uri RedirectUri { get; } = new($"{MobileAppIdentity.CallbackScheme}:/oauth/callback");
 
     public async Task<string> AuthenticateAsync(Uri authorizationUrl, CancellationToken ct)
     {

@@ -4,7 +4,10 @@ import react from '@vitejs/plugin-react'
 import { manualPlugin } from './build/manual-plugin'
 
 export default defineConfig(({ mode }) => {
-  const define = { __NOVALIST_STEAM_BUILD__: mode === 'steam' }
+  const define = {
+    __NOVALIST_STEAM_BUILD__: mode === 'steam',
+    __NOVALIST_FORK_BUILD__: process.env.VITE_NOVALIST_FORK === '1'
+  }
   return {
     main: {
       define,

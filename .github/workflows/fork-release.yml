@@ -1,0 +1,122 @@
+name: Fork desktop builds
+
+on:
+  push:
+    branches: [fork-release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ContinuousIntegrationBuild: 'true'
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  NOVALIST_E2E_ALLOW_DESKTOP: '1'
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            rid: win-x64
+            flags: --win --x64
+            artifact: novalist-fork-windows-x64
+            files: app/dist/novalist-fork-windows-x64-setup.exe
+          - label: macOS x64
+            os: macos-15-intel
+            rid: osx-x64
+            flags: --mac --x64
+            artifact: novalist-fork-macos-x64
+            files: app/dist/novalist-fork-macos-x64.dmg
+          - label: macOS arm64
+            os: macos-15
+            rid: osx-arm64
+            flags: --mac --arm64
+            artifact: novalist-fork-macos-arm64
+            files: app/dist/novalist-fork-macos-arm64.dmg
+          - label: Linux x64
+            os: ubuntu-22.04
+            rid: linux-x64
+            flags: --linux --x64
+            artifact: novalist-fork-linux-x64
+            files: |
+              app/dist/novalist-fork-linux-x64.AppImage
+              app/dist/novalist-fork-linux-x64.deb
+              app/dist/novalist-fork-linux-x64.rpm
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox dbus-x11 gnome-keyring libsecret-tools libglib2.0-bin libfuse2
+      - name: Install dependencies and set version
+        run: |
+          npm ci
+          npm version 3.9.0 --no-git-tag-version --allow-same-version
+      - name: Build debug backend for native tests
+        run: dotnet build ../Novalist.Backend/Novalist.Backend.csproj -c Debug
+      - name: Build fork renderer
+        env:
+          VITE_NOVALIST_FORK: '1'
+        run: npm run build
+      - name: Test timeline in Electron
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash -c 'openbox >/dev/null 2>&1 & npx playwright test --project=app e2e/timeline-outline.spec.ts e2e/timeline-description.spec.ts'
+          else
+            npx playwright test --project=app e2e/timeline-outline.spec.ts e2e/timeline-description.spec.ts
+          fi
+      - name: Publish backend
+        run: >-
+          dotnet publish ../Novalist.Backend/Novalist.Backend.csproj
+          -c Release -r ${{ matrix.rid }} --self-contained
+          -p:PublishSingleFile=true -p:DebugType=none -p:VersionPrefix=3.9.0 -p:VersionSuffix=
+          -o dist-backend
+      - name: Package without publishing
+        run: npx electron-builder --config electron-builder.fork.yml ${{ matrix.flags }} -p never
+      - name: Locate packaged executable
+        run: |
+          node <<'NODE'
+          const { existsSync, appendFileSync } = require('node:fs')
+          const { resolve } = require('node:path')
+          const paths = process.platform === 'win32'
+            ? ['dist/win-unpacked/novalist-fork.exe', 'dist/win-unpacked/Novalist Fork.exe']
+            : process.platform === 'darwin'
+              ? [`dist/mac-${process.arch}/Novalist Fork.app/Contents/MacOS/Novalist Fork`, 'dist/mac/Novalist Fork.app/Contents/MacOS/Novalist Fork']
+              : ['dist/linux-unpacked/novalist-fork']
+          const executable = paths.find(existsSync)
+          if (!executable) throw new Error(`Packaged executable not found: ${paths.join(', ')}`)
+          appendFileSync(process.env.GITHUB_ENV, `NOVALIST_E2E_PACKAGED_BIN=${resolve(executable)}\n`)
+          NODE
+      - name: Test packaged app and backend
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash -c 'openbox >/dev/null 2>&1 & npx playwright test --project=app e2e/packaged-smoke.spec.ts'
+          else
+            npx playwright test --project=app e2e/packaged-smoke.spec.ts
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error

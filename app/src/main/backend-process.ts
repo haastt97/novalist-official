@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { BackendRouter } from './backend-router'
 import type { RpcMessage } from '../shared/rpcFraming'
+import { isForkBuild } from '../shared/selfUpdatePolicy'
 
 type BackendChild = ChildProcessByStdio<Writable, Readable, Readable>
 
@@ -63,7 +64,7 @@ export class BackendProcess {
     const env = {
       ...process.env,
       NOVALIST_SETTINGS_DIR: preset ?? app.getPath('userData'),
-      ...(preset ? {} : { NOVALIST_ALLOW_LEGACY_MIGRATION: '1' }),
+      ...(!preset && !isForkBuild ? { NOVALIST_ALLOW_LEGACY_MIGRATION: '1' } : {}),
       // macOS only: the self-contained single-file backend extracts native libs
       // at startup. Its default target ($TMPDIR) is fine for the Developer ID
       // build, but under the Mac App Store sandbox it must live inside the app's

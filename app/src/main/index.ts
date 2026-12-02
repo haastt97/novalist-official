@@ -9,6 +9,7 @@ import {
   type WebContents
 } from 'electron'
 import { join } from 'node:path'
+import { isForkBuild } from '../shared/selfUpdatePolicy'
 import { detachedPaneQuery, normalizeDetachedPaneRequest, type DetachedPaneRequest } from '../shared/detachedPane'
 import { contentFromRequest, normalizePaneWindowContent, normalizeSavedPaneWindows, paneWindowLeaves, placePaneWindow, type PaneWindowContent, type PaneWindowPlacement, type SavedPaneWindow } from '../shared/paneWindows'
 import { PaneWindowRegistry } from './pane-windows'
@@ -47,7 +48,8 @@ if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore)
 
 // Name the app before anything reads it (menu/About/dock/window title) so the
 // UI never shows the default "Electron".
-app.setName('Novalist')
+app.setName(isForkBuild ? 'Novalist Fork' : 'Novalist')
+if (isForkBuild && process.platform === 'win32') app.setAppUserModelId('com.novalist.fork')
 
 // Menus drawn by Chromium mirror only when its own UI direction is right-to-left,
 // and that is read once at startup. So the direction the writer last used is
@@ -545,7 +547,7 @@ void app.whenReady().then(() => {
   installAppMenu(showMainWindow)
   // Registered on every start: an install, a move or a reinstall all leave the
   // registration pointing somewhere else or nowhere.
-  if (app.isPackaged) app.setAsDefaultProtocolClient(SCHEME)
+  if (app.isPackaged && !isForkBuild) app.setAsDefaultProtocolClient(SCHEME)
   // Dock icon for the dev run (packaged builds get it from the app bundle).
   if (process.platform === 'darwin' && !app.isPackaged) {
     const iconPath = resolveIconPath()

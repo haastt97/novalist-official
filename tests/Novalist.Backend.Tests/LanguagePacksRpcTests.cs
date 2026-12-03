@@ -10,7 +10,7 @@ namespace Novalist.Backend.Tests;
 /// What Novalist can read and write each language in, and the path a
 /// contributor takes to add one.
 ///
-/// Novalist bundles three interface languages and three analysis lexicons.
+/// Novalist bundles five interface languages and three analysis lexicons.
 /// Everything past that is a dropped-in file, so the surface that reports the
 /// gap honestly and lets it be filled without a restart is the feature.
 /// </summary>
@@ -55,13 +55,15 @@ public sealed class LanguagePacksRpcTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ArabicInterfaceDoesNotClaimAnAnalysisLexicon()
+    [Theory]
+    [InlineData("ar")]
+    [InlineData("ru")]
+    public void AnInterfaceOnlyLanguageDoesNotClaimAnAnalysisLexicon(string code)
     {
-        var arabic = Pack("ar");
+        var pack = Pack(code);
 
-        Assert.Equal("bundled", arabic.Interface);
-        Assert.Equal("missing", arabic.Lexicon);
+        Assert.Equal("bundled", pack.Interface);
+        Assert.Equal("missing", pack.Lexicon);
     }
 
     [Fact]

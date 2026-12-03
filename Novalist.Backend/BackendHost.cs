@@ -22,6 +22,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
     private readonly Speech.IAsyncSystemVoices? _systemVoices;
     private JsonRpc? _rpc;
     private Core.Services.AssetWatchService? _assetWatch;
+    private AudiobookRpc? _audiobookRpc;
 #if NOVALIST_COLLABORATION
     private HostedAccountRpc? _hostedAccounts;
     public ICollaborationHost? CollaborationHost { get; init; }
@@ -186,7 +187,8 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         rpc.AddLocalRpcTarget(new NarrationRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new VoiceEngineRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new DictationRpc(_workspace, _systemDictation ?? Dictation.SystemDictation.Create()), targetOptions);
-        rpc.AddLocalRpcTarget(new AudiobookRpc(_workspace), targetOptions);
+        _audiobookRpc = new AudiobookRpc(_workspace);
+        rpc.AddLocalRpcTarget(_audiobookRpc, targetOptions);
         rpc.AddLocalRpcTarget(new DashboardRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new ManuscriptRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new PlotRpc(_workspace), targetOptions);
@@ -298,6 +300,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         _workspace.HostedProjects?.Dispose();
 #endif
         _assetWatch?.Dispose();
+        _audiobookRpc?.Dispose();
         _importApi.Dispose();
         _rpc?.Dispose();
         _workspace.Dispose();
@@ -316,6 +319,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         _workspace.HostedProjects?.Dispose();
 #endif
         _assetWatch?.Dispose();
+        _audiobookRpc?.Dispose();
         await _importApi.DisposeAsync().ConfigureAwait(false);
         _rpc?.Dispose();
         _workspace.Dispose();

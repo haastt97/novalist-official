@@ -91,7 +91,7 @@ test('narration plays chunks before completion, joins them continuously and reus
           segment: { key: 'line', lineKey: 'line', text: 'Hello.', voiceId: 'voice' } as never
         }] })
         await store.getState().play()
-        const first = { early, chunks: starts.length, files, error: store.getState().readingError, heard: store.getState().heard.line }
+        const first = { early, chunks: starts.length, files, error: store.getState().readingError, heard: store.getState().heard['scene:line'] }
         await store.getState().play()
         return { decoded, states, first, gaps: starts.slice(1).map((time, i) => time - starts[i]), replayFiles: files, idle: !store.getState().preparing && store.getState().speaking === null }
       } finally {

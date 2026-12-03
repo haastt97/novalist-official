@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useBookScope, useProjectStore } from '../stores/projectStore'
+import { useBookScope, useProjectStore, type ProjectStateDto } from '../stores/projectStore'
 import { rpc } from '../rpc/client'
 
 import { useIsPhone } from './useIsPhone'
@@ -258,6 +258,7 @@ function binderDisplay(data: BinderData) {
   }
 
   /** Everything the writer pinned, in reading order, with its chapter. */
+  const pinnedChapters = chapters.filter((chapter) => chapter.isFavorite)
   const pinned = chapters.flatMap((chapter) =>
     chapter.scenes
       .filter((scene) => scene.isFavorite)
@@ -269,7 +270,13 @@ function binderDisplay(data: BinderData) {
       () => rpc.request('binder/pinScene', [chapterGuid, sceneId, next]))
   }
 
-  return { scenesOf, pinned, togglePin }
+  const toggleChapterPin = (chapterGuid: string, next: boolean): void => {
+    void rpc
+      .request<ProjectStateDto>('binder/pinChapter', [chapterGuid, next])
+      .then((state) => data.store.getState().applyState(state))
+  }
+
+  return { scenesOf, pinned, pinnedChapters, togglePin, toggleChapterPin }
 }
 
 export function useBinderState() {

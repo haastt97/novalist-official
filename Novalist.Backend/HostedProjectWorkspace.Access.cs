@@ -52,9 +52,26 @@ internal sealed partial class HostedProjectWorkspace
     internal async Task DeleteSharedProjectAsync(CancellationToken ct)
     {
         var runtime = RequireOwner();
-        await runtime.Session.Transport.DeleteProjectAsync(runtime.Access.ProjectId, ct);
+        var server = runtime.Access.Server;
+        var projectId = runtime.Access.ProjectId;
+        var deviceId = runtime.Device.Id;
+        var root = workspace.Projects.ProjectRoot;
+        await runtime.Session.Transport.DeleteProjectAsync(projectId, ct);
         await runtime.Session.Updates.PauseAsync(ct);
-        await workspace.DetachSharedScenesAsync();
+        await workspace.DetachSharedScenesAsync(flush: false);
+        if (root is not null)
+        {
+            DeleteIfExists(RegistryPath(root));
+            DeleteIfExists(MergeFile(root, ".base.zip"));
+            DeleteIfExists(MergeFile(root, ".base.json"));
+            DeleteIfExists(MergeFile(root, ".pending.json"));
+        }
+        await accessStore.RemoveAsync(server, projectId, deviceId, CancellationToken.None);
+    }
+
+    private static void DeleteIfExists(string path)
+    {
+        if (File.Exists(path)) File.Delete(path);
     }
 
     private Runtime RequireOwner()

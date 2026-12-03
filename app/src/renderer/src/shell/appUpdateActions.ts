@@ -1,14 +1,17 @@
 import type { AppUpdateState } from './appUpdateState'
 import { useExtensionsStore, type StoreUpdate } from '../stores/extensionsStore'
+import { useSettingsStore } from '../stores/settingsStore'
+import { extensionsAvailable } from '../views/extensions/ExtensionsUnavailable'
 import { flushWindowWrites } from './useWorkspaceWindow'
-import {
-  clearCloseBackupHandledForQuit, createCloseBackup, markCloseBackupHandledForQuit
-} from './useBackupScheduler'
 
 export async function runUpdateCheck(state: AppUpdateState, manual: boolean): Promise<void> {
   const { setAppUpdate, setExtUpdates, setUpdateOpen, installingRef, transferRef, launchTokenRef, checkingRef, setManualInstall, setChecking, setUpdateNotice, setUpdateError } = state
   if (manual) setUpdateOpen(true)
   if (checkingRef.current || transferRef.current || launchTokenRef.current || installingRef.current) return
+  const globalSettings = useSettingsStore.getState().view?.global
+  const shouldCheckApp = !window.novalist.selfUpdateDisabled && (manual || globalSettings?.checkForUpdates !== false)
+  const shouldCheckExt = extensionsAvailable() && (manual || globalSettings?.checkForExtensionUpdates !== false)
+  if (!shouldCheckApp && !shouldCheckExt) return
   checkingRef.current = true
   setManualInstall(false)
   setChecking(true)
@@ -16,14 +19,16 @@ export async function runUpdateCheck(state: AppUpdateState, manual: boolean): Pr
   const errors: string[] = []
   let app: AppUpdate | null = null
   let ext: StoreUpdate[] = []
-  if (!window.novalist.selfUpdateDisabled) {
+  if (shouldCheckApp) {
     try { app = await window.novalist.checkAppUpdate() }
     catch { errors.push('desktopRefresh.checkAppFailed') }
   }
-  try {
-    await useExtensionsStore.getState().checkStoreUpdates()
-    ext = useExtensionsStore.getState().storeUpdates
-  } catch { errors.push('desktopRefresh.checkExtensionsFailed') }
+  if (shouldCheckExt) {
+    try {
+      await useExtensionsStore.getState().checkStoreUpdates()
+      ext = useExtensionsStore.getState().storeUpdates
+    } catch { errors.push('desktopRefresh.checkExtensionsFailed') }
+  }
   setAppUpdate(app)
   setExtUpdates(ext)
   setUpdateError(errors.length ? { keys: errors } : null)
@@ -77,12 +82,10 @@ export async function installAppUpdate(state: AppUpdateState): Promise<void> {
   setInstalling(true)
   setUpdateError(null)
   try {
-    // Writing continues during download. Flush again after the explicit
-    // install action, and once more after the close backup.
+    // Flush this window first; launchAppUpdate then coordinates the full
+    // multi-window close preflight (flushing every detached window before the
+    // single close backup runs in stage='backup').
     await flushWindowWrites()
-    await createCloseBackup()
-    await flushWindowWrites()
-    markCloseBackupHandledForQuit()
     try {
       // The token-authenticated main-process call launches and quits as one
       // operation, so a Linux helper cannot be left waiting on a renderer
@@ -91,7 +94,6 @@ export async function installAppUpdate(state: AppUpdateState): Promise<void> {
     } catch (error) {
       launchTokenRef.current = null
       setReady(false)
-      clearCloseBackupHandledForQuit()
       throw error
     }
 

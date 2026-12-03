@@ -21,11 +21,12 @@ public sealed partial class ExtensionGalleryService
     public async Task<List<ExtensionUpdateInfo>> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         var updates = new List<ExtensionUpdateInfo>();
-        var index = await FetchGalleryIndexAsync(ct);
         var extensionsDir = GetExtensionsDirectory();
 
         if (!Directory.Exists(extensionsDir))
             return updates;
+
+        var index = await FetchGalleryIndexAsync(ct);
 
         foreach (var entry in index)
         {

@@ -53,7 +53,7 @@ public sealed record TokenContext
 /// </summary>
 public static partial class ExportTokens
 {
-    [GeneratedRegex(@"<\$([a-zA-Z]+)>")]
+    [GeneratedRegex(@"<\$([a-zA-Z]+)>|&lt;\$([a-zA-Z]+)&gt;", RegexOptions.IgnoreCase)]
     private static partial Regex TokenRegex();
 
     /// <summary>Every token this resolves, for documentation and for the UI.</summary>
@@ -68,7 +68,9 @@ public static partial class ExportTokens
     /// <summary>
     /// Replaces every token in <paramref name="text"/>. Tokens are matched
     /// case-insensitively, because a writer typing one in a hurry should not
-    /// have to remember which half of it was capitalised.
+    /// have to remember which half of it was capitalised. Both raw
+    /// <c>&lt;$token&gt;</c> and HTML-encoded <c>&amp;lt;$token&amp;gt;</c>
+    /// forms are resolved so tokens typed in the rich-text editor work in prose.
     /// </summary>
     public static string Resolve(string? text, TokenContext context)
     {
@@ -76,10 +78,18 @@ public static partial class ExportTokens
 
         return TokenRegex().Replace(text, match =>
         {
-            var value = Lookup(match.Groups[1].Value.ToLowerInvariant(), context);
+            var encoded = match.Groups[2].Success;
+            var name = (encoded ? match.Groups[2].Value : match.Groups[1].Value).ToLowerInvariant();
+            var value = Lookup(name, context);
             // Null means "not a token I know". Left as written, so a typo shows
             // up in the proof rather than quietly eating the words around it.
-            return value ?? match.Value;
+            if (value == null) return match.Value;
+            return encoded
+                ? value
+                    .Replace("&", "&amp;", StringComparison.Ordinal)
+                    .Replace("<", "&lt;", StringComparison.Ordinal)
+                    .Replace(">", "&gt;", StringComparison.Ordinal)
+                : value;
         });
     }
 

@@ -39,10 +39,11 @@ public sealed class AttachmentsRpc
     public async Task<AttachmentDto[]> AddAsync(string type, string id, string sourcePath, string? name = null)
     {
         var entity = await FindAsync(type, id) ?? throw Unknown(id);
+        EntitiesRpc.RefuseIfLocked(entity);
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
             throw new InvalidOperationException("No such file.");
 
-        var stored = await _entities.ImportAttachmentAsync(sourcePath);
+        var stored = await _entities.ImportAttachmentAsync(sourcePath, entity.IsWorldBible);
         AttachmentsOf(entity).Add(new EntityAttachment
         {
             Name = string.IsNullOrWhiteSpace(name) ? Path.GetFileName(sourcePath) : name.Trim(),
@@ -61,6 +62,7 @@ public sealed class AttachmentsRpc
     public async Task<AttachmentDto[]> AddLinkAsync(string type, string id, string url, string? name = null)
     {
         var entity = await FindAsync(type, id) ?? throw Unknown(id);
+        EntitiesRpc.RefuseIfLocked(entity);
         var trimmed = (url ?? string.Empty).Trim();
         if (trimmed.Length == 0) throw new InvalidOperationException("No address given.");
 
@@ -80,6 +82,7 @@ public sealed class AttachmentsRpc
         string type, string id, string attachmentId, string? name = null, string? note = null)
     {
         var entity = await FindAsync(type, id) ?? throw Unknown(id);
+        EntitiesRpc.RefuseIfLocked(entity);
         var attachment = AttachmentsOf(entity).FirstOrDefault(a => a.Id == attachmentId);
         if (attachment != null)
         {
@@ -102,6 +105,7 @@ public sealed class AttachmentsRpc
     public async Task<AttachmentDto[]> RemoveAsync(string type, string id, string attachmentId)
     {
         var entity = await FindAsync(type, id) ?? throw Unknown(id);
+        EntitiesRpc.RefuseIfLocked(entity);
         if (AttachmentsOf(entity).RemoveAll(a => a.Id == attachmentId) > 0) await SaveAsync(entity);
         return [.. AttachmentsOf(entity).Select(ToDto)];
     }

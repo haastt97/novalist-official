@@ -24,7 +24,7 @@ public sealed partial class Workspace
             binding.Metadata?.Kind == "codex" && binding.Key == "isWorld")) return null;
         var context = field.Session.Context;
         var resource = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"novalist:location-graph:v1:{context.ProjectId:N}"))[..16]);
-        var request = new FieldLeaseRequest(context.ProjectId, resource, context.Epoch, Guid.NewGuid());
+        var request = await field.Session.CreateFieldRequestAsync(resource, ct);
         var grant = await field.Session.AcquireFieldAsync(request, ct);
         if (!grant.Acquired)
         {

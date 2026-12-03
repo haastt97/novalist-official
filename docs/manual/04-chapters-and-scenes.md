@@ -16,7 +16,11 @@ The **Chapters** tab of the binder shows the active draft's structure as a tree:
 The tree supports:
 
 - **Drag to reorder** — drag a chapter onto another chapter to change chapter order and adopt its act on desktop. Drag a scene within its chapter to reorder it, or drop it onto another chapter (or one of that chapter's scenes) to move it there. Desktop moves use the same undo history as the writing workspace.
-- **Right-click context menus** — on desktop chapters: **Assign act**, **Rename Chapter**, **Delete**. Mobile retains **Rename Act** and its text field. On scenes: **Archive**, **Open in split**, **Rename**, **Delete**.
+- **Right-click context menus** — on desktop chapters: **Pin to top** / **Unpin**, **Assign act**, **Rename Chapter**, **Delete**. Mobile retains **Rename Act** and its text field. On scenes: **Pin to top** / **Unpin**, **Archive**, **Open in split**, **Rename**, **Delete**.
+
+### Pinning chapters and scenes
+
+Right-click any chapter or scene in the binder and choose **Pin to top** to keep it reachable in the **Pinned** section at the top of the binder tree regardless of sort order or how long the manuscript grows. Pinned chapters show a pin marker beside their title; clicking a pinned chapter expands it and opens its first scene. Right-click again and choose **Unpin** to remove it from the pinned list.
 
 ## Chapters
 

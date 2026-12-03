@@ -214,7 +214,8 @@ public partial class ExportService
             foreach (var section in sections)
             {
                 if (string.IsNullOrWhiteSpace(section.Content)
-                    || !options.IncludesSection(section.Title)) continue;
+                    || !options.IncludesSection(section.Title)
+                    || (options.ForReaders && section.ReaderHidden)) continue;
                 y += lineHeight * 0.5;
                 DrawHeading(section.Title, fieldIndent, blockFont);
                 DrawProse(section.Content, fieldIndent);
@@ -321,6 +322,16 @@ public partial class ExportService
                     var lo = content.Lore[i];
                     DrawEntity(group, i == 0, lo.Name, GenericFields(lo.Category, lo.Description, lo.CustomProperties, options),
                         lo);
+                }
+            }
+
+            foreach (var customGroup in content.CustomGroups)
+            {
+                var group = SectionHeading(customGroup.DisplayName);
+                for (var i = 0; i < customGroup.Entities.Count; i++)
+                {
+                    var entity = customGroup.Entities[i];
+                    DrawEntity(group, i == 0, entity.Name, CustomEntityFields(entity), entity);
                 }
             }
 

@@ -233,7 +233,7 @@ test('structural split captures only its scene and preserves nested rich blocks 
   const w = editor()
   const source = '<h2>Title</h2><p>A<strong>bold text</strong> end</p><ul><li>Later</li></ul>'
   w.setWritingProjection([scene('s1', '<p>Previous</p>'), scene('s2', source), scene('s3', '<p>Next</p>')], null)
-  const split = w.captureWritingSplit(point('s2', 10))
+  const split = w.captureWritingSplit(point('s2', 11))
   assert.equal(split.sourceHtml, source)
   assert.equal(split.beforeHtml, '<h2>Title</h2><p>A<strong>bold</strong></p>')
   assert.equal(split.afterHtml, '<p><strong> text</strong> end</p><ul><li>Later</li></ul>')

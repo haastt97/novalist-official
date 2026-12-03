@@ -69,6 +69,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The text column takes the whole card. Left to its own width it was only as
+   wide as its longest line, which made the span track below as long as the
+   title above it - and a track that changes length from card to card is not a
+   scale anything can be read against. */
+.timeline-event-body {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Source label pill shown next to the coloured dot. */
 .timeline-event-head {
   display: flex;
@@ -124,8 +133,8 @@
 /* Group scrolled to via Today / Pan / Jump. */
 .timeline-group.highlighted .timeline-group-label {
   color: var(--nl-accent);
-  border-left: 2px solid var(--nl-accent);
-  padding-left: var(--nl-space-sm);
+  border-inline-start: 2px solid var(--nl-accent);
+  padding-inline-start: var(--nl-space-sm);
 }
 
 /* Lanes: one row per value of whatever the timeline is split by, its events
@@ -245,6 +254,7 @@
   margin-top: var(--nl-space-tightest);
   border-radius: var(--nl-radius-pill);
   background: var(--nl-surface-input);
+  overflow: hidden;
 }
 
 .timeline-span-bar {

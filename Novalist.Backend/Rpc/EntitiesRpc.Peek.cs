@@ -300,7 +300,7 @@ public sealed partial class EntitiesRpc
                 entityRefRelationships.Add(new PeekRelationshipDto(label, targets.ToArray()));
             }
             else
-                props.Add(new PeekPropDto(label, pair.Value));
+                props.Add(new PeekPropDto(label, WikiRpc.FormatCustomFieldValue(def, pair.Value, _workspace.Settings.Settings.Language)));
         }
         foreach (var pair in entity.CustomProperties)
         {

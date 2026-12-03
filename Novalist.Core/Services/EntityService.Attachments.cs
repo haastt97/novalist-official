@@ -17,9 +17,14 @@ public partial class EntityService
     /// project has to stay portable when it is zipped or moved to another
     /// machine.
     /// </summary>
-    public async Task<string> ImportAttachmentAsync(string sourcePath)
+    public Task<string> ImportAttachmentAsync(string sourcePath)
+        => ImportAttachmentAsync(sourcePath, isWorldBible: false);
+
+    public async Task<string> ImportAttachmentAsync(string sourcePath, bool isWorldBible)
     {
-        var folder = Path.Combine(BookRoot, AttachmentFolder);
+        var useWorldBible = isWorldBible && WorldBibleRoot != null;
+        var baseRoot = useWorldBible ? WorldBibleRoot! : BookRoot;
+        var folder = Path.Combine(baseRoot, AttachmentFolder);
         await _files.CreateDirectoryAsync(folder);
 
         // The same file attached twice is one file. Matched on content rather
@@ -30,7 +35,7 @@ public partial class EntityService
         {
             if (string.Equals(Path.GetFullPath(existing), sourceFullPath, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(await ComputeFileHashAsync(existing), sourceHash, StringComparison.OrdinalIgnoreCase))
-                return Path.Combine(AttachmentFolder, Path.GetFileName(existing)).Replace('\\', '/');
+                return FormatStoredAttachmentPath(Path.GetFileName(existing), useWorldBible);
         }
 
         var destName = await UniqueFileNameAsync(folder, Path.GetFileName(sourcePath));
@@ -38,17 +43,37 @@ public partial class EntityService
         if (!string.Equals(Path.GetFullPath(destPath), sourceFullPath, StringComparison.OrdinalIgnoreCase))
             await _files.WriteBytesAsync(destPath, await _files.ReadBytesAsync(sourcePath));
 
-        return Path.Combine(AttachmentFolder, destName).Replace('\\', '/');
+        return FormatStoredAttachmentPath(destName, useWorldBible);
+    }
+
+    private string FormatStoredAttachmentPath(string fileName, bool useWorldBible)
+    {
+        var relative = Path.Combine(AttachmentFolder, fileName).Replace('\\', '/');
+        return useWorldBible
+            ? "./" + Path.Combine(Project.WorldBibleFolder, relative).Replace('\\', '/')
+            : relative;
     }
 
     /// <summary>Where attachments live inside a book.</summary>
     public const string AttachmentFolder = "Attachments";
 
     public string GetAttachmentFullPath(string relativePath)
+        => ResolveAttachmentPath(relativePath).FullPath;
+
+    public string ResolveProjectRelativeAttachment(string relativePath)
     {
-        if (_projectService.ProjectRoot == null)
-            throw new InvalidOperationException("No project loaded.");
-        return Path.Combine(BookRoot, relativePath);
+        var (projectRoot, full) = ResolveAttachmentPath(relativePath);
+        return Path.GetRelativePath(projectRoot, full).Replace('\\', '/');
+    }
+
+    private (string ProjectRoot, string FullPath) ResolveAttachmentPath(string relativePath)
+    {
+        var projectRoot = _projectService.ProjectRoot
+            ?? throw new InvalidOperationException("No project loaded.");
+        var normalized = relativePath.Replace('\\', '/');
+        if (normalized.StartsWith("./", StringComparison.Ordinal))
+            return (projectRoot, Path.Combine(projectRoot, normalized[2..]));
+        return (projectRoot, Path.Combine(BookRoot, normalized));
     }
 
     /// <summary>

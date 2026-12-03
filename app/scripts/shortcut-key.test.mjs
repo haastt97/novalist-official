@@ -99,11 +99,13 @@ test('shell matches, records and forwards Arabic save/find and custom bindings',
 test('both native paste paths retain directed quotations and lists', () => {
   const dom = new JSDOM()
   const document = dom.window.document
-  const window = { sanitizeSceneFragment(html) {
+  const window = { pastedSceneFragment(html) {
     const template = document.createElement('template')
     template.innerHTML = html
     return template.content
   } }
+  const styles = readFileSync(new URL('scene-html.js', root), 'utf8').match(/function pastedStyleValue\(style, property\) \{[\s\S]*?\n\}/)[0]
+  vm.runInNewContext(`${styles}\nwindow.pastedStyleValue = pastedStyleValue`, { window })
   for (const filename of ['clipboard-focus.js', 'manuscript-editor.js']) {
     const source = readFileSync(new URL(filename, root), 'utf8')
     const paste = source.match(/function sanitizePastedHtml\(html\) \{[\s\S]*?\n\}/)[0]

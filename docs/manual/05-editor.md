@@ -173,12 +173,14 @@ The [Exposé](32-expose.md) view has its own Title / Section / Body buttons, bec
 
 **Enter** starts a new paragraph; **Shift+Enter** starts a new line inside the same paragraph, for an address, a sign, a letter's closing or a line of verse. Every export keeps the difference: the new line stays a line break in the same paragraph, without the paragraph spacing or first-line indent a new paragraph gets, and is never flattened into a space. A heading is the one exception: a heading is a single line in Markdown and on the Normseiten grid, so a line break inside one becomes a space there. See [Export](20-export.md#line-breaks-inside-a-paragraph) for how each format writes it.
 
+To indent one line of dialogue, place the cursor before its opening quotation mark and press **Tab**. This inserts one tab character into the scene text. Press **Backspace** immediately afterward to remove it. When a completion, mention, or slash menu is open, **Tab** accepts the highlighted item.
+
 ## The editor context menu
 
 Right-click inside the text. The menu is about **the thing under the pointer**, which is what a right-click menu is for:
 
 - **Spelling and grammar suggestions** — on an underlined word or passage: the corrections, and **Add to Dictionary** for a name the spell check keeps flagging.
-- **Cut / Copy / Paste / Select All** — pasting strips foreign formatting and keeps only basic bold/italic/underline and alignment.
+- **Cut / Copy / Paste / Select All** — pasting strips foreign formatting and keeps only basic bold/italic/underline and alignment. Pasted text keeps the paragraphs it had where it was copied and gains none: words copied from the middle of a sentence join the sentence at the caret, and the line breaks a web page or a word processor uses to lay out its own markup do not arrive as blank lines.
 - **Peek at entity under caret** (`Ctrl+Shift+E`) — appears only when the caret is on a linked Codex name, and opens its [hover card](#entity-hover-cards). Hovering with the pointer still works; this is the way to reach the same card without one, which on a touch screen or by keyboard was previously not possible at all. It used to be a button on the writing bar that appeared and disappeared as the caret moved past names.
 
 Then two named submenus, so a family of commands sits behind its name rather than lengthening the list:
@@ -339,7 +341,7 @@ In [Settings](23-settings.md) → Editor:
 - **Page View** renders the editor as a book-style page (also toggleable under **Writing options** on the writing bar). The paper opens fitted to the pane. Zoom enlarges or reduces the whole sheet, preserving margins, line breaks and page breaks. Scroll horizontally if a magnified page exceeds the pane width.
 - Enabling **Book Width** applies the selected format's text measure or custom text-block width and uses **Book Font** and **Book Font Size**, just as in the previous scene editor. Turning it off restores **Editor Font** and **Editor Font Size**. Page View uses A4 paper by default. With Book Width enabled, it uses the selected book format or a sheet sized around your custom text block.
 - **Book Paragraph Spacing** adds book-like vertical spacing.
-- **Font Family** and **Font Size** control the regular editing view. New projects start on Newsreader at 17px — the app's own text face, bundled so it is always available — but the field takes any family installed on your machine.
+- **Font Family** and **Font Size** control the regular editing view. New projects start on Newsreader at 17px — the app's own text face, bundled so it is always available — but the field takes any family installed on your machine and suggests them all as you type. **Book Font** works the same way.
 
 All of this is purely visual — it doesn't change what gets exported. For export styling see [Export](20-export.md).
 

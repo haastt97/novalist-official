@@ -103,6 +103,11 @@ function playClip(name: string): Promise<void> {
   })
 }
 
+/** Globally unique composite key for one segment across scenes. */
+export function segmentCompositeKey(sceneId: string, key: string): string {
+  return `${sceneId}:${key}`
+}
+
 /** The reading as one run, in book order. */
 export function flatten(book: NarrationBook | null): ReadingStep[] {
   if (!book) return []
@@ -140,7 +145,7 @@ export async function performedReading(
   from: number
 ): Promise<void> {
   const reading = get().reading
-  const queue: (NarrationClip & { stream?: StreamingAudio })[] = []
+  const queue: (NarrationClip & { stream?: StreamingAudio; stepIndex?: number })[] = []
   const streams = new Set<StreamingAudio>()
   const audioContext: { current: AudioContext | null } = { current: null }
   try {
@@ -173,7 +178,8 @@ export async function performedReading(
         const generationStartedAt = performance.now()
         let stream: StreamingAudio | undefined
         let sequence = 0
-        const key = reading[at].segment.key
+        const firstStep = reading[at]
+        const key = firstStep.segment.key
         liveReading = { token, receive: (chunk) => {
           if (chunk.streamId !== streamId || chunk.key !== key) return
           try {
@@ -182,13 +188,13 @@ export async function performedReading(
               audioContext.current ??= new AudioContext({ sampleRate: chunk.sampleRate || 24000 })
               stream = new StreamingAudio(audioContext.current, generationStartedAt)
               streams.add(stream)
-              queue.push({ key, clip: '', durationMs: 0, error: null, stream })
+              queue.push({ key, clip: '', durationMs: 0, error: null, stream, stepIndex: at })
             }
             stream.append(chunk.audio)
           } catch (error) {
             const failure = error instanceof Error ? error : new Error('audio-stream-playback-failed')
             stream?.cancel(failure)
-            if (!stream) queue.push({ key, clip: null, durationMs: 0, error: failure.message })
+            if (!stream) queue.push({ key, clip: null, durationMs: 0, error: failure.message, stepIndex: at })
           }
         } }
         try {
@@ -213,18 +219,40 @@ export async function performedReading(
           break
         }
 
+        // Pair returned clips with their exact reading step index so identical
+        // lines in different scenes never collide or get dropped at window seams.
+        const windowEnd = Math.min(reading.length, at + size)
+        let cursor = at
+        let streamedClip: NarrationClip | undefined
+        const resolvedClips: (NarrationClip & { stepIndex?: number })[] = []
+        for (const clip of window.clips) {
+          let matchedIndex: number | undefined
+          for (let idx = cursor; idx < windowEnd; idx++) {
+            if (reading[idx].segment.key === clip.key) {
+              matchedIndex = idx
+              cursor = idx + 1
+              break
+            }
+          }
+          if (stream && !streamedClip && matchedIndex === at) {
+            streamedClip = clip
+            continue
+          }
+          resolvedClips.push({ ...clip, stepIndex: matchedIndex })
+        }
+
         if (stream) {
-          const complete = window.clips.find((clip) => clip.key === key)
-          if (!complete?.clip || complete.error) {
-            stream.cancel(new Error(complete?.error ?? 'incomplete-audio-stream'))
+          if (!streamedClip?.clip || streamedClip.error) {
+            stream.cancel(new Error(streamedClip?.error ?? 'incomplete-audio-stream'))
           } else {
             // Only the complete waveform becomes a reusable reference or cache
             // entry. Never replay the final clip after its chunks were heard.
-            set({ heard: { ...get().heard, [key]: complete.clip } })
+            const heardKey = segmentCompositeKey(firstStep.sceneId, key)
+            set({ heard: { ...get().heard, [heardKey]: streamedClip.clip } })
             stream.finish()
           }
         }
-        queue.push(...window.clips.filter((clip) => !stream || clip.key !== key))
+        queue.push(...resolvedClips)
         set({
           ready: {
             ...get().ready,
@@ -259,7 +287,9 @@ export async function performedReading(
       }
 
       const clip = queue.shift()!
-      const step = reading.find((s) => s.segment.key === clip.key)
+      const step = clip.stepIndex !== undefined
+        ? reading[clip.stepIndex]
+        : reading.find((s) => s.segment.key === clip.key)
       if (step) {
         set({
           speaking: {
@@ -282,7 +312,10 @@ export async function performedReading(
       // Remembered before it is played, so a delivery the writer liked can be
       // pointed at afterwards.
       if (!clip.stream) set({ preparing: false })
-      if (clip.clip) set({ heard: { ...get().heard, [clip.key]: clip.clip } })
+      if (clip.clip) {
+        const heardKey = step ? segmentCompositeKey(step.sceneId, clip.key) : clip.key
+        set({ heard: { ...get().heard, [heardKey]: clip.clip } })
+      }
 
       // The gap goes before the clip rather than after it, so a reading never
       // ends on silence and stopping is instant.

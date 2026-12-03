@@ -55,6 +55,8 @@ public sealed class EntityRenameService : IEntityRenameService
         {
             var touched = RetargetRelationships(c.Relationships, oldName, newName, report);
             touched |= RelinkSections(c.Sections, oldName, newName, report);
+            foreach (var ovr in c.ChapterOverrides)
+                touched |= RetargetRelationships(ovr.Relationships, oldName, newName, report);
             if (touched)
                 await _entityService.SaveCharacterAsync(c);
         }
@@ -64,7 +66,8 @@ public sealed class EntityRenameService : IEntityRenameService
     {
         foreach (var l in await _entityService.LoadLocationsAsync())
         {
-            var touched = RelinkSections(l.Sections, oldName, newName, report);
+            var touched = RetargetRelationships(l.Relationships, oldName, newName, report);
+            touched |= RelinkSections(l.Sections, oldName, newName, report);
             if (string.Equals(l.Parent, oldName, StringComparison.Ordinal))
             {
                 l.Parent = newName;
@@ -80,7 +83,9 @@ public sealed class EntityRenameService : IEntityRenameService
     {
         foreach (var i in await _entityService.LoadItemsAsync())
         {
-            if (RelinkSections(i.Sections, oldName, newName, report))
+            var touched = RetargetRelationships(i.Relationships, oldName, newName, report);
+            touched |= RelinkSections(i.Sections, oldName, newName, report);
+            if (touched)
                 await _entityService.SaveItemAsync(i);
         }
     }
@@ -89,7 +94,9 @@ public sealed class EntityRenameService : IEntityRenameService
     {
         foreach (var l in await _entityService.LoadLoreAsync())
         {
-            if (RelinkSections(l.Sections, oldName, newName, report))
+            var touched = RetargetRelationships(l.Relationships, oldName, newName, report);
+            touched |= RelinkSections(l.Sections, oldName, newName, report);
+            if (touched)
                 await _entityService.SaveLoreAsync(l);
         }
     }
@@ -137,9 +144,30 @@ public sealed class EntityRenameService : IEntityRenameService
         var touched = false;
         foreach (var r in relationships)
         {
-            if (string.Equals(r.Target, oldName, StringComparison.Ordinal))
+            if (string.Equals(r.Target.Trim(), oldName, StringComparison.Ordinal))
             {
                 r.Target = newName;
+                report.RelationshipsUpdated++;
+                touched = true;
+                continue;
+            }
+
+            if (!r.Target.Contains(',', StringComparison.Ordinal))
+                continue;
+
+            var parts = r.Target.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var rowChanged = false;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (string.Equals(parts[i], oldName, StringComparison.Ordinal))
+                {
+                    parts[i] = newName;
+                    rowChanged = true;
+                }
+            }
+            if (rowChanged)
+            {
+                r.Target = string.Join(", ", parts);
                 report.RelationshipsUpdated++;
                 touched = true;
             }

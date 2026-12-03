@@ -252,8 +252,11 @@ public sealed partial class HostServices :
             {
                 // An extension that throws while acting on its own wizard should
                 // not take the caller down with it.
+                var wizardId = definition.Id.StartsWith("entity.custom.", StringComparison.Ordinal)
+                    ? "entity.custom"
+                    : definition.Id;
                 Log.Warn(
-                    $"[Extensions] wizard {definition.Id} completion threw {ex.GetType().Name}");
+                    $"[Extensions] wizard {wizardId} completion threw {ex.GetType().Name}");
             }
         }
 

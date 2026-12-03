@@ -7,6 +7,9 @@ import { ResearchMetadata } from './ResearchMetadata'
 
 type ResearchViewState = ReturnType<typeof useResearchModel>
 
+const projectAssetUrl = (path: string): string =>
+  `novalist-project://nl/${path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`
+
 export function ResearchEditor({ selected, t, fetchingTitle, fetchLinkTitle, setConfirmDelete, isInbox, setFiling, markFiled, patchSelected, save, setLifecycle, removeTag, newTag, setNewTag, addTag, entityNames, unlinkEntity, linkEntity, allEntities, items, setSelectedId, toggleRelated, setItems }: { selected: NonNullable<ResearchViewState['selected']>; t: ResearchViewState['t']; fetchingTitle: ResearchViewState['fetchingTitle']; fetchLinkTitle: ResearchViewState['fetchLinkTitle']; setConfirmDelete: ResearchViewState['setConfirmDelete']; isInbox: ResearchViewState['isInbox']; setFiling: ResearchViewState['setFiling']; markFiled: ResearchViewState['markFiled']; patchSelected: ResearchViewState['patchSelected']; save: ResearchViewState['save']; setLifecycle: ResearchViewState['setLifecycle']; removeTag: ResearchViewState['removeTag']; newTag: ResearchViewState['newTag']; setNewTag: ResearchViewState['setNewTag']; addTag: ResearchViewState['addTag']; entityNames: ResearchViewState['entityNames']; unlinkEntity: ResearchViewState['unlinkEntity']; linkEntity: ResearchViewState['linkEntity']; allEntities: ResearchViewState['allEntities']; items: ResearchViewState['items']; setSelectedId: ResearchViewState['setSelectedId']; toggleRelated: ResearchViewState['toggleRelated']; setItems: ResearchViewState['setItems'] }): React.JSX.Element {
   const [previewError, setPreviewError] = useState<{ id: string; message: string } | null>(null)
   const titleBinding = metadataBinding(selected, 'title')
@@ -34,7 +37,10 @@ export function ResearchEditor({ selected, t, fetchingTitle, fetchLinkTitle, set
         {(selected.type === 'Link' || isFileType(selected.type)) && (
           <button
             className="dialog-button"
-            onClick={() => void window.novalist.openExternal(selected.content)}
+            onClick={() => {
+              if (selected.type === 'Link' && !/^https?:\/\//i.test(selected.content.trim())) return
+              void window.novalist.openExternal(selected.content.trim())
+            }}
           >
             <ExternalLink size={13} strokeWidth={2} /> {t('research.openExternal')}
           </button>
@@ -89,7 +95,7 @@ export function ResearchEditor({ selected, t, fetchingTitle, fetchLinkTitle, set
       {selected.type === 'Image' && selected.content.length > 0 && (
         <div className="research-preview">
           <img
-            src={`novalist-project://nl/${encodeURI(selected.content)}`}
+            src={projectAssetUrl(selected.content)}
             alt={selected.title}
           />
         </div>
@@ -100,7 +106,7 @@ export function ResearchEditor({ selected, t, fetchingTitle, fetchLinkTitle, set
       {selected.type === 'Pdf' && selected.content.length > 0 && (
         <object
           className="research-embed"
-          data={`novalist-project://nl/${encodeURI(selected.content)}`}
+          data={projectAssetUrl(selected.content)}
           type="application/pdf"
           aria-label={selected.title}
         >
@@ -111,14 +117,14 @@ export function ResearchEditor({ selected, t, fetchingTitle, fetchLinkTitle, set
         <audio
           className="research-audio"
           controls
-          src={`novalist-project://nl/${encodeURI(selected.content)}`}
+          src={projectAssetUrl(selected.content)}
         />
       )}
       {selected.type === 'Video' && selected.content.length > 0 && (
         <video
           className="research-embed"
           controls
-          src={`novalist-project://nl/${encodeURI(selected.content)}`}
+          src={projectAssetUrl(selected.content)}
         />
       )}
       {isFileType(selected.type) && selected.content.length > 0 && (

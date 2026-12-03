@@ -23,6 +23,8 @@ public sealed partial class ExtensionGalleryService
         Directory.CreateDirectory(_downloadDir);
 
         var fileName = Path.GetFileName(new Uri(release.ZipDownloadUrl).AbsolutePath);
+        if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or ".." || fileName.Contains(':'))
+            throw new InvalidOperationException("Invalid extension download filename.");
         var filePath = Path.Combine(_downloadDir, fileName);
 
         // Skip if already downloaded with correct size
@@ -60,10 +62,22 @@ public sealed partial class ExtensionGalleryService
 
     // ── Install ───────────────────────────────────────────────────────
 
+    private string ResolveExtensionDirectory(string extensionId)
+    {
+        var root = Path.GetFullPath(GetExtensionsDirectory());
+        var invalid = string.IsNullOrWhiteSpace(extensionId) ||
+            extensionId.Contains('/') || extensionId.Contains('\\') || extensionId.Contains(':') ||
+            extensionId.TrimEnd('.', ' ').Length == 0;
+        var target = invalid ? root : Path.GetFullPath(Path.Combine(root, extensionId));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (invalid || !target.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, comparison))
+            throw new InvalidOperationException($"Invalid extension id: {extensionId}");
+        return target;
+    }
+
     public async Task InstallExtensionAsync(string zipPath, GalleryEntry entry, GalleryRelease release, CancellationToken ct = default)
     {
-        var extensionsDir = GetExtensionsDirectory();
-        var targetDir = Path.Combine(extensionsDir, entry.Id);
+        var targetDir = ResolveExtensionDirectory(entry.Id);
 
         // Try to remove existing installation; if files are locked (loaded DLLs),
         // fall through and overwrite in place instead.
@@ -92,11 +106,14 @@ public sealed partial class ExtensionGalleryService
                 if (string.IsNullOrEmpty(zipEntry.Name))
                     continue;
 
-                var destinationPath = Path.GetFullPath(Path.Combine(targetDir, zipEntry.FullName));
+                var entryName = zipEntry.FullName.Replace('\\', '/');
+                var destinationPath = Path.GetFullPath(Path.Combine(targetDir, entryName));
 
-                // Prevent path traversal attacks
+                // Prevent path traversal attacks and symlinks
                 if (!destinationPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir)) + Path.DirectorySeparatorChar,
-                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
+                    entryName.Contains(':') ||
+                    (zipEntry.ExternalAttributes >> 16 & 0xf000) == 0xa000)
                     throw new InvalidOperationException($"ZIP entry attempts path traversal: {zipEntry.FullName}");
 
                 // Ensure subdirectory exists
@@ -144,7 +161,7 @@ public sealed partial class ExtensionGalleryService
 
     public Task UninstallExtensionAsync(string extensionId, CancellationToken ct = default)
     {
-        var targetDir = Path.Combine(GetExtensionsDirectory(), extensionId);
+        var targetDir = ResolveExtensionDirectory(extensionId);
         if (Directory.Exists(targetDir))
             Directory.Delete(targetDir, true);
 

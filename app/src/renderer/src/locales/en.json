@@ -13,9 +13,16 @@
     "chapterActMoveHint": "Changing the act moves this chapter into that group. Manage acts in Plan → Structure.",
     "assignAct": "Assign act",
     "limitedRun": "Limited scene run",
-    "scope": "Scope", "scene": "Scene", "chapter": "Chapter", "manuscript": "Manuscript",
-    "words": "{{count}} words", "showWhole": "Show whole manuscript",
-    "empty": "No scenes in this writing scope.", "insertChapter": "Insert chapter"
+    "scope": "Scope",
+    "scene": "Scene",
+    "chapter": "Chapter",
+    "manuscript": "Manuscript",
+    "words": "{{count}} words",
+    "showWhole": "Show whole manuscript",
+    "empty": "No scenes in this writing scope.",
+    "insertChapter": "Insert chapter",
+    "words_one": "{{count}} word",
+    "words_other": "{{count}} words"
   },
   "collaboration": {
     "open": "Collaborate",
@@ -306,7 +313,9 @@
     "closePanel": "Return to writing",
     "binder": "Chapters and scenes",
     "inspector": "Scene context",
-    "notes": "Synopsis and notes"
+    "notes": "Synopsis and notes",
+    "words_one": "{{count}} word",
+    "words_other": "{{count}} words"
   },
   "bookshelf": {
     "loading": "Loading library…",
@@ -775,8 +784,12 @@
     "undoReplacement": "Undo replacement",
     "undone": "Replacement undone.",
     "snapshotRecovery": "To restore a scene, open Scene snapshots and choose its “Before find/replace” snapshot.",
-    "scopeProjection": "Current writing view", "previous": "Previous", "next": "Next", "replaceCurrent": "Replace current",
-    "replaceNotes": "Replace notes and synopses", "retryReplacement": "Retry replacement",
+    "scopeProjection": "Current writing view",
+    "previous": "Previous",
+    "next": "Next",
+    "replaceCurrent": "Replace current",
+    "replaceNotes": "Replace notes and synopses",
+    "retryReplacement": "Retry replacement",
     "failed": "Search or replacement failed: {{message}}",
     "title": "Find and Replace",
     "find": "Find",
@@ -904,7 +917,29 @@
     "recentProjects": "Recent Projects",
     "noRecentProjects": "No recent projects yet. Create or open a project to get started.",
     "removeFromList": "Remove from list",
-    "newProject": "New Project"
+    "newProject": "New Project",
+    "templates": {
+      "blank": {
+        "name": "Blank",
+        "description": "Start with an empty project."
+      },
+      "threeAct": {
+        "name": "Three-Act Novel",
+        "description": "Classic three-act structure with setup, confrontation, and resolution."
+      },
+      "saveTheCat": {
+        "name": "Save the Cat (15 beats)",
+        "description": "Blake Snyder's beat sheet structure."
+      },
+      "heroJourney": {
+        "name": "Hero's Journey",
+        "description": "Campbell-style 12-stage monomyth."
+      },
+      "nonFiction": {
+        "name": "Non-Fiction",
+        "description": "Introduction, parts, conclusion."
+      }
+    }
   },
   "settings": {
     "focus": "Focus",
@@ -1047,8 +1082,8 @@
     "grammarCheckApiKey": "LanguageTool Cloud API Key",
     "grammarCheckApiKeyDesc": "Your LanguageTool access token for Premium features. Stored in settings; do not share.",
     "grammarCheckGetApiKey": "Get API Key...",
-    "grammarCheckCredentialsValid": "✓ Premium account credentials validated",
-    "grammarCheckCredentialsInvalid": "✗ Invalid email, API key, or server unreachable",
+    "grammarCheckCredentialsValid": "Premium account credentials validated",
+    "grammarCheckCredentialsInvalid": "Invalid email, API key, or server unreachable",
     "grammarCheckCredentialsNotValidated": "Credentials not validated",
     "grammarCheckPickyMode": "Advanced Style Check (Picky Mode)",
     "grammarCheckPickyModeDesc": "Enables additional creative writing style, tone, and formatting rules.",
@@ -1080,8 +1115,8 @@
     "aiCopilotModelPlaceholder": "e.g. gpt-4o (empty = default)",
     "aiTestConnection": "Test Connection",
     "aiTesting": "Testing...",
-    "aiConnected": "✓ Connected",
-    "aiNotReachable": "✗ Not reachable",
+    "aiConnected": "Connected",
+    "aiNotReachable": "Not reachable",
     "aiParameters": "Generation Parameters",
     "aiTemperature": "Temperature",
     "aiContextLength": "Context Length (0 = default)",
@@ -1156,6 +1191,8 @@
     "contextualTipsDesc": "Shows short, dismissible tips when a feature such as Focus Peek first becomes available. Completed and dismissed tips stay out of the way.",
     "accessibleFont": "Editor typeface",
     "accessibleFontHint": "The list names faces chosen for readability — OpenDyslexic, Atkinson Hyperlegible, Lexend — alongside the usual ones. Novalist does not bundle them, so the face you pick has to be installed on this machine.",
+    "fontListInstalledHint": "The list holds every font installed on this computer. Clear the field, then type part of a name to narrow it.",
+    "fontListFallbackHint": "The list suggests common typefaces, which may not all be installed. You can type the name of any font this device has.",
     "useHighContrast": "Switch to the High Contrast theme",
     "highContrastHint": "A bundled theme with stronger separation between text and background. You can switch back under Appearance at any time.",
     "readAloudNoVoices": "Your system is not offering any speech voices to Novalist. See the note below on which kind to install.",
@@ -1369,7 +1406,7 @@
   "entityEditor": {
     "emptyState": "Select an entity from the panel to edit.",
     "save": "Save",
-    "close": "✕ Close",
+    "close": "Close",
     "basicInfo": "BASIC INFORMATION",
     "physicalAttributes": "PHYSICAL ATTRIBUTES",
     "relationships": "RELATIONSHIPS",
@@ -2031,7 +2068,8 @@
       "groupScene": "Scene",
       "groupCodex": "Codex",
       "noSuggestions": "No suggestions",
-      "auditionLine": "Hear this line"
+      "auditionLine": "Hear this line",
+      "dismiss": "Dismiss"
     },
     "linkPrompt": "Link address (leave empty to remove the link)",
     "contextMenu.insertImage": "Insert image"
@@ -2495,7 +2533,29 @@
     "formatWorldHtml": "Everything (browsable page)",
     "alsoInclude": "Also include these books",
     "forReaders": "For readers - leave out anything marked not for readers",
-    "formatAudiobook": "Audiobook"
+    "formatAudiobook": "Audiobook",
+    "presets": {
+      "default": {
+        "name": "Default",
+        "description": "Georgia 12pt, 1.5 line spacing — readable PDF/EPUB."
+      },
+      "shunnManuscript": {
+        "name": "Shunn Manuscript Format",
+        "description": "Industry-standard submission format: Courier 12pt, double-spaced, Shunn header."
+      },
+      "ebookFlow": {
+        "name": "Ebook Flow",
+        "description": "Tighter spacing for digital reading: Georgia 11pt, 1.4 line spacing, narrower margins."
+      },
+      "largePrint": {
+        "name": "Large Print",
+        "description": "16pt with generous leading and narrow margins, for a large-print edition."
+      },
+      "normseiten": {
+        "name": "Normseiten",
+        "description": "German standard pages: Courier New 12pt, 60 characters per line, 30 lines per page (DOCX only)."
+      }
+    }
   },
   "expose": {
     "chars": "{{value}} characters",
@@ -3503,13 +3563,30 @@
   },
   "structure": {
     "introduction": "Arrange acts, chapters, and scenes in reading order. Edit summaries here, then open a scene to continue writing.",
-    "selectChapter": "Select {{title}}", "move": "Move", "newScene": "New scene",
-    "chapterSummary": "Chapter summary", "addChapterSummary": "Add chapter summary", "inactive": "Inactive", "addSynopsis": "Add synopsis",
-    "destination": "Destination", "chooseDestination": "Choose a destination", "position": "Position", "inside": "Inside", "before": "Before", "after": "After",
-    "unassigned": "Unassigned chapters", "newAct": "New act", "chapters": "{{count}} chapters", "renameAct": "Rename act", "removeAct": "Remove act",
+    "selectChapter": "Select {{title}}",
+    "move": "Move",
+    "newScene": "New scene",
+    "chapterSummary": "Chapter summary",
+    "addChapterSummary": "Add chapter summary",
+    "inactive": "Inactive",
+    "addSynopsis": "Add synopsis",
+    "destination": "Destination",
+    "chooseDestination": "Choose a destination",
+    "position": "Position",
+    "inside": "Inside",
+    "before": "Before",
+    "after": "After",
+    "unassigned": "Unassigned chapters",
+    "newAct": "New act",
+    "chapters": "{{count}} chapters",
+    "renameAct": "Rename act",
+    "removeAct": "Remove act",
     "removeActMessage": "Remove this act? Its chapters stay in place as unassigned chapters.",
     "repairExplanation": "This book contains older act assignments that do not form ordered groups. Review the proposed grouping before changing the chapter order.",
-    "reviewGrouping": "Review act grouping", "currentOrder": "Current order", "proposedOrder": "Proposed order", "applyGrouping": "Apply grouping",
+    "reviewGrouping": "Review act grouping",
+    "currentOrder": "Current order",
+    "proposedOrder": "Proposed order",
+    "applyGrouping": "Apply grouping",
     "title": "Structure",
     "none": "No structure",
     "pickOne": "Pick a story structure and every one of its beats appears here, ready to be pointed at the scene that fulfils it.",
@@ -3534,7 +3611,25 @@
     "deleteStructure": "Delete this structure",
     "exportStructure": "Export as a file",
     "importStructure": "Import a structure",
-    "importTitle": "Choose a structure file"
+    "importTitle": "Choose a structure file",
+    "templates": {
+      "threeAct": {
+        "name": "Three-Act",
+        "description": "Setup → Confrontation → Resolution. 8 beats."
+      },
+      "saveTheCat": {
+        "name": "Save the Cat",
+        "description": "Blake Snyder's 15-beat structure."
+      },
+      "heroJourney": {
+        "name": "Hero's Journey",
+        "description": "Campbell-style 12-stage monomyth."
+      },
+      "sevenPoint": {
+        "name": "7-Point Story",
+        "description": "Dan Wells' 7-point structure."
+      }
+    }
   },
   "stateOverride": {
     "title": "How this changes through the story",
@@ -3916,7 +4011,8 @@
     "allThreads": "All threads",
     "pinned": "Pinned ({{count}})",
     "pin": "Pin to top",
-    "unpin": "Unpin"
+    "unpin": "Unpin",
+    "pinnedChapter": "Chapter"
   },
   "scratchpad": {
     "title": "Scratchpad",

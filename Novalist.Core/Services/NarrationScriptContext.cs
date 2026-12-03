@@ -9,6 +9,7 @@ public sealed record NarrationLanguageContext(
 /// <summary>Scene-level assignments retain their original dictionaries; a blank direction override still means explicitly neutral.</summary>
 public sealed record SceneNarrationSettings
 {
+    public string? SceneId { get; init; }
     public IReadOnlyDictionary<string, string>? SpeakerOverrides { get; init; }
     public IReadOnlyDictionary<string, string>? DirectionOverrides { get; init; }
     public string? Emotion { get; init; }

@@ -2,6 +2,9 @@ import { rpc } from '../rpc/client'
 import { useShellStore } from './shellStore'
 import { useSettingsStore } from './settingsStore'
 import { useCodexStore } from './codexStore'
+import { useWikiStore } from './wikiStore'
+import { useDialogueStore } from './dialogueStore'
+import { clearPendingStructure } from './writingStructure'
 import { flushPendingWrites } from './pendingWrites'
 import i18n from '../i18n'
 import { type ProjectStateDto, type ProjectState, type ProjectSlice } from './projectTypes'
@@ -86,6 +89,18 @@ export const createProjectWorkspaceActions: ProjectSlice<'applyWorkspaceSnapshot
     // so a remote cast scan cannot queue ahead of the first scene read.
     if (projectChanged || state.activeBookId !== prevBookId || resetEditors) {
       useCodexStore.setState({ selectedId: null, selectedRecord: null, entities: [] })
+      useWikiStore.setState({
+        index: null,
+        loading: false,
+        currentType: null,
+        currentId: null,
+        article: null,
+        articleLoading: false,
+        regenerating: false,
+        regenerateError: null
+      })
+      useDialogueStore.getState().reset()
+      clearPendingStructure()
       if (!window.novalist.isMobile && !deferHydration && state.isLoaded) void useCodexStore.getState().refresh().catch(() => {})
     }
   },
@@ -125,7 +140,7 @@ export const createProjectWorkspaceActions: ProjectSlice<'applyWorkspaceSnapshot
     await flushPendingWrites()
     await get().flushPendingSave()
     if (get().sceneConflict || Object.values(get().dirtyMap).some(Boolean)) throw new Error(i18n.t('update.sceneWriteConflict'))
-    get().applyState(await rpc.request<ProjectStateDto>('project/switchDraft', [draftId]))
+    get().applyState(await rpc.request<ProjectStateDto>('project/switchDraft', [draftId]), true)
   }),
 
   deleteDraft: (draftId) => runSceneContext(async () => {

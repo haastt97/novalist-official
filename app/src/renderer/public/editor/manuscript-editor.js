@@ -324,7 +324,7 @@ function onPaste(e) {
 
 function sanitizePastedHtml(html) {
     const tmp = document.createElement('div');
-    tmp.replaceChildren(window.sanitizeSceneFragment(html));
+    tmp.replaceChildren(window.pastedSceneFragment(html));
     const allElements = tmp.querySelectorAll('*');
     for (const el of allElements) {
         const tag = el.tagName.toLowerCase();
@@ -340,8 +340,10 @@ function sanitizePastedHtml(html) {
         if (/^(ltr|rtl|auto)$/.test(validDirection)) el.setAttribute('dir', validDirection);
         if (style) {
             const allowed = {};
-            if (/font-weight\s*:\s*bold/i.test(style)) allowed['font-weight'] = 'bold';
-            if (/font-style\s*:\s*italic/i.test(style)) allowed['font-style'] = 'italic';
+            const weight = window.pastedStyleValue(style, 'font-weight');
+            const numericWeight = Number.parseFloat(weight);
+            if (/^bold/i.test(weight) || (Number.isFinite(numericWeight) && numericWeight >= 600)) allowed['font-weight'] = 'bold';
+            if (/^italic/.test(window.pastedStyleValue(style, 'font-style'))) allowed['font-style'] = 'italic';
             if (/text-decoration\s*:\s*underline/i.test(style)) allowed['text-decoration'] = 'underline';
             const alignMatch = style.match(/text-align\s*:\s*(left|center|right|justify)/i);
             if (alignMatch) allowed['text-align'] = alignMatch[1];

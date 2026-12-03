@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCheck, ListChecks, Pencil, Plus } from 'lucide-react'
 import Markdown from 'react-markdown'
+import { externalMarkdownComponents } from './externalMarkdownLinks'
 import type { SceneNotesContext } from '../../../shared/sceneNotesProtocol'
 import { MarkdownEditor } from './MarkdownEditor'
 import { checklistProgress, normalizeChecklist, parseChecklist, preserveChecklistLineEndings, setChecklistDone, type ChecklistBlock } from './sceneChecklist'
@@ -18,7 +19,7 @@ function ChecklistBlocks({ blocks, onCheck, disclosure }: { blocks: ChecklistBlo
   const { t } = useTranslation()
   return <>{blocks.map((block) => {
     if (block.kind === 'text') return block.text.trim()
-      ? <div key={block.line} className="scene-checklist-prose"><Markdown skipHtml>{block.text.replace(/^[\t ]+/gm, '')}</Markdown></div> : null
+      ? <div key={block.line} className="scene-checklist-prose"><Markdown skipHtml components={externalMarkdownComponents}>{block.text.replace(/^[\t ]+/gm, '')}</Markdown></div> : null
     const hasDetails = block.children.some((child) => child.kind === 'item' || child.text.trim())
     const progress = checklistProgress(block.children)
     const key = disclosure.keys.get(block.line)!

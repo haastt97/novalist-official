@@ -1,10 +1,14 @@
 import { DesktopViewActions } from '../../shell/DesktopViewFrame'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FolderPlus, ImagePlus, LayoutGrid, List, Tag } from 'lucide-react'
 import { rpc } from '../../rpc/client'
+import { useProjectStore } from '../../stores/projectStore'
 import { useContentTransition } from '../../shell/useContentTransition'
 import { MotionPresence } from '../../shell/MotionPresence'
+import { dismissOnAndroidBack } from '../../mobile/backEvents'
+import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
+import { useWorkspaceDialogGuard } from '../../shell/useWorkspaceDialogGuard'
 import './library.css'
 
 interface GalleryImage {
@@ -21,16 +25,24 @@ interface GalleryCatalog {
   tags: string[]
 }
 
+type GalleryPrompt =
+  | { kind: 'collection'; img: GalleryImage; title: string; label: string; initialValue: string }
+  | { kind: 'tags'; img: GalleryImage; title: string; label: string; initialValue: string }
+
 const baseName = (p: string): string => p.split('/').pop() ?? p
 const stem = (p: string): string => {
   const name = baseName(p)
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(0, dot) : name
 }
-const src = (url: string): string => `novalist-project://nl/${encodeURI(url)}`
+const src = (url: string): string =>
+  `novalist-project://nl/${url.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`
 
 function useGallery() {
   const { t } = useTranslation()
+  const workspaceKey = useProjectStore(
+    (s) => `${s.projectPath ?? ''}|${s.activeBookId ?? ''}|${s.activeDraftId ?? ''}|${s.workspaceEpoch}`
+  )
   const [catalog, setCatalog] = useState<GalleryCatalog>({
     images: [],
     collections: [],
@@ -45,14 +57,24 @@ function useGallery() {
   const [lightbox, setLightbox] = useState<GalleryImage | null>(null)
   const lightboxRef = useRef<HTMLDialogElement>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; img: GalleryImage } | null>(null)
+  const [prompt, setPrompt] = useState<GalleryPrompt | null>(null)
 
-  const load = (): void => {
+  const load = useCallback((): void => {
     void rpc.request<GalleryCatalog>('gallery/catalog').then(setCatalog)
-  }
+  }, [])
 
   useEffect(() => {
-    load()
-  }, [])
+    let alive = true
+    setLightbox(null)
+    setMenu(null)
+    setPrompt(null)
+    void rpc.request<GalleryCatalog>('gallery/catalog').then((next) => {
+      if (alive) setCatalog(next)
+    })
+    return () => {
+      alive = false
+    }
+  }, [workspaceKey])
 
   useEffect(() => {
     if (lightbox) lightboxRef.current?.showModal()
@@ -82,17 +104,36 @@ function useGallery() {
   }
 
   const fileInto = (img: GalleryImage): void => {
-    const next = window.prompt(t('imageGallery.collectionPrompt'), img.collection)
-    if (next === null) return
-    void rpc.request<GalleryCatalog>('gallery/setCollection', [img.path, next]).then(setCatalog)
+    setPrompt({
+      kind: 'collection',
+      img,
+      title: t('imageGallery.fileInto'),
+      label: t('imageGallery.collectionPrompt'),
+      initialValue: img.collection
+    })
   }
 
   const retag = (img: GalleryImage): void => {
-    const next = window.prompt(t('imageGallery.tagsPrompt'), img.tags.join(', '))
-    if (next === null) return
-    void rpc
-      .request<GalleryCatalog>('gallery/setTags', [img.path, next.split(',')])
-      .then(setCatalog)
+    setPrompt({
+      kind: 'tags',
+      img,
+      title: t('imageGallery.retag'),
+      label: t('imageGallery.tagsPrompt'),
+      initialValue: img.tags.join(', ')
+    })
+  }
+
+  const submitPrompt = (value: string): void => {
+    const active = prompt
+    setPrompt(null)
+    if (!active) return
+    if (active.kind === 'collection') {
+      void rpc.request<GalleryCatalog>('gallery/setCollection', [active.img.path, value]).then(setCatalog)
+    } else {
+      void rpc
+        .request<GalleryCatalog>('gallery/setTags', [active.img.path, value.split(',')])
+        .then(setCatalog)
+    }
   }
 
   const openMenu = (e: React.MouseEvent, img: GalleryImage): void => {
@@ -102,11 +143,11 @@ function useGallery() {
 
   const menuActions = menu && galleryMenuActions(menu.img, t, fileInto, retag)
 
-  return { t, search, setSearch, catalog, collection, setCollection, tag, setTag, importImages, listView, setListView, filtered, images, query, setLightbox, openMenu, lightbox, lightboxRef, closeLightbox, menu, menuActions, setMenu }
+  return { t, search, setSearch, catalog, collection, setCollection, tag, setTag, importImages, listView, setListView, filtered, images, query, setLightbox, openMenu, lightbox, lightboxRef, closeLightbox, menu, menuActions, setMenu, prompt, setPrompt, submitPrompt }
 }
 
 export function GalleryView(): React.JSX.Element {
-  const { t, search, setSearch, catalog, collection, setCollection, tag, setTag, importImages, listView, setListView, filtered, images, query, setLightbox, openMenu, lightbox, lightboxRef, closeLightbox, menu, menuActions, setMenu } = useGallery()
+  const { t, search, setSearch, catalog, collection, setCollection, tag, setTag, importImages, listView, setListView, filtered, images, query, setLightbox, openMenu, lightbox, lightboxRef, closeLightbox, menu, menuActions, setMenu, prompt, setPrompt, submitPrompt } = useGallery()
   const galleryRef = useRef<HTMLDivElement>(null)
   useContentTransition(galleryRef, `${listView}:${collection}:${tag}`)
 
@@ -214,6 +255,77 @@ export function GalleryView(): React.JSX.Element {
           </div>
         </>
       )}</MotionPresence>
+      <MotionPresence>{prompt && (
+        <GalleryPromptDialog
+          title={prompt.title}
+          label={prompt.label}
+          initialValue={prompt.initialValue}
+          onSubmit={submitPrompt}
+          onCancel={() => setPrompt(null)}
+        />
+      )}</MotionPresence>
+    </div>
+  )
+}
+
+function GalleryPromptDialog({
+  title,
+  label,
+  initialValue,
+  onSubmit,
+  onCancel
+}: {
+  title: string
+  label: string
+  initialValue: string
+  onSubmit(value: string): void
+  onCancel(): void
+}): React.JSX.Element {
+  useWorkspaceDialogGuard()
+  const { t } = useTranslation()
+  const [value, setValue] = useState(initialValue)
+  const keyboard = useDialogKeyboard(onCancel)
+
+  return (
+    <div
+      className="dialog-overlay"
+      onPointerDown={(e) => e.target === e.currentTarget && onCancel()}
+    >
+      <div
+        className="dialog-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        ref={keyboard.ref}
+        onKeyDown={(event) => {
+          dismissOnAndroidBack(event, onCancel)
+          keyboard.onKeyDown(event)
+        }}
+      >
+        <div className="dialog-title">{title}</div>
+        <p className="settings-hint">{label}</p>
+        <input
+          className="dialog-input"
+          aria-label={label}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              e.stopPropagation()
+              onSubmit(value.trim())
+            }
+          }}
+        />
+        <div className="dialog-actions">
+          <button type="button" className="dialog-button" onClick={onCancel}>
+            {t('dialog.cancel')}
+          </button>
+          <button type="button" className="dialog-button primary" onClick={() => onSubmit(value.trim())}>
+            {t('dialog.save')}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

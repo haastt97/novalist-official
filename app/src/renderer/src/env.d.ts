@@ -19,6 +19,8 @@ declare module 'virtual:novalist-manual-images' {
 }
 
 interface Window {
+  /** Local Font Access; absent where the web view cannot list installed fonts. */
+  queryLocalFonts?: () => Promise<{ family: string }[]>
   HybridWebView?: { SendRawMessage?: (message: string) => void }
   __novalistRecv?: (base64: string) => string
   __novalistHostResult?: (base64: string) => string

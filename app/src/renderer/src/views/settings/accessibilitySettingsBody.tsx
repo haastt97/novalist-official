@@ -2,9 +2,10 @@ import { type SettingsBodyContext } from './settingsBodyContext'
 import { SettingInput, SettingNumber } from './SettingsInputs'
 
 export function accessibilitySettingsBody(context: SettingsBodyContext): React.ReactNode {
-  const { t, tipsEnabled, setTipsEnabled, eff, update, scopeFor } = context
+  const { t, tipsEnabled, setTipsEnabled, eff, update, scopeFor, fontDatalist, fontHint } = context
   return (
     <>
+      {fontDatalist}
       <div className="settings-desc">{t('settings.accessibilityDesc')}</div>
 
       <label className="relationships-toggle">
@@ -31,6 +32,7 @@ export function accessibilitySettingsBody(context: SettingsBodyContext): React.R
         onCommit={(v) => void update(scopeFor('editor'), { editorFontFamily: v })}
       />
       <div className="settings-hint">{t('settings.accessibleFontHint')}</div>
+      {fontHint}
 
       <label className="inspector-label" htmlFor="set-a11y-size">
         {t('settings.fontSize')}

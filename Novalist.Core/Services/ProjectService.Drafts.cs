@@ -180,7 +180,7 @@ public partial class ProjectService
         return safe + "-" + i;
     }
 
-    private async Task CopyDraftTreeAsync(string srcRoot, string dstRoot)
+    private async Task CopyDraftTreeAsync(string srcRoot, string dstRoot, bool isDraftRoot = true)
     {
         // Recursive copy. Files only — sub-dirs walked manually using IFileService.
         var dirs = await _fileService.GetDirectoriesAsync(srcRoot);
@@ -195,9 +195,11 @@ public partial class ProjectService
         foreach (var d in dirs)
         {
             var name = _fileService.GetFileName(d);
+            if (isDraftRoot && string.Equals(name, "Canvases", StringComparison.OrdinalIgnoreCase))
+                continue;
             var targetDir = _fileService.CombinePath(dstRoot, name);
             await _fileService.CreateDirectoryAsync(targetDir);
-            await CopyDraftTreeAsync(d, targetDir);
+            await CopyDraftTreeAsync(d, targetDir, isDraftRoot: false);
         }
     }
 }

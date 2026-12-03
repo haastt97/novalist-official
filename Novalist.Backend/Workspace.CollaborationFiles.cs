@@ -29,7 +29,7 @@ public sealed partial class Workspace
             sharedDiskFiles = await ReadSharedFilesAsync(sharedRoot ?? throw new InvalidOperationException("The shared project is closed."), ct);
             await files.StartAsync(baseline, state, ct);
             sharedDiskFiles = await ReadSharedFilesAsync(sharedRoot ?? throw new InvalidOperationException("The shared project is closed."), ct);
-            await TrackOpenedChangesAsync(baseline, opened, ct);
+            if (opened.Count > 0) TrackOpenedChanges(await files.SnapshotAsync(ct), opened);
         }
         catch
         {
@@ -54,15 +54,18 @@ public sealed partial class Workspace
         return changed;
     }
 
-    /// <summary>Records each opened change as an unflushed local write against the installed
-    /// checkpoint, so the next flush publishes it like any other edit instead of keeping it
-    /// on this machine only.</summary>
-    private async Task TrackOpenedChangesAsync(IReadOnlyDictionary<string, byte[]> checkpoint, IReadOnlyList<string> opened, CancellationToken ct)
+    /// <summary>Records each opened change as an unflushed local write against the current
+    /// canonical shared files, so the next flush publishes it like any other edit instead of
+    /// keeping it on this machine only.</summary>
+    private void TrackOpenedChanges(IReadOnlyDictionary<string, byte[]> canonical, IReadOnlyList<string> opened)
     {
         foreach (var path in opened)
         {
-            sharedPendingWrites[path] = sharedDiskFiles.GetValueOrDefault(path);
-            if (checkpoint.TryGetValue(path, out var installed)) sharedDiskFiles[path] = await SharedProjectFiles.FilterContentAsync(path, installed, ct);
+            var baseline = canonical.GetValueOrDefault(path);
+            var current = sharedDiskFiles.GetValueOrDefault(path);
+            if (SameSharedFileContent(path, baseline, current)) continue;
+            sharedPendingWrites[path] = current;
+            if (baseline is not null) sharedDiskFiles[path] = baseline;
             else sharedDiskFiles.Remove(path);
         }
     }
@@ -156,11 +159,11 @@ public sealed partial class Workspace
         await FileService.WriteBytesAsync(path, content);
     }
 
-    private async Task DetachSharedProjectFilesAsync()
+    private async Task DetachSharedProjectFilesAsync(bool flush = true)
     {
         if (sharedProjectFiles is { } files)
         {
-            await FlushSharedProjectFilesAsync();
+            if (flush) await FlushSharedProjectFilesAsync();
             await files.DisposeAsync();
         }
         sharedProjectFiles = null;

@@ -5,16 +5,22 @@ import { startIdleBackups } from '../mobile/idleBackups'
 
 /** How often to ask the backend whether an interval backup is due. */
 const POLL_MS = 60_000
+/** Leave headroom inside the 15s close preflight so a huge archive cancels cleanly instead of blocking shutdown. */
+const CLOSE_BACKUP_TIMEOUT_MS = 12_000
 let closeBackupHandledForQuit = false
 
 /** Creates the normal close backup and waits for the backend to finish it. */
-export async function createCloseBackup(): Promise<void> {
+export async function createCloseBackup(timeoutMs = CLOSE_BACKUP_TIMEOUT_MS): Promise<void> {
   if (!useProjectStore.getState().projectName) return
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    await rpc.request('backup/create', ['close'])
+    await rpc.request('backup/create', ['close'], { signal: controller.signal })
   } catch {
-    // Backups are best-effort. A failed archive must not trap a writer in the
+    // Backups are best-effort. A failed or slow archive must not trap a writer in the
     // application after their live project data has already been saved.
+  } finally {
+    clearTimeout(timer)
   }
 }
 

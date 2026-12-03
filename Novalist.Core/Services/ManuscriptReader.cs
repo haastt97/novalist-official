@@ -59,12 +59,16 @@ public static partial class ManuscriptReader
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly XNamespace Text =
         "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
+    private static readonly XNamespace Style =
+        "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+    private static readonly XNamespace Fo =
+        "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 
     [GeneratedRegex(@"^\s*(\*\s*){3,}\s*$|^\s*#\s*$|^\s*-{3,}\s*$|^\s*_{3,}\s*$", RegexOptions.Compiled)]
     private static partial Regex SceneBreakRegex();
 
-    [GeneratedRegex(@"<[^>]+>", RegexOptions.Compiled)]
-    private static partial Regex TagRegex();
+    [GeneratedRegex(@"\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*]+?)\*", RegexOptions.Singleline)]
+    private static partial Regex MarkdownInlineRegex();
 
     /// <summary>Formats the importer can read, by extension.</summary>
     public static IReadOnlyList<string> SupportedExtensions { get; } =
@@ -116,15 +120,43 @@ public static partial class ManuscriptReader
         {
             // Deleted runs are text the author already removed; importing them
             // would resurrect cut prose.
-            var text = string.Concat(
-                p.Descendants(W + "t")
-                    .Where(t => !t.Ancestors(W + "del").Any())
-                    .Select(t => t.Value));
+            var runs = new List<ImportedTextRun>();
+            foreach (var r in p.Descendants(W + "r").Where(r => !r.Ancestors(W + "del").Any()))
+            {
+                var rPr = r.Element(W + "rPr");
+                var bold = IsDocxFlagOn(rPr, "b");
+                var italic = IsDocxFlagOn(rPr, "i");
+                var strike = IsDocxFlagOn(rPr, "strike");
+                var sb = new StringBuilder();
+                foreach (var child in r.Elements())
+                {
+                    if (child.Name == W + "t")
+                        sb.Append(child.Value);
+                    else if (child.Name == W + "br" && child.Attribute(W + "type")?.Value is not ("page" or "column"))
+                        sb.Append('\n');
+                    else if (child.Name == W + "cr")
+                        sb.Append('\n');
+                    else if (child.Name == W + "tab")
+                        sb.Append('\t');
+                }
+                if (sb.Length > 0)
+                    runs.Add(new ImportedTextRun(sb.ToString(), Bold: bold, Italic: italic, Strike: strike));
+            }
 
-            paragraphs.Add(Build(text, HeadingLevelFromDocxStyle(p)));
+            paragraphs.Add(BuildFromRuns(runs, HeadingLevelFromDocxStyle(p)));
         }
 
         return Done(paragraphs, "docx");
+    }
+
+    private static bool IsDocxFlagOn(XElement? rPr, string name)
+    {
+        var el = rPr?.Element(W + name);
+        if (el == null) return false;
+        var val = el.Attribute(W + "val")?.Value;
+        return val == null
+            || (!val.Equals("0", StringComparison.Ordinal)
+                && !val.Equals("false", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -158,6 +190,7 @@ public static partial class ManuscriptReader
         using var stream = entry.Open();
         var document = XDocument.Load(stream);
 
+        var styles = ParseOdtStyles(document);
         var paragraphs = new List<ImportedParagraph>();
         foreach (var node in document.Descendants()
             .Where(e => e.Name == Text + "p" || e.Name == Text + "h"))
@@ -166,10 +199,73 @@ public static partial class ManuscriptReader
                 && int.TryParse((string?)node.Attribute(Text + "outline-level"), out var parsed)
                 ? parsed
                 : 0;
-            paragraphs.Add(Build(node.Value, level));
+            var runs = new List<ImportedTextRun>();
+            CollectOdtRuns(node, styles, false, false, false, runs);
+            paragraphs.Add(BuildFromRuns(runs, level));
         }
 
         return Done(paragraphs, "odt");
+    }
+
+    private static Dictionary<string, (bool Bold, bool Italic, bool Strike)> ParseOdtStyles(XDocument document)
+    {
+        var result = new Dictionary<string, (bool, bool, bool)>(StringComparer.Ordinal);
+        foreach (var style in document.Descendants(Style + "style"))
+        {
+            var name = (string?)style.Attribute(Style + "name");
+            var props = style.Element(Style + "text-properties");
+            if (string.IsNullOrEmpty(name) || props == null) continue;
+            var bold = string.Equals((string?)props.Attribute(Fo + "font-weight"), "bold", StringComparison.OrdinalIgnoreCase);
+            var italic = string.Equals((string?)props.Attribute(Fo + "font-style"), "italic", StringComparison.OrdinalIgnoreCase);
+            var strikeAttr = (string?)props.Attribute(Style + "text-line-through-style");
+            var strike = !string.IsNullOrEmpty(strikeAttr) && !strikeAttr.Equals("none", StringComparison.OrdinalIgnoreCase);
+            if (bold || italic || strike)
+                result[name] = (bold, italic, strike);
+        }
+        return result;
+    }
+
+    private static void CollectOdtRuns(
+        XElement element,
+        IReadOnlyDictionary<string, (bool Bold, bool Italic, bool Strike)> styles,
+        bool bold, bool italic, bool strike,
+        List<ImportedTextRun> runs)
+    {
+        foreach (var child in element.Nodes())
+        {
+            if (child is XText textNode)
+            {
+                if (textNode.Value.Length > 0)
+                    runs.Add(new ImportedTextRun(textNode.Value, Bold: bold, Italic: italic, Strike: strike));
+                continue;
+            }
+            if (child is not XElement el) continue;
+
+            if (el.Name == Text + "line-break")
+                runs.Add(new ImportedTextRun("\n", Bold: bold, Italic: italic, Strike: strike));
+            else if (el.Name == Text + "s")
+            {
+                var count = int.TryParse((string?)el.Attribute(Text + "c"), out var parsed) && parsed > 0 ? parsed : 1;
+                runs.Add(new ImportedTextRun(new string(' ', count), Bold: bold, Italic: italic, Strike: strike));
+            }
+            else if (el.Name == Text + "tab")
+                runs.Add(new ImportedTextRun("\t", Bold: bold, Italic: italic, Strike: strike));
+            else
+            {
+                var nextBold = bold;
+                var nextItalic = italic;
+                var nextStrike = strike;
+                if (el.Name == Text + "span"
+                    && (string?)el.Attribute(Text + "style-name") is { } styleName
+                    && styles.TryGetValue(styleName, out var style))
+                {
+                    nextBold |= style.Bold;
+                    nextItalic |= style.Italic;
+                    nextStrike |= style.Strike;
+                }
+                CollectOdtRuns(el, styles, nextBold, nextItalic, nextStrike, runs);
+            }
+        }
     }
 
     // ── EPUB ──
@@ -255,7 +351,7 @@ public static partial class ManuscriptReader
 
     /// <summary>
     /// Pulls block-level text out of XHTML without a DOM: headings keep their
-    /// level, everything else is body text.
+    /// level, line breaks and inline formatting survive into structured runs.
     /// </summary>
     private static IEnumerable<ImportedParagraph> ReadXhtmlBlocks(string html)
     {
@@ -268,8 +364,15 @@ public static partial class ManuscriptReader
         {
             var tag = block.Groups[1].Value.ToLowerInvariant();
             var level = tag.Length == 2 && tag[0] == 'h' ? tag[1] - '0' : 0;
-            var text = System.Net.WebUtility.HtmlDecode(TagRegex().Replace(block.Groups["body"].Value, string.Empty));
-            yield return Build(text, level);
+            // Source newlines inside XHTML are whitespace, not <br/> breaks.
+            var normalizedBody = block.Groups["body"].Value
+                .Replace("\r\n", " ", StringComparison.Ordinal)
+                .Replace('\r', ' ')
+                .Replace('\n', ' ');
+            var runs = ExportProse.ParseInlineFormatting(normalizedBody)
+                .Select(seg => new ImportedTextRun(seg.Text, Bold: seg.Bold, Italic: seg.Italic, Strike: seg.Strike))
+                .ToList();
+            yield return BuildFromRuns(runs, level);
         }
     }
 
@@ -279,13 +382,15 @@ public static partial class ManuscriptReader
     {
         var paragraphs = new List<ImportedParagraph>();
         var buffer = new StringBuilder();
+        var pendingBreak = false;
 
         void FlushBuffer()
         {
             if (buffer.Length == 0)
                 return;
-            paragraphs.Add(new ImportedParagraph { Text = buffer.ToString() });
+            paragraphs.Add(BuildFromRuns(ParseMarkdownInline(buffer.ToString()), 0, recognizeSceneBreak: false));
             buffer.Clear();
+            pendingBreak = false;
         }
 
         foreach (var rawLine in SplitLines(content))
@@ -302,12 +407,10 @@ public static partial class ManuscriptReader
             if (heading.Success)
             {
                 FlushBuffer();
-                paragraphs.Add(new ImportedParagraph
-                {
-                    Text = heading.Groups[2].Value == "&#32;"
-                        ? string.Empty : System.Net.WebUtility.HtmlDecode(heading.Groups[2].Value),
-                    HeadingLevel = heading.Groups[1].Value.Length
-                });
+                var runs = ParseMarkdownInline(heading.Groups[2].Value);
+                for (var i = 0; i < runs.Count; i++)
+                    runs[i] = runs[i] with { Text = System.Net.WebUtility.HtmlDecode(runs[i].Text) };
+                paragraphs.Add(BuildFromRuns(runs, heading.Groups[1].Value.Length, recognizeSceneBreak: false));
                 continue;
             }
 
@@ -318,15 +421,43 @@ public static partial class ManuscriptReader
                 continue;
             }
 
-            // A wrapped paragraph continues until a blank line.
+            var endsWithBackslash = line.EndsWith('\\');
+            var endsWithTwoSpaces = !endsWithBackslash && rawLine.EndsWith("  ", StringComparison.Ordinal);
+            var text = endsWithBackslash ? line[..^1].Trim() : line.Trim();
+
+            // A wrapped paragraph continues until a blank line; trailing \ or
+            // two trailing spaces preserve a Shift+Enter hard break.
             if (buffer.Length > 0)
-                buffer.Append(' ');
-            var text = line.Trim();
+                buffer.Append(pendingBreak ? '\n' : ' ');
             buffer.Append(Regex.Replace(text, @"^\\(?=[#*_\-\s])", ""));
+            pendingBreak = endsWithBackslash || endsWithTwoSpaces;
         }
 
         FlushBuffer();
         return Done(paragraphs, "markdown");
+    }
+
+    private static List<ImportedTextRun> ParseMarkdownInline(string text)
+    {
+        var runs = new List<ImportedTextRun>();
+        var pos = 0;
+        foreach (Match match in MarkdownInlineRegex().Matches(text))
+        {
+            if (match.Index > pos)
+                runs.Add(new ImportedTextRun(text[pos..match.Index]));
+            if (match.Groups[1].Success)
+                runs.Add(new ImportedTextRun(match.Groups[1].Value, Bold: true, Italic: true));
+            else if (match.Groups[2].Success)
+                runs.Add(new ImportedTextRun(match.Groups[2].Value, Bold: true));
+            else if (match.Groups[3].Success)
+                runs.Add(new ImportedTextRun(match.Groups[3].Value, Strike: true));
+            else
+                runs.Add(new ImportedTextRun(match.Groups[4].Value, Italic: true));
+            pos = match.Index + match.Length;
+        }
+        if (pos < text.Length)
+            runs.Add(new ImportedTextRun(text[pos..]));
+        return runs;
     }
 
     // ── Plain text ──
@@ -369,6 +500,34 @@ public static partial class ManuscriptReader
         return SceneBreakRegex().IsMatch(trimmed)
             ? new ImportedParagraph { IsSceneBreak = true }
             : new ImportedParagraph { Text = trimmed, HeadingLevel = headingLevel };
+    }
+
+    private static ImportedParagraph BuildFromRuns(
+        List<ImportedTextRun> runs, int headingLevel, bool recognizeSceneBreak = true)
+    {
+        // Trim leading/trailing whitespace across run boundaries so paragraph
+        // text and runs agree without stripping internal line breaks.
+        var start = 0;
+        var end = runs.Count - 1;
+        while (start <= end && string.IsNullOrWhiteSpace(runs[start].Text)) start++;
+        while (end >= start && string.IsNullOrWhiteSpace(runs[end].Text)) end--;
+        if (start > end)
+            return new ImportedParagraph { Text = string.Empty, HeadingLevel = headingLevel };
+
+        var trimmed = new List<ImportedTextRun>(end - start + 1);
+        for (var i = start; i <= end; i++)
+        {
+            var text = runs[i].Text;
+            if (i == start) text = text.TrimStart();
+            if (i == end) text = text.TrimEnd();
+            if (text.Length > 0)
+                trimmed.Add(runs[i] with { Text = text });
+        }
+
+        var full = string.Concat(trimmed.Select(r => r.Text));
+        return recognizeSceneBreak && SceneBreakRegex().IsMatch(full)
+            ? new ImportedParagraph { IsSceneBreak = true }
+            : new ImportedParagraph { Text = full, HeadingLevel = headingLevel, Runs = trimmed };
     }
 
     /// <summary>Drops the empty paragraphs every format produces and stamps the

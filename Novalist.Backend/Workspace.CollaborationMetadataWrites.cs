@@ -91,15 +91,16 @@ public sealed partial class Workspace
     private async Task AcquireDependentFieldWriteAsync(SharedFieldBinding binding, List<MetadataWrite> acquired, Func<string, string> update, CancellationToken ct)
     {
         var field = await RequireEditableSharedFieldAsync(sharedSession, binding.ItemId, Guid.NewGuid());
-        var grant = await field.Fields.AcquireAsync(field.Lease, ct);
+        var lease = field.Lease with { AcquireBefore = (await field.Session.CreateFieldRequestAsync(binding.ItemId, ct)).AcquireBefore };
+        var grant = await field.Fields.AcquireAsync(lease, ct);
         if (!grant.Lease.Acquired)
         {
             var participants = CollaborationParticipants(sharedSession);
             var writer = participants?.FirstOrDefault(participant => participant.DeviceId == grant.Lease.DeviceId)?.Name;
             throw new InvalidOperationException(writer is null ? "A related field is being edited. Retry after it is released." : $"{writer} is editing a related field. Retry after it is released.");
         }
-        acquired.Add(new(field.Lease, grant.Value));
-        acquired[^1] = new(field.Lease, update(grant.Value));
+        acquired.Add(new(lease, grant.Value));
+        acquired[^1] = new(lease, update(grant.Value));
     }
 
     private static List<string> Strings(JsonNode? value) => (value as JsonArray)?.Select(item => item?.GetValue<string>() ?? throw new InvalidDataException("Invalid metadata list.")).ToList() ?? [];

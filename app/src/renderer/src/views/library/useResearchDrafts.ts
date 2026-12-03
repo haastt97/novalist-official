@@ -37,6 +37,11 @@ function mergeResearchDrafts(items: ResearchItemDto[], drafts: Map<string, Resea
   })
 }
 
+function isDeletedResearchError(reason: unknown): boolean {
+  const message = reason instanceof Error ? reason.message : String(reason)
+  return /was deleted/i.test(message)
+}
+
 export function useResearchDrafts() {
   const [items, setState] = useState<ResearchItemDto[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -57,25 +62,55 @@ export function useResearchDrafts() {
 
   const refresh = useCallback(() => refreshResearch({ current, drafts, mounted, writeRevision, refreshRequest, setItems, setSaveError }), [setItems])
 
+  const discardDraft = useCallback((id: string): void => {
+    drafts.current.delete(id)
+    originals.current.delete(id)
+    if (drafts.current.size === 0 && timer.current) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    const scope = mobileRecoveryScope()
+    if (scope) for (const entry of readRecoveryJournal()) {
+      if (entry.kind === 'research' && entry.source === id && sameRecoveryScope(entry.scope, scope)) removeRecovery(entry)
+    }
+    // Supersede any retained failed write for this item so close/switch is never blocked.
+    void persistPendingWrite(`research:${owner.current}:${id}`, () => Promise.resolve())
+    if (mounted.current) setSaveError(null)
+  }, [])
+
   const save = useCallback(async (item: ResearchItemDto): Promise<void> => {
     const draft = drafts.current.get(item.id) ?? item
     const scope = mobileRecoveryScope()
+    let droppedDeleted = false
     try {
       await persistPendingWrite(`research:${owner.current}:${draft.id}`, async () => {
-        const updated = await rpc.request<ResearchItemDto[]>('research/save', [
-          draft.id, draft.title, draft.type, draft.sharedProse ? null : draft.content, draft.tags, draft.entityRefs
-        ])
-        writeRevision.current++
-        if (drafts.current.get(draft.id) === draft) { drafts.current.delete(draft.id); originals.current.delete(draft.id) }
-        if (scope) for (const entry of readRecoveryJournal()) {
-          if (entry.kind === 'research' && sameRecoveryScope(entry.scope, scope) && sameResearchValue(entry.draft, draft)) removeRecovery(entry)
+        try {
+          const updated = await rpc.request<ResearchItemDto[]>('research/save', [
+            draft.id, draft.title, draft.type, draft.sharedProse ? null : draft.content, draft.tags, draft.entityRefs
+          ])
+          writeRevision.current++
+          if (drafts.current.get(draft.id) === draft) { drafts.current.delete(draft.id); originals.current.delete(draft.id) }
+          if (scope) for (const entry of readRecoveryJournal()) {
+            if (entry.kind === 'research' && sameRecoveryScope(entry.scope, scope) && sameResearchValue(entry.draft, draft)) removeRecovery(entry)
+          }
+          const acknowledged = updated.find((entry) => entry.id === draft.id)
+          if (acknowledged) setItems(current.current.map((entry) => entry.id === draft.id
+            ? { ...acknowledged, status: entry.status, rating: entry.rating, relatedIds: entry.relatedIds }
+            : entry))
+        } catch (reason) {
+          if (isDeletedResearchError(reason)) {
+            droppedDeleted = true
+            if (drafts.current.get(draft.id) === draft) { drafts.current.delete(draft.id); originals.current.delete(draft.id) }
+            if (scope) for (const entry of readRecoveryJournal()) {
+              if (entry.kind === 'research' && entry.source === draft.id && sameRecoveryScope(entry.scope, scope)) removeRecovery(entry)
+            }
+            if (mounted.current) setSaveError(String(reason))
+            return
+          }
+          throw reason
         }
-        const acknowledged = updated.find((entry) => entry.id === draft.id)
-        if (acknowledged) setItems(current.current.map((entry) => entry.id === draft.id
-          ? { ...acknowledged, status: entry.status, rating: entry.rating, relatedIds: entry.relatedIds }
-          : entry))
       })
-      if (mounted.current) setSaveError(null)
+      if (mounted.current && !droppedDeleted) setSaveError(null)
     } catch (reason) {
       if (mounted.current) setSaveError(String(reason))
       throw reason
@@ -123,5 +158,5 @@ export function useResearchDrafts() {
     timer.current = setTimeout(() => void flush().catch(() => {}), 350)
   }
 
-  return { items, setItems, refresh, save, saveError, retrySave: flush, patchItem }
+  return { items, setItems, refresh, save, saveError, retrySave: flush, patchItem, discardDraft }
 }

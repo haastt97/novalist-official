@@ -5,9 +5,13 @@ import { useContentTransition } from '../../shell/useContentTransition'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Check, Copy, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
-import { useProjectStore, type ProjectStateDto } from '../../stores/projectStore'
+import { useBookScope, useProjectStore, type ProjectStateDto } from '../../stores/projectStore'
+import { flushPendingWrites } from '../../stores/pendingWrites'
+import { useManuscriptStore } from '../../stores/manuscriptStore'
+import { refreshWritingOwners } from '../../stores/writingExternalRefresh'
 import { ConfirmDialog } from '../../shell/ConfirmDialog'
 import { InputDialog } from '../../shell/InputDialog'
+import { isInteractiveDragTarget, resolveDraftTransferSides } from './draftTransferHelpers'
 import './drafts.css'
 
 interface DraftRow {
@@ -61,16 +65,21 @@ function useDraftsView() {
   const [scenePicks, setScenePicks] = useState<string[]>([])
   const [sent, setSent] = useState<string | null>(null)
 
-  const load = (): void => {
-    void rpc.request<DraftRow[]>('drafts/list', []).then((rows) => {
-      setDrafts(rows)
-      // The two sides default to the draft you are in and the next one along,
-      // which is the transfer nine times in ten.
-      const active = rows.find((d) => d.isActive) ?? rows[0]
-      const other = rows.find((d) => d.id !== active?.id)
-      setFromId((current) => current || active?.id || '')
-      setToId((current) => current || other?.id || '')
+  const syncDraftRows = (rows: DraftRow[]): void => {
+    setDrafts(rows)
+    setFromId((prevFrom) => {
+      const resolved = resolveDraftTransferSides(rows, prevFrom, toIdRef.current)
+      toIdRef.current = resolved.toId
+      setToId(resolved.toId)
+      return resolved.fromId
     })
+  }
+
+  const toIdRef = useRef(toId)
+  toIdRef.current = toId
+
+  const load = (): void => {
+    void rpc.request<DraftRow[]>('drafts/list', []).then(syncDraftRows)
   }
 
   // Which draft is open is the shell's answer, not this view's. Reading it from
@@ -78,43 +87,97 @@ function useDraftsView() {
   // Open button, the toolbar picker, the palette - rather than describing the
   // draft that was open when the list was last fetched.
   const activeDraftId = useProjectStore((s) => s.drafts.find((d) => d.isActive)?.id ?? '')
-
-  useEffect(load, [activeDraftId])
-
-  useEffect(() => {
-    if (!fromId) return
-    void rpc.request<DraftStructure | null>('drafts/structure', [fromId]).then(setFrom)
-  }, [fromId, sent, activeDraftId])
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
+  const prevScopeRef = useRef(scope)
 
   useEffect(() => {
-    if (!toId) return
-    void rpc.request<DraftStructure | null>('drafts/structure', [toId]).then(setTo)
-  }, [toId, sent, activeDraftId])
+    let active = true
+    if (prevScopeRef.current !== scope) {
+      prevScopeRef.current = scope
+      setPending(null)
+      setChapterPicks([])
+      setScenePicks([])
+      setFrom(null)
+      setTo(null)
+    }
+    void rpc.request<DraftRow[]>('drafts/list', []).then((rows) => {
+      if (active) syncDraftRows(rows)
+    })
+    return () => {
+      active = false
+    }
+  }, [activeDraftId, scope])
+
+  useEffect(() => {
+    if (!fromId) {
+      setFrom(null)
+      return
+    }
+    let active = true
+    void rpc.request<DraftStructure | null>('drafts/structure', [fromId]).then((next) => {
+      if (active) setFrom(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [fromId, sent, activeDraftId, scope])
+
+  useEffect(() => {
+    if (!toId) {
+      setTo(null)
+      return
+    }
+    let active = true
+    void rpc.request<DraftStructure | null>('drafts/structure', [toId]).then((next) => {
+      if (active) setTo(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [toId, sent, activeDraftId, scope])
 
   if (!drafts) return {ready: false as const, t}
+
+  const selectFromId = (nextFromId: string): void => {
+    const resolved = resolveDraftTransferSides(drafts, nextFromId, toId)
+    setFromId(resolved.fromId)
+    setToId(resolved.toId)
+    setChapterPicks([])
+    setScenePicks([])
+  }
 
   const rename = (id: string, name: string): void => {
     if (!name.trim()) return
     void rpc.request<DraftRow[]>('drafts/rename', [id, name.trim()]).then((rows) => {
-      setDrafts(rows)
+      syncDraftRows(rows)
       void syncDraftShell(false)
     })
   }
 
   const setNotes = (id: string, notes: string): void => {
-    void rpc.request<DraftRow[]>('drafts/setNotes', [id, notes]).then(setDrafts)
+    void rpc.request<DraftRow[]>('drafts/setNotes', [id, notes]).then(syncDraftRows)
   }
 
   const reorder = (draggedId: string, targetId: string): void => {
     void rpc.request<DraftRow[]>('drafts/reorder', [reorderedDraftIds(drafts, draggedId, targetId)]).then((rows) => {
-      setDrafts(rows)
+      syncDraftRows(rows)
       void syncDraftShell(false)
     })
   }
 
   const {pickedScenes, replaced, preview} = previewDraftTransfer(from, to, chapterPicks, scenePicks)
 
+  const duplicateDraft = async (id: string, name: string): Promise<void> => {
+    await flushBeforeDraftMutation()
+    const rows = await rpc.request<DraftRow[]>('drafts/duplicate', [id, name])
+    syncDraftRows(rows)
+    await syncDraftShell(false)
+  }
+
   const transfer = async (move: boolean): Promise<void> => {
+    await flushBeforeDraftMutation()
     const result = await rpc.request<{ chapters: number; scenes: number; replaced: number }>(
       'drafts/transfer',
       [fromId, toId, chapterPicks, scenePicks, move]
@@ -123,12 +186,12 @@ function useDraftsView() {
     setScenePicks([])
     setSent(`${result.scenes}:${Date.now()}`)
     load()
-    // The writer may be standing in one of the two drafts, so the binder has to
-    // be told what it holds now.
+    // The writer may be standing in one of the two drafts, so the binder and
+    // open editors have to be told what they hold now.
     await syncDraftShell(true)
   }
 
-    return {ready: true as const, t, setPending, drafts, dropId, setDragId, setDropId, dragId, reorder, rename, setNotes, fromId, setFromId, setChapterPicks, setScenePicks, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, transfer, pending, load, setDrafts}
+  return {ready: true as const, t, setPending, drafts, dropId, setDragId, setDropId, dragId, reorder, rename, setNotes, fromId, selectFromId, setChapterPicks, setScenePicks, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, transfer, duplicateDraft, pending, load}
 }
 
 function reorderedDraftIds(drafts: DraftRow[], draggedId: string, targetId: string): string[] {
@@ -141,7 +204,7 @@ function reorderedDraftIds(drafts: DraftRow[], draggedId: string, targetId: stri
 export function DraftsView(): React.JSX.Element {
   const model = useDraftsView()
   if (!model.ready) return <div className="main-placeholder">{model.t('shell.backendConnecting')}</div>
-  const { t, setPending, drafts, dropId, setDragId, setDropId, dragId, reorder, rename, setNotes, fromId, setFromId, setChapterPicks, setScenePicks, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, transfer, pending, load, setDrafts } = model
+  const { t, setPending, drafts, dropId, setDragId, setDropId, dragId, reorder, rename, setNotes, fromId, selectFromId, setChapterPicks, setScenePicks, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, transfer, duplicateDraft, pending, load } = model
   return (
     <div className="drafts">
       <div className="drafts-toolbar">
@@ -161,7 +224,7 @@ export function DraftsView(): React.JSX.Element {
 
         {/* Sending content the other way is the half of "reorganize" the
             dropdown could never do. */}
-        <DraftTransfer t={t} fromId={fromId} setFromId={setFromId} setChapterPicks={setChapterPicks} setScenePicks={setScenePicks} drafts={drafts} toId={toId} setToId={setToId} from={from} chapterPicks={chapterPicks} scenePicks={scenePicks} to={to} preview={preview} pickedScenes={pickedScenes} replaced={replaced} setPending={setPending} transfer={transfer} />
+        <DraftTransfer t={t} fromId={fromId} selectFromId={selectFromId} setChapterPicks={setChapterPicks} setScenePicks={setScenePicks} drafts={drafts} toId={toId} setToId={setToId} from={from} chapterPicks={chapterPicks} scenePicks={scenePicks} to={to} preview={preview} pickedScenes={pickedScenes} replaced={replaced} setPending={setPending} transfer={transfer} />
       </div>
 
       <MotionPresence>{pending?.kind === 'new' && (
@@ -186,10 +249,7 @@ export function DraftsView(): React.JSX.Element {
           onSubmit={(name) => {
             const id = pending.id
             setPending(null)
-            void rpc.request<DraftRow[]>('drafts/duplicate', [id, name]).then((rows) => {
-              setDrafts(rows)
-              void syncDraftShell(false)
-            })
+            void duplicateDraft(id, name)
           }}
         />
       )}</MotionPresence>
@@ -229,12 +289,27 @@ export function DraftsView(): React.JSX.Element {
   )
 }
 
+async function flushBeforeDraftMutation(): Promise<void> {
+  await flushPendingWrites()
+  await useProjectStore.getState().flushPendingSave()
+  await useManuscriptStore.getState().flushPendingSave()
+}
+
   /** The toolbar's draft picker and the open book, after something moved. */
 async function syncDraftShell(reloadBook: boolean): Promise<void> {
-    await useProjectStore.getState().loadDrafts()
-    if (reloadBook)
-      useProjectStore.getState().applyState(await rpc.request<ProjectStateDto>('project/getState'))
+  await useProjectStore.getState().loadDrafts()
+  if (reloadBook) {
+    const state = useProjectStore.getState()
+    if (!window.novalist.isMobile && state.projectPath) {
+      await refreshWritingOwners({
+        workspaceId: state.projectPath,
+        workspaceEpoch: state.workspaceEpoch
+      })
+    }
+    await state.refreshWorkspaceEditors()
+    state.applyState(await rpc.request<ProjectStateDto>('project/getState'), false, true, true)
   }
+}
 
 
 function previewDraftTransfer(from: DraftStructure | null, to: DraftStructure | null, chapterPicks: string[], scenePicks: string[]) {
@@ -321,6 +396,10 @@ function DraftList({ drafts, dropId, setDragId, setDropId, dragId, reorder, t, r
           }`}
           draggable
           onDragStart={(e) => {
+            if (isInteractiveDragTarget(e.target)) {
+              e.preventDefault()
+              return
+            }
             setDragId(draft.id)
             e.dataTransfer.effectAllowed = 'move'
           }}
@@ -400,7 +479,7 @@ function DraftList({ drafts, dropId, setDragId, setDropId, dragId, reorder, t, r
   )
 }
 
-function DraftTransfer({ t, fromId, setFromId, setChapterPicks, setScenePicks, drafts, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, setPending, transfer }: { t: DraftsViewState['t']; fromId: DraftsViewState['fromId']; setFromId: DraftsViewState['setFromId']; setChapterPicks: DraftsViewState['setChapterPicks']; setScenePicks: DraftsViewState['setScenePicks']; drafts: DraftsViewState['drafts']; toId: DraftsViewState['toId']; setToId: DraftsViewState['setToId']; from: DraftsViewState['from']; chapterPicks: DraftsViewState['chapterPicks']; scenePicks: DraftsViewState['scenePicks']; to: DraftsViewState['to']; preview: DraftsViewState['preview']; pickedScenes: DraftsViewState['pickedScenes']; replaced: DraftsViewState['replaced']; setPending: DraftsViewState['setPending']; transfer: DraftsViewState['transfer'] }): React.JSX.Element {
+function DraftTransfer({ t, fromId, selectFromId, setChapterPicks, setScenePicks, drafts, toId, setToId, from, chapterPicks, scenePicks, to, preview, pickedScenes, replaced, setPending, transfer }: { t: DraftsViewState['t']; fromId: DraftsViewState['fromId']; selectFromId: DraftsViewState['selectFromId']; setChapterPicks: DraftsViewState['setChapterPicks']; setScenePicks: DraftsViewState['setScenePicks']; drafts: DraftsViewState['drafts']; toId: DraftsViewState['toId']; setToId: DraftsViewState['setToId']; from: DraftsViewState['from']; chapterPicks: DraftsViewState['chapterPicks']; scenePicks: DraftsViewState['scenePicks']; to: DraftsViewState['to']; preview: DraftsViewState['preview']; pickedScenes: DraftsViewState['pickedScenes']; replaced: DraftsViewState['replaced']; setPending: DraftsViewState['setPending']; transfer: DraftsViewState['transfer'] }): React.JSX.Element {
   const sourceRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
   useContentTransition(sourceRef, from?.draftId ?? '')
@@ -416,11 +495,7 @@ function DraftTransfer({ t, fromId, setFromId, setChapterPicks, setScenePicks, d
           <select
             className="inspector-input"
             value={fromId}
-            onChange={(e) => {
-              setFromId(e.target.value)
-              setChapterPicks([])
-              setScenePicks([])
-            }}
+            onChange={(e) => selectFromId(e.target.value)}
           >
             {drafts.map((d) => (
               <option key={d.id} value={d.id}>

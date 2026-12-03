@@ -115,7 +115,8 @@ public sealed partial class InWorldCalendarService : IInWorldCalendarService
         var cal = calendar ?? new InWorldCalendar();
         if (cal.Type == InWorldCalendarType.Gregorian)
         {
-            if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt))
+            if (DateTime.TryParse(raw, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dt))
                 return dt.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             return raw;
         }

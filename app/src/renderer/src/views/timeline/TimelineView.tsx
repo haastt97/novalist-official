@@ -10,6 +10,8 @@ import { MotionPresence } from '../../shell/MotionPresence'
 import { useTranslation } from 'react-i18next'
 
 import { rpc } from '../../rpc/client'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
+import { useWritingEntityNames } from '../editor/useWritingEntityNames'
 import { StructurePanel } from './StructurePanel'
 
 import { useFilterStore } from '../../stores/filterStore'
@@ -39,6 +41,10 @@ export function useTimelineData() {
   const shared = useFilterStore((s) => s.filter)
   const characterFilter = shared.character
   const locationFilter = shared.location
+  const { names: entityNames } = useWritingEntityNames(shared)
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
   // Naming a new timeline, or renaming the one being shown.
   const [addingTimeline, setAddingTimeline] = useState(false)
   const [renamingTimeline, setRenamingTimeline] = useState(false)
@@ -52,26 +58,46 @@ export function useTimelineData() {
   const groupRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
   useEffect(() => {
-    void rpc.request<TimelineDto>('timeline/get').then(setData)
+    let active = true
+    setPending(null)
+    setAddingTimeline(false)
+    setRenamingTimeline(false)
+    setRemovingTimeline(false)
+    void rpc.request<TimelineDto>('timeline/get').then((next) => {
+      if (active) setData(next)
+    })
     void rpc
       .request<{ id: string; displayName: string; description: string }[]>(
         'timeline/structureTemplates'
       )
-      .then(setStructures)
-      .catch(() => setStructures([]))
-  }, [])
+      .then((next) => {
+        if (active) setStructures(next)
+      })
+      .catch(() => {
+        if (active) setStructures([])
+      })
+    return () => {
+      active = false
+    }
+  }, [scope])
 
   // Plotlines are stored by id; a lane headed with a GUID says nothing.
   useEffect(() => {
+    let active = true
     void rpc
       .request<{ plotlines: { id: string; name: string }[] }>('plot/grid')
-      .then((grid) =>
-        setPlotlineNames(Object.fromEntries(grid.plotlines.map((p) => [p.id, p.name])))
-      )
-      .catch(() => setPlotlineNames({}))
-  }, [])
+      .then((grid) => {
+        if (active) setPlotlineNames(Object.fromEntries(grid.plotlines.map((p) => [p.id, p.name])))
+      })
+      .catch(() => {
+        if (active) setPlotlineNames({})
+      })
+    return () => {
+      active = false
+    }
+  }, [scope])
 
-  return { t, data, setData, pending, setPending, isPhone, toolbarOpen, setToolbarOpen, sourceFilter, setSourceFilter, laneBy, setLaneBy, readingOrder, setReadingOrder, plotlineNames, characterFilter, locationFilter, addingTimeline, setAddingTimeline, renamingTimeline, setRenamingTimeline, removingTimeline, setRemovingTimeline, structureOpen, setStructureOpen, structures, setStructures, anchorDate, setAnchorDate, highlightedKey, setHighlightedKey, groupRefs }
+  return { t, data, setData, pending, setPending, isPhone, toolbarOpen, setToolbarOpen, sourceFilter, setSourceFilter, laneBy, setLaneBy, readingOrder, setReadingOrder, plotlineNames, shared, entityNames, characterFilter, locationFilter, addingTimeline, setAddingTimeline, renamingTimeline, setRenamingTimeline, removingTimeline, setRemovingTimeline, structureOpen, setStructureOpen, structures, setStructures, anchorDate, setAnchorDate, highlightedKey, setHighlightedKey, groupRefs }
 }
 
 export function TimelineView(): React.JSX.Element {

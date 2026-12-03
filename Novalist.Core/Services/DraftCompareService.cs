@@ -185,6 +185,8 @@ public sealed class DraftCompareService
                     .ConfigureAwait(false);
             await _projects.WriteSceneContentAsync(target.Chapter, target.Scene, html)
                 .ConfigureAwait(false);
+            target.Scene.WordCount = ScriptAwareCounting.Count(TextDiff.StripBlockHtml(html));
+            await _projects.SaveScenesAsync().ConfigureAwait(false);
             return true;
         }
 
@@ -194,7 +196,11 @@ public sealed class DraftCompareService
 
         var created = await _projects.CreateSceneAsync(chapter.Guid, found.Scene.Title)
             .ConfigureAwait(false);
+        created.Id = found.Scene.Id;
+        created.Synopsis = found.Scene.Synopsis;
         await _projects.WriteSceneContentAsync(chapter, created, html).ConfigureAwait(false);
+        created.WordCount = ScriptAwareCounting.Count(TextDiff.StripBlockHtml(html));
+        await _projects.SaveScenesAsync().ConfigureAwait(false);
         return true;
     }
 

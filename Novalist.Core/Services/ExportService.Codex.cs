@@ -22,6 +22,12 @@ public partial class ExportService
     private const string CodexItemKind = "item";
     private const string CodexLoreKind = "lore";
 
+    /// <summary>One custom entity type group in the compiled codex.</summary>
+    private sealed record CodexCustomGroup(
+        string TypeKey,
+        string DisplayName,
+        List<CustomEntityData> Entities);
+
     /// <summary>The codex entities selected for export, already ordered by name.</summary>
     private sealed class CodexContent
     {
@@ -29,6 +35,7 @@ public partial class ExportService
         public List<LocationData> Locations { get; init; } = [];
         public List<ItemData> Items { get; init; } = [];
         public List<LoreData> Lore { get; init; } = [];
+        public List<CodexCustomGroup> CustomGroups { get; init; } = [];
     }
 
     private static async Task<CodexContent> CompileCodexAsync(ExportOptions options, IEntityService entityService)
@@ -38,6 +45,7 @@ public partial class ExportService
             : new HashSet<string>(options.SelectedEntityKeys, StringComparer.OrdinalIgnoreCase);
 
         bool Included(string kind, string id) => keys is null || keys.Contains($"{kind}:{id}");
+        bool Shown(IEntityData entity) => !options.ForReaders || !entity.ReaderHidden;
 
         var byName = System.StringComparer.CurrentCultureIgnoreCase;
         var characters = await entityService.LoadCharactersAsync();
@@ -45,16 +53,34 @@ public partial class ExportService
         var items = await entityService.LoadItemsAsync();
         var lore = await entityService.LoadLoreAsync();
 
+        var customGroups = new List<CodexCustomGroup>();
+        foreach (var typeDef in entityService.GetCustomEntityTypes() ?? [])
+        {
+            var loaded = await entityService.LoadCustomEntitiesAsync(typeDef.TypeKey) ?? [];
+            var filtered = loaded
+                .Where(e => Included(typeDef.TypeKey, e.Id) && Shown(e))
+                .OrderBy(e => e.Name, byName)
+                .ToList();
+            if (filtered.Count > 0)
+            {
+                customGroups.Add(new CodexCustomGroup(
+                    typeDef.TypeKey,
+                    string.IsNullOrWhiteSpace(typeDef.DisplayName) ? typeDef.TypeKey : typeDef.DisplayName,
+                    filtered));
+            }
+        }
+
         return new CodexContent
         {
-            Characters = characters.Where(c => Included(CodexCharacterKind, c.Id))
+            Characters = characters.Where(c => Included(CodexCharacterKind, c.Id) && Shown(c))
                 .OrderBy(c => c.DisplayName, byName).ToList(),
-            Locations = locations.Where(l => Included(CodexLocationKind, l.Id))
+            Locations = locations.Where(l => Included(CodexLocationKind, l.Id) && Shown(l))
                 .OrderBy(l => l.Name, byName).ToList(),
-            Items = items.Where(i => Included(CodexItemKind, i.Id))
+            Items = items.Where(i => Included(CodexItemKind, i.Id) && Shown(i))
                 .OrderBy(i => i.Name, byName).ToList(),
-            Lore = lore.Where(l => Included(CodexLoreKind, l.Id))
-                .OrderBy(l => l.Name, byName).ToList()
+            Lore = lore.Where(l => Included(CodexLoreKind, l.Id) && Shown(l))
+                .OrderBy(l => l.Name, byName).ToList(),
+            CustomGroups = customGroups
         };
     }
 
@@ -109,6 +135,19 @@ public partial class ExportService
             yield return new KeyValuePair<string, string>(Label(options, "description", "Description"), description);
         if (customProps is { Count: > 0 })
             foreach (var kv in customProps)
+                if (!string.IsNullOrWhiteSpace(kv.Value))
+                    yield return kv;
+    }
+
+    /// <summary>Field rows rendered for a custom entity entry.</summary>
+    private static IEnumerable<KeyValuePair<string, string>> CustomEntityFields(CustomEntityData entity)
+    {
+        if (entity.Fields is { Count: > 0 })
+            foreach (var kv in entity.Fields)
+                if (!string.IsNullOrWhiteSpace(kv.Value))
+                    yield return kv;
+        if (entity.CustomProperties is { Count: > 0 })
+            foreach (var kv in entity.CustomProperties)
                 if (!string.IsNullOrWhiteSpace(kv.Value))
                     yield return kv;
     }
@@ -189,6 +228,13 @@ public partial class ExportService
                 AppendGenericEntity(sb, lo, lo.Name, GenericFields(lo.Category, lo.Description, lo.CustomProperties, options), options, CopyImage);
         }
 
+        foreach (var group in content.CustomGroups)
+        {
+            sb.AppendLine($"## {group.DisplayName}");
+            foreach (var entity in group.Entities)
+                AppendGenericEntity(sb, entity, entity.Name, CustomEntityFields(entity), options, CopyImage);
+        }
+
         await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
 
     }
@@ -245,7 +291,9 @@ public partial class ExportService
         {
             foreach (var s in c.Sections)
             {
-                if (string.IsNullOrWhiteSpace(s.Content) || !options.IncludesSection(s.Title)) continue;
+                if (string.IsNullOrWhiteSpace(s.Content) || !options.IncludesSection(s.Title)
+                    || (options.ForReaders && s.ReaderHidden))
+                    continue;
                 sb.AppendLine();
                 sb.AppendLine($"**{s.Title}**");
                 sb.AppendLine(StripHtml(s.Content));
@@ -270,11 +318,20 @@ public partial class ExportService
         if (options.IncludesPart("fields"))
             foreach (var field in fields)
                 sb.AppendLine($"- **{field.Key}:** {field.Value}");
+        if (entity.Relationships is { Count: > 0 } && options.IncludesPart("relationships"))
+        {
+            sb.AppendLine();
+            sb.AppendLine($"**{Label(options, "relationships", "Relationships")}**");
+            foreach (var r in entity.Relationships)
+                sb.AppendLine($"- {r.Role}: {r.Target}");
+        }
         if (entity.Sections is { Count: > 0 })
         {
             foreach (var s in entity.Sections)
             {
-                if (string.IsNullOrWhiteSpace(s.Content) || !options.IncludesSection(s.Title)) continue;
+                if (string.IsNullOrWhiteSpace(s.Content) || !options.IncludesSection(s.Title)
+                    || (options.ForReaders && s.ReaderHidden))
+                    continue;
                 sb.AppendLine();
                 sb.AppendLine($"**{s.Title}**");
                 sb.AppendLine(StripHtml(s.Content));

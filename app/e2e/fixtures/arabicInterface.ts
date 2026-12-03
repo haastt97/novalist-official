@@ -102,6 +102,68 @@ function Details() {
 createRoot(document.getElementById('root')).render(<Details />)
 `
 
+// Every list in the app that shows one thing inside another by indenting it.
+// The layer panel is the real component, because its indent is computed per
+// row; the rest carry theirs in a stylesheet, so their own class names are
+// what is under test.
+const treesEntry = String.raw`
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import i18n from './src/renderer/src/i18n'
+import { LayerPanel } from './src/renderer/src/views/maps/LayerPanel'
+window.setLanguage = language => i18n.changeLanguage(language)
+const layer = (id, name, children = []) => ({ id, name, opacity: 1, locked: false, hidden: false, expanded: true, images: [], children })
+const map = { id: 'map', name: 'Map', pins: [], layers: [layer('l0', 'Continent', [layer('l1', 'Kingdom', [layer('l2', 'City')])])] }
+const nothing = () => {}
+function Trees() {
+  return <div className="fixture-trees">
+    <section id="layers"><LayerPanel data={map} selectedNodeId={null} expanded={{}} isolated={null} onSelectNode={nothing} onToggleExpand={nothing}
+      onAddLayer={nothing} onAddChild={nothing} onDeleteNode={nothing} onRename={nothing} onToggleHidden={nothing} onToggleLocked={nothing}
+      onMoveNode={nothing} onMoveToRoot={nothing} onSetOpacity={nothing} onSetNodeZoom={nothing} onSetFloorMode={nothing}
+      onSetActiveFloor={nothing} onSetElementZoom={nothing} onToggleIsolate={nothing} /></section>
+    <section id="structure" className="structure-board">
+      <div className="structure-row structure-act-row"><div className="structure-act"><strong data-level="0">Act</strong></div></div>
+      <div className="structure-row structure-chapter-row"><div className="structure-chapter"><header><span data-level="1">Chapter</span></header></div></div>
+      <div className="structure-row structure-scene-row"><div className="structure-scene"><header><span data-level="2">Scene</span></header></div></div>
+    </section>
+    <section id="import"><ul className="import-mapping">
+      <li className="import-mapping-row"><span className="import-mapping-title" data-level="0">Draft</span><span className="import-mapping-count">2</span><select className="toolbar-select"><option>Chapters</option></select></li>
+      <li className="import-mapping-row nested"><span className="import-mapping-title" data-level="1">Part</span><span className="import-mapping-count">1</span><select className="toolbar-select"><option>Chapters</option></select></li>
+    </ul></section>
+    <section id="overview"><div className="status-overview-list"><div className="status-overview-chapter">
+      <div className="status-overview-row"><span className="status-overview-name" data-level="0">Chapter</span><span className="status-overview-words">120</span><span>60</span><span>3</span></div>
+      <div className="status-overview-row status-overview-scene"><span className="status-overview-name" data-level="1">Scene</span><span className="status-overview-words">60</span><span>60</span><span>1</span></div>
+    </div></div></section>
+    <section id="drafts"><div className="drafts-tree"><div className="drafts-chapter">
+      <label className="drafts-pick"><input type="checkbox" readOnly /><span className="drafts-chapter-title" data-level="0">Chapter</span></label>
+      <label className="drafts-pick drafts-scene"><input type="checkbox" readOnly /><span data-level="1">Scene</span></label>
+    </div></div></section>
+    <section id="history"><div>
+      <button className="git-commit-row"><span className="git-commit-subject" data-level="0">Commit</span><span className="git-commit-meta">abc</span></button>
+      <div className="git-commit-files"><button className="git-commit-file" data-level="1">scene.md</button></div>
+    </div></section>
+  </div>
+}
+createRoot(document.getElementById('root')).render(<Trees />)
+`
+
+export async function buildArabicTrees(): Promise<string> {
+  const directory = resolve('out/arabic-trees')
+  await mkdir(directory, { recursive: true })
+  const locales = (await readdir(resolve('src/renderer/src/locales'))).filter(file => file.endsWith('.json'))
+  await build({ stdin: { contents: treesEntry, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true,
+    outfile: resolve(directory, 'trees.js'), platform: 'browser', jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"development"' }, loader: { '.css': 'empty' }, logLevel: 'silent',
+    plugins: [{ name: 'locales', setup: builder => localeLoader(builder, locales) }] })
+  const css = ['styles/tokens.css', 'styles/base.css', 'shell/shell.css', 'styles/desktop.css', 'shell/statusbar.css',
+    'views/maps/map.css', 'views/manuscript/structure.css', 'views/drafts/drafts.css', 'views/git/git.css', 'styles/rtl.css']
+    .map(path => `<link rel="stylesheet" href="${pathToFileURL(resolve('src/renderer/src', path)).href}">`).join('')
+  await writeFile(resolve(directory, 'index.html'), `<!doctype html><html data-shell="desktop"><head><meta charset="utf-8">${css}
+    <style>body{padding:var(--nl-space-xl)}.fixture-trees{display:grid;gap:var(--nl-space-xl);width:360px}.fixture-trees>section{position:static;width:100%}</style>
+    </head><body><div id="root"></div><script src="trees.js"></script></body></html>`)
+  return pathToFileURL(resolve(directory, 'index.html')).href
+}
+
 export async function buildArabicDetails(): Promise<string> {
   const directory = resolve('out/arabic-details')
   await mkdir(directory, { recursive: true })

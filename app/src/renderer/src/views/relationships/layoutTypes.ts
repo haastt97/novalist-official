@@ -8,7 +8,12 @@ export interface GraphCharacter {
   group: string
   role: string
   isWorldBible: boolean
-  relationships: { role: string; target: string; category: string }[]
+  /**
+   * `target` is the row as the writer typed it. `targetIds` is which entries
+   * the backend found it to name, by the one rule the write-back also uses -
+   * the canvas follows those and never matches a name itself.
+   */
+  relationships: { role: string; target: string; category: string; targetIds: string[] }[]
   /** character, location, item, lore, or a custom type key. */
   entityType: string
   /** For a scene node, the chapter it is in. Absent for every other kind. */

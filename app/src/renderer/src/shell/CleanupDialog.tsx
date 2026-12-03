@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rpc } from '../rpc/client'
-import { useProjectStore } from '../stores/projectStore'
+import { flushPendingWrites } from '../stores/pendingWrites'
+import { useProjectStore, type ProjectStateDto } from '../stores/projectStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { refreshWritingOwners } from '../stores/writingExternalRefresh'
 import { dismissOnAndroidBack } from '../mobile/backEvents'
 
 interface CleanupReportDto {
@@ -67,8 +69,20 @@ export function CleanupDialog({ onClose }: { onClose(): void }): React.JSX.Eleme
     if (rules.size === 0) return
     setBusy(true)
     try {
-      setReport(await rpc.request<CleanupReportDto>(method, [[...rules], scope()]))
-      setRan(method.endsWith('run'))
+      const isRun = method.endsWith('run')
+      await flushPendingWrites()
+      await useProjectStore.getState().flushPendingSave()
+      const result = await rpc.request<CleanupReportDto>(method, [[...rules], scope()])
+      if (isRun && result.scenesChanged > 0) {
+        const state = useProjectStore.getState()
+        if (!window.novalist.isMobile && state.projectPath) {
+          await refreshWritingOwners({ workspaceId: state.projectPath, workspaceEpoch: state.workspaceEpoch })
+        }
+        await state.refreshWorkspaceEditors()
+        state.applyState(await rpc.request<ProjectStateDto>('project/getState'), false, true, true)
+      }
+      setReport(result)
+      setRan(isRun)
     } finally {
       setBusy(false)
     }

@@ -3,6 +3,25 @@ import { desktopRequestId } from '../shared/workspaceProtocol'
 import { isPlanningMetadataMutation, planningMetadataNotification } from '../shared/planningMetadata'
 import { DesktopOperationError } from './desktop-operation-error'
 
+export const settingsChangedNotification = 'settings/changed'
+
+const SETTINGS_MUTATIONS = new Set([
+  'settings/updateGlobal',
+  'settings/updateProject',
+  'settings/setAutoReplacements',
+  'settings/clearSection',
+  'settings/pinSection',
+  'settings/updateProjectMeta',
+  'settings/setHotkeyBinding',
+  'settings/resetHotkeyBinding',
+  'settings/resetAllHotkeys',
+  'appearance/setTokens'
+])
+
+export function isSettingsMutation(method: string): boolean {
+  return SETTINGS_MUTATIONS.has(method)
+}
+
 export interface BackendClient {
   postMessage(message: unknown): void
   close(): void
@@ -186,6 +205,12 @@ export class BackendRouter {
         const notification = encodeRpcFrame({ jsonrpc: '2.0', method: planningMetadataNotification, params: { method: pending.method } })
         for (const [owner, client] of this.clients) {
           if (owner !== pending.owner && client.epoch === pending.epoch) client.port.postMessage(notification)
+        }
+      }
+      if (!message.error && isSettingsMutation(pending.method)) {
+        const notification = encodeRpcFrame({ jsonrpc: '2.0', method: settingsChangedNotification, params: { method: pending.method } })
+        for (const [owner, client] of this.clients) {
+          if (owner !== pending.owner) client.port.postMessage(notification)
         }
       }
       if (pending.port) {

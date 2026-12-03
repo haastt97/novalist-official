@@ -109,7 +109,7 @@ export function StateOverridesEditor(props: {
         <div key={override.id ?? index} className="state-override">
           <div className="match-row">
             <SharedMetadataField<string | null> binding={override.id ? metadataBinding(record, `state:${override.id}:chapter`) : undefined}
-              value={override.chapter} onChange={next => edit(index, { chapter: next })}>
+              value={override.chapter} onChange={next => void save(overrides.map((row, i) => i === index ? { ...row, chapter: next, scene: null } : row))}>
               {({ value, editable, change }) => (
             <select
               className="inspector-input"
@@ -125,7 +125,7 @@ export function StateOverridesEditor(props: {
               )}
             </SharedMetadataField>
             <SharedMetadataField<string | null> binding={override.id ? metadataBinding(record, `state:${override.id}:scene`) : undefined}
-              value={override.scene} onChange={next => edit(index, { scene: next })}>
+              value={override.scene} onChange={next => void save(overrides.map((row, i) => i === index ? { ...row, scene: next } : row))}>
               {({ value, editable, change }) => (
             <select
               className="inspector-input"

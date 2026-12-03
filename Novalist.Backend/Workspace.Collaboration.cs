@@ -118,7 +118,7 @@ public sealed partial class Workspace
         if (!sharedItems.TryGetValue(relative, out var item)) return null;
         var snapshot = await sharedScenes.ReadAsync(item, ct);
         var html = snapshot.Html ?? throw new InvalidOperationException("The shared scene was deleted.");
-        return new(sceneId, html, Core.Services.ContentHasher.Hash(html), new(sharedSession, item, snapshot.State, PeerProjects?.IsActive == true));
+        return new(sceneId, html, Core.Services.ContentHasher.Hash(html), new(sharedSession, item, snapshot.State, HasCollaborationSession));
     }
 
     internal void RequireUnsharedWritingPath(string path)
@@ -149,15 +149,15 @@ public sealed partial class Workspace
         return sharedItems.TryGetValue(relative, out var item) ? item : null;
     }
 
-    internal async Task DetachSharedScenesAsync()
+    internal async Task DetachSharedScenesAsync(bool flush = true)
     {
-        if (HostedProjects?.IsActive == true)
+        if (flush && HostedProjects?.IsActive == true)
         {
             await FlushSharedProjectFilesAsync();
             await HostedProjects.FlushAsync();
             await SaveSharedMergeBaseAsync();
         }
-        await DetachSharedProjectFilesAsync();
+        await DetachSharedProjectFilesAsync(flush);
         await DetachSharedFieldsAsync();
         if (sharedScenes is not null)
         {

@@ -32,6 +32,7 @@ public sealed class ArcRpc
         string? want = null, string? need = null)
     {
         var character = await FindAsync(characterId);
+        EntitiesRpc.RefuseIfLocked(character);
         var clean = (points ?? [])
             .Select(p => string.IsNullOrWhiteSpace(p.Label) ? null : new ArcPoint
             {

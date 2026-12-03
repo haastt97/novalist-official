@@ -61,10 +61,16 @@ public partial class ExportService
             }
 
             span.drop-cap {
-              float: left;
+              float: inline-start;
               font-size: 3.2em;
               line-height: 0.85;
-              padding-right: 0.06em;
+              padding-inline-end: 0.06em;
+            }
+
+            html[dir="rtl"] span.drop-cap {
+              float: right;
+              padding-left: 0.06em;
+              padding-right: 0;
             }
 
             span.lead-in {
@@ -82,7 +88,7 @@ public partial class ExportService
             }
 
             h2, h3 {
-              text-align: left;
+              text-align: start;
               margin-top: 1.6em;
               margin-bottom: 0.6em;
             }
@@ -93,27 +99,29 @@ public partial class ExportService
             }
 
             blockquote p {
-              text-align: left;
+              text-align: start;
               text-indent: 0;
             }
 
             /* Verse keeps its own line breaks and is never justified, which
                would stretch a short line across the page. */
             p.poetry {
-              margin: 0 0 0.2em 2em;
-              text-align: left;
+              margin: 0 0 0.2em 0;
+              margin-inline-start: 2em;
+              text-align: start;
               text-indent: 0;
               white-space: pre-wrap;
             }
 
             ul, ol {
-              margin: 0.8em 0 0.8em 2em;
+              margin: 0.8em 0;
+              margin-inline-start: 2em;
               padding: 0;
             }
 
             li {
               margin-bottom: 0.3em;
-              text-align: left;
+              text-align: start;
             }
 
             p.series, p.publisher {

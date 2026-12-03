@@ -1,3 +1,5 @@
+using Novalist.Core.Utilities;
+
 namespace Novalist.Core.Services;
 
 /// <summary>What a cleanup pass did, or would do.</summary>
@@ -79,6 +81,7 @@ public class CleanupService(IProjectService projectService)
                         .ConfigureAwait(false);
                 await _projectService.WriteSceneContentAsync(chapter, scene, cleaned)
                     .ConfigureAwait(false);
+                scene.WordCount = ScriptAwareCounting.Count(TextDiff.StripBlockHtml(cleaned));
             }
         }
 

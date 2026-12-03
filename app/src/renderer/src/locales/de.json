@@ -13,9 +13,16 @@
     "chapterActMoveHint": "Ein Aktwechsel verschiebt dieses Kapitel in die gewählte Gruppe. Akte verwaltest du unter Planen → Struktur.",
     "assignAct": "Akt zuweisen",
     "limitedRun": "Eingeschränkte Szenenauswahl",
-    "scope": "Umfang", "scene": "Szene", "chapter": "Kapitel", "manuscript": "Manuskript",
-    "words": "{{count}} Wörter", "showWhole": "Gesamtes Manuskript anzeigen",
-    "empty": "In diesem Schreibbereich sind keine Szenen vorhanden.", "insertChapter": "Kapitel einfügen"
+    "scope": "Umfang",
+    "scene": "Szene",
+    "chapter": "Kapitel",
+    "manuscript": "Manuskript",
+    "words": "{{count}} Wörter",
+    "showWhole": "Gesamtes Manuskript anzeigen",
+    "empty": "In diesem Schreibbereich sind keine Szenen vorhanden.",
+    "insertChapter": "Kapitel einfügen",
+    "words_one": "{{count}} Wort",
+    "words_other": "{{count}} Wörter"
   },
   "collaboration": {
     "open": "Zusammenarbeiten",
@@ -306,7 +313,9 @@
     "closePanel": "Zurück zum Schreiben",
     "binder": "Kapitel und Szenen",
     "inspector": "Szenenkontext",
-    "notes": "Zusammenfassung und Notizen"
+    "notes": "Zusammenfassung und Notizen",
+    "words_one": "{{count}} Wort",
+    "words_other": "{{count}} Wörter"
   },
   "bookshelf": {
     "loading": "Bibliothek wird geladen…",
@@ -646,8 +655,12 @@
     "undoReplacement": "Ersetzen rückgängig machen",
     "undone": "Ersetzung rückgängig gemacht.",
     "snapshotRecovery": "Zum Wiederherstellen einer Szene die Szenen-Stände öffnen und den Stand „Before find/replace“ auswählen.",
-    "scopeProjection": "Aktuelle Schreibansicht", "previous": "Zurück", "next": "Weiter", "replaceCurrent": "Aktuellen Treffer ersetzen",
-    "replaceNotes": "Notizen und Zusammenfassungen ersetzen", "retryReplacement": "Ersetzen erneut versuchen",
+    "scopeProjection": "Aktuelle Schreibansicht",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "replaceCurrent": "Aktuellen Treffer ersetzen",
+    "replaceNotes": "Notizen und Zusammenfassungen ersetzen",
+    "retryReplacement": "Ersetzen erneut versuchen",
     "failed": "Suchen oder Ersetzen fehlgeschlagen: {{message}}",
     "title": "Suchen und Ersetzen",
     "find": "Suchen",
@@ -775,7 +788,29 @@
     "removeFromList": "Aus Liste entfernen",
     "newProject": "Neues Projekt",
     "pickFolderTitle": "Speicherort für Projekt wählen",
-    "createWithWizard": "Geführte Einrichtung (Assistent)"
+    "createWithWizard": "Geführte Einrichtung (Assistent)",
+    "templates": {
+      "blank": {
+        "name": "Leer",
+        "description": "Mit einem leeren Projekt beginnen."
+      },
+      "threeAct": {
+        "name": "Drei-Akt-Roman",
+        "description": "Klassische Drei-Akt-Struktur mit Exposition, Konfrontation und Auflösung."
+      },
+      "saveTheCat": {
+        "name": "Save the Cat (15 Beats)",
+        "description": "Blake Snyders Beat-Sheet-Struktur."
+      },
+      "heroJourney": {
+        "name": "Heldenreise",
+        "description": "Zwölfstufiger Monomythos nach Campbell."
+      },
+      "nonFiction": {
+        "name": "Sachbuch",
+        "description": "Einleitung, Teile, Schluss."
+      }
+    }
   },
   "settings": {
     "focus": "Fokus",
@@ -918,8 +953,8 @@
     "grammarCheckApiKey": "LanguageTool-Cloud-API-Key",
     "grammarCheckApiKeyDesc": "Ihr LanguageTool-Zugriffstoken für Premium-Funktionen. Wird in den Einstellungen gespeichert; nicht teilen.",
     "grammarCheckGetApiKey": "API-Key abrufen...",
-    "grammarCheckCredentialsValid": "✓ Premium-Kontodaten erfolgreich validiert",
-    "grammarCheckCredentialsInvalid": "✗ Ungültige E-Mail-Adresse, API-Key oder Server nicht erreichbar",
+    "grammarCheckCredentialsValid": "Premium-Kontodaten erfolgreich validiert",
+    "grammarCheckCredentialsInvalid": "Ungültige E-Mail-Adresse, API-Key oder Server nicht erreichbar",
     "grammarCheckCredentialsNotValidated": "Zugangsdaten nicht validiert",
     "grammarCheckPickyMode": "Erweiterte Stilprüfung (Picky-Modus)",
     "grammarCheckPickyModeDesc": "Aktiviert zusätzliche Stil-, Ton- und Formatierungsregeln für kreatives Schreiben.",
@@ -951,8 +986,8 @@
     "aiCopilotModelPlaceholder": "z.B. gpt-4o (leer = Standard)",
     "aiTestConnection": "Verbindung testen",
     "aiTesting": "Teste...",
-    "aiConnected": "✓ Verbunden",
-    "aiNotReachable": "✗ Nicht erreichbar",
+    "aiConnected": "Verbunden",
+    "aiNotReachable": "Nicht erreichbar",
     "aiParameters": "Generierungsparameter",
     "aiTemperature": "Temperatur",
     "aiContextLength": "Kontextlänge (0 = Standard)",
@@ -1027,6 +1062,8 @@
     "contextualTipsDesc": "Zeigt kurze, ausblendbare Hinweise, wenn eine Funktion wie Focus Peek erstmals verfügbar wird. Erledigte und geschlossene Hinweise bleiben ausgeblendet.",
     "accessibleFont": "Schriftart im Editor",
     "accessibleFontHint": "Die Liste nennt Schriften, die auf Lesbarkeit ausgelegt sind – OpenDyslexic, Atkinson Hyperlegible, Lexend – neben den üblichen. Novalist liefert sie nicht mit; die gewählte Schrift muss auf diesem Rechner installiert sein.",
+    "fontListInstalledHint": "Die Liste enthält alle auf diesem Computer installierten Schriften. Zum Eingrenzen das Feld leeren und einen Teil des Namens eingeben.",
+    "fontListFallbackHint": "Die Liste schlägt gängige Schriften vor, von denen nicht alle installiert sein müssen. Der Name jeder auf diesem Gerät vorhandenen Schrift lässt sich eintippen.",
     "useHighContrast": "Zum Thema „High Contrast“ wechseln",
     "highContrastHint": "Ein mitgeliefertes Thema mit stärkerem Kontrast zwischen Text und Hintergrund. Unter Darstellung jederzeit umschaltbar.",
     "readAloudNoVoices": "Ihr System stellt Novalist keine Sprachstimmen bereit. Siehe den Hinweis unten, welche Art Sie installieren müssen.",
@@ -1240,7 +1277,7 @@
   "entityEditor": {
     "emptyState": "Wähle eine Entität aus dem Panel zum Bearbeiten.",
     "save": "Speichern",
-    "close": "✕ Schließen",
+    "close": "Schließen",
     "basicInfo": "GRUNDINFORMATIONEN",
     "physicalAttributes": "KÖRPERLICHE MERKMALE",
     "relationships": "BEZIEHUNGEN",
@@ -1489,7 +1526,8 @@
       "groupScene": "Szene",
       "groupCodex": "Kodex",
       "noSuggestions": "Keine Vorschläge",
-      "auditionLine": "Diese Zeile anhören"
+      "auditionLine": "Diese Zeile anhören",
+      "dismiss": "Ignorieren"
     },
     "linkPrompt": "Link-Adresse (leer lassen, um den Link zu entfernen)",
     "contextMenu.insertImage": "Bild einfügen"
@@ -2090,7 +2128,29 @@
     "formatWorldHtml": "Alles (lesbare Seite)",
     "alsoInclude": "Diese Bücher ebenfalls aufnehmen",
     "forReaders": "Für Leser - alles auslassen, was nicht für Leser markiert ist",
-    "formatAudiobook": "Hörbuch"
+    "formatAudiobook": "Hörbuch",
+    "presets": {
+      "default": {
+        "name": "Standard",
+        "description": "Georgia 12 pt, 1,5-facher Zeilenabstand – gut lesbares PDF/EPUB."
+      },
+      "shunnManuscript": {
+        "name": "Shunn-Manuskriptformat",
+        "description": "Branchenübliches Einreichungsformat: Courier 12 pt, doppelter Zeilenabstand, Shunn-Kopfzeile."
+      },
+      "ebookFlow": {
+        "name": "E-Book-Satz",
+        "description": "Kompakter Satz für digitales Lesen: Georgia 11 pt, 1,4-facher Zeilenabstand, schmalere Ränder."
+      },
+      "largePrint": {
+        "name": "Großdruck",
+        "description": "16 pt mit großzügigem Zeilenabstand und schmalen Rändern für Großdruckausgaben."
+      },
+      "normseiten": {
+        "name": "Normseiten",
+        "description": "Deutsche Normseiten: Courier New 12 pt, 60 Zeichen pro Zeile, 30 Zeilen pro Seite (nur DOCX)."
+      }
+    }
   },
   "expose": {
     "chars": "{{value}} Zeichen",
@@ -3511,13 +3571,30 @@
   },
   "structure": {
     "introduction": "Ordne Akte, Kapitel und Szenen in Lesereihenfolge an. Bearbeite hier Zusammenfassungen und öffne eine Szene, um weiterzuschreiben.",
-    "selectChapter": "{{title}} auswählen", "move": "Verschieben", "newScene": "Neue Szene",
-    "chapterSummary": "Kapitelzusammenfassung", "addChapterSummary": "Kapitelzusammenfassung hinzufügen", "inactive": "Inaktiv", "addSynopsis": "Zusammenfassung hinzufügen",
-    "destination": "Ziel", "chooseDestination": "Ziel auswählen", "position": "Position", "inside": "Darin", "before": "Davor", "after": "Danach",
-    "unassigned": "Kapitel ohne Akt", "newAct": "Neuer Akt", "chapters": "{{count}} Kapitel", "renameAct": "Akt umbenennen", "removeAct": "Akt entfernen",
+    "selectChapter": "{{title}} auswählen",
+    "move": "Verschieben",
+    "newScene": "Neue Szene",
+    "chapterSummary": "Kapitelzusammenfassung",
+    "addChapterSummary": "Kapitelzusammenfassung hinzufügen",
+    "inactive": "Inaktiv",
+    "addSynopsis": "Zusammenfassung hinzufügen",
+    "destination": "Ziel",
+    "chooseDestination": "Ziel auswählen",
+    "position": "Position",
+    "inside": "Darin",
+    "before": "Davor",
+    "after": "Danach",
+    "unassigned": "Kapitel ohne Akt",
+    "newAct": "Neuer Akt",
+    "chapters": "{{count}} Kapitel",
+    "renameAct": "Akt umbenennen",
+    "removeAct": "Akt entfernen",
     "removeActMessage": "Diesen Akt entfernen? Seine Kapitel bleiben an ihrer Position und werden keinem Akt zugeordnet.",
     "repairExplanation": "Dieses Buch enthält ältere Aktzuordnungen, die keine geordneten Gruppen bilden. Prüfe die vorgeschlagene Gruppierung, bevor du die Kapitelreihenfolge änderst.",
-    "reviewGrouping": "Aktgruppierung prüfen", "currentOrder": "Aktuelle Reihenfolge", "proposedOrder": "Vorgeschlagene Reihenfolge", "applyGrouping": "Gruppierung anwenden",
+    "reviewGrouping": "Aktgruppierung prüfen",
+    "currentOrder": "Aktuelle Reihenfolge",
+    "proposedOrder": "Vorgeschlagene Reihenfolge",
+    "applyGrouping": "Gruppierung anwenden",
     "title": "Struktur",
     "none": "Keine Struktur",
     "pickOne": "Wählen Sie eine Erzählstruktur, und jeder ihrer Beats erscheint hier, bereit, auf die Szene zu zeigen, die ihn erfüllt.",
@@ -3542,7 +3619,25 @@
     "deleteStructure": "Diese Struktur löschen",
     "exportStructure": "Als Datei exportieren",
     "importStructure": "Struktur importieren",
-    "importTitle": "Strukturdatei wählen"
+    "importTitle": "Strukturdatei wählen",
+    "templates": {
+      "threeAct": {
+        "name": "Drei-Akt-Struktur",
+        "description": "Exposition → Konfrontation → Auflösung. 8 Beats."
+      },
+      "saveTheCat": {
+        "name": "Save the Cat",
+        "description": "Blake Snyders 15-Beat-Struktur."
+      },
+      "heroJourney": {
+        "name": "Heldenreise",
+        "description": "Zwölfstufiger Monomythos nach Campbell."
+      },
+      "sevenPoint": {
+        "name": "7-Punkte-Struktur",
+        "description": "Dan Wells’ 7-Punkte-Struktur."
+      }
+    }
   },
   "stateOverride": {
     "title": "Wie sich das im Lauf der Geschichte ändert",
@@ -3924,7 +4019,8 @@
     "allThreads": "Alle Stränge",
     "pinned": "Angeheftet ({{count}})",
     "pin": "Nach oben anheften",
-    "unpin": "Lösen"
+    "unpin": "Lösen",
+    "pinnedChapter": "Kapitel"
   },
   "scratchpad": {
     "title": "Notizzettel",

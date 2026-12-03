@@ -108,9 +108,21 @@ public sealed class FfmpegEncoder : IMediaEncoder
 
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("ffmpeg did not start");
-        var output = await process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return (process.ExitCode, output);
+        using var registration = cancellationToken.Register(() =>
+        {
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or SystemException)
+            {
+            }
+        });
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync(cancellationToken));
+        return (process.ExitCode, await stderrTask);
     }
 }
 
@@ -217,7 +229,7 @@ public sealed class AudiobookPackager
         if (cover != null)
         {
             arguments.AddRange([
-                "-map", "2:v", "-c:v", "copy", "-disposition:v:0", "attached_pic"
+                "-map", "2:v", "-c:v", CoverCodec(cover), "-disposition:v:0", "attached_pic"
             ]);
         }
         arguments.AddRange([
@@ -259,7 +271,7 @@ public sealed class AudiobookPackager
             {
                 arguments.AddRange([
                     "-i", cover,
-                    "-map", "0:a", "-map", "1:v", "-c:v", "copy",
+                    "-map", "0:a", "-map", "1:v", "-c:v", CoverCodec(cover),
                     "-id3v2_version", "3", "-disposition:v", "attached_pic"
                 ]);
             }
@@ -412,9 +424,22 @@ public sealed class AudiobookPackager
         return cleaned.Length == 0 ? "chapter" : cleaned;
     }
 
-    /// <summary>h:mm:ss.mmm, which is what a chapter list is read in.</summary>
+    /// <summary>h:mm:ss.mmm, which is what a chapter list is read in.
+    /// Uses total hours so audiobooks longer than 24 hours never wrap.</summary>
     internal static string Timestamp(double milliseconds)
-        => TimeSpan.FromMilliseconds(milliseconds).ToString(@"h\:mm\:ss\.fff", CultureInfo.InvariantCulture);
+    {
+        var ts = TimeSpan.FromMilliseconds(milliseconds);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}.{ts.Milliseconds:D3}");
+    }
+
+    /// <summary>M4B and ID3v2 only accept JPEG/PNG attached pictures; WebP and
+    /// other formats are transcoded to MJPEG rather than copied verbatim.</summary>
+    internal static string CoverCodec(string coverPath) =>
+        Path.GetExtension(coverPath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png"
+            ? "copy"
+            : "mjpeg";
 
     /// <summary>
     /// Where the WAVs go when the packaging cannot happen.

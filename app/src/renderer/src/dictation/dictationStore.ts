@@ -117,7 +117,12 @@ export async function startDictation(): Promise<void> {
     queue: [], context: '', abort: new AbortController(),
     automaticDialogue: provider?.automaticDialogue !== false && state.formattingMode === 'automatic',
     voiceCommands: state.voiceCommands, vocabulary: [] }
-  if (!editor.captureDictationAnchor(s.id)) return
+  if (!editor.captureDictationAnchor(s.id)) {
+    if (!editor.focusDictationCaret?.() || !editor.captureDictationAnchor(s.id)) {
+      set({ error: 'dictation.anchorLost' })
+      return
+    }
+  }
   session = s
   set({ starting: true, error: null, warning: null, paused: false })
   if (provider?.supportsVocabulary) {

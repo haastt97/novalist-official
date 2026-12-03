@@ -21,7 +21,7 @@ internal sealed class HtmlSearchText
             var markup = raw.StartsWith('<') && raw.Length > 1;
             var hidden = IsHidden(raw, markup, ref ignoredDepth);
             var text = hidden ? string.Empty : markup
-                ? Regex.IsMatch(raw, @"^</p\s*>$|^<br(?:\s|/?>)",
+                ? Regex.IsMatch(raw, @"^</(?:p|h[1-6]|li|blockquote|div)\s*>$|^<br(?:\s|/?>)",
                     RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2)) ? "\n" : string.Empty
                 : WebUtility.HtmlDecode(raw);
             _parts.Add(new Part(raw, text, visible.Length, markup));

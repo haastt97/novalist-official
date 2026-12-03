@@ -11,7 +11,15 @@ function writingSceneOf(node) {
     return element?.closest('[data-writing-scene]') || null;
 }
 
-// Match HtmlSearchText: UTF-16 text plus a newline for BR and closing P.
+const WRITING_BLOCK_BREAKS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'DIV']);
+
+function isWritingBlockBreak(node) {
+    if (node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (node.nodeName === 'DIV' && node.classList.contains('nv-page')) return false;
+    return WRITING_BLOCK_BREAKS.has(node.nodeName);
+}
+
+// Match HtmlSearchText: UTF-16 text plus a newline for BR and closing block tags.
 function writingTextParts(root) {
     if (writingTextMapping) return writingTextMapping.parts(root);
     const parts = [];
@@ -24,7 +32,7 @@ function writingTextParts(root) {
         }
         if (node.nodeType !== Node.ELEMENT_NODE || node.hasAttribute('data-editor-chrome')) return;
         for (const child of node.childNodes) visit(child);
-        if (node.nodeName === 'BR' || node.nodeName === 'P') {
+        if (node.nodeName === 'BR' || isWritingBlockBreak(node)) {
             parts.push({ node, start: offset, text: '\n' });
             offset++;
         }
@@ -47,7 +55,7 @@ function writingDomPoint(point) {
         if (part.node.nodeType === Node.TEXT_NODE) {
             return { node: part.node, offset: Math.max(0, point.offset - part.start) };
         }
-        if (point.offset <= part.start && part.node.nodeName === 'P') {
+        if (point.offset <= part.start && isWritingBlockBreak(part.node)) {
             return { node: part.node, offset: part.node.childNodes.length };
         }
         const parent = part.node.parentNode;
@@ -73,9 +81,12 @@ function writingPointFromDom(node, offset, affinity = 'after') {
     const fragment = document.createElement('div');
     fragment.appendChild(range.cloneContents());
     let length = writingSceneText(fragment).length;
-    // A partial paragraph clone has an artificial closing P.
-    const parent = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    if (parent.closest('p') && parent !== root) length--;
+    // A partial block clone adds an artificial closing tag for each open ancestor block.
+    let ancestor = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    while (ancestor && ancestor !== root) {
+        if (isWritingBlockBreak(ancestor)) length--;
+        ancestor = ancestor.parentElement;
+    }
     return { sceneId: root.dataset.writingScene, offset: Math.max(0, length), affinity };
 }
 

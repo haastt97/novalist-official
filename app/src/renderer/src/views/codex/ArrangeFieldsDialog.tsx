@@ -22,6 +22,7 @@ export function ArrangeFieldsDialog({
   entityType,
   fields,
   labels,
+  onSaved,
   onClose
 }: {
   entityType: string
@@ -29,6 +30,7 @@ export function ArrangeFieldsDialog({
   fields: string[]
   /** The label to show for each key. */
   labels: Record<string, string>
+  onSaved?(): void
   onClose(): void
 }): React.JSX.Element {
   const { t } = useTranslation()
@@ -51,24 +53,31 @@ export function ArrangeFieldsDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityType])
 
+  const save = (nextHidden: string[], nextOrder: string[]): void => {
+    setHidden(nextHidden)
+    setOrder(nextOrder)
+    void rpc
+      .request('sheets/save', [entityType, nextHidden, nextOrder])
+      .then(() => onSaved?.())
+      .catch(() => {})
+  }
+
   const move = (index: number, by: number): void => {
     const next = [...order]
     const target = index + by
     if (target < 0 || target >= next.length) return
     ;[next[index], next[target]] = [next[target], next[index]]
-    setOrder(next)
+    save(hidden, next)
   }
 
-  const save = (nextHidden: string[], nextOrder: string[]): void => {
-    setHidden(nextHidden)
-    setOrder(nextOrder)
-    void rpc.request('sheets/save', [entityType, nextHidden, nextOrder])
+  const close = (): void => {
+    onClose()
   }
 
   return (
-    <div className="dialog-overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="dialog-overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog-card" role="dialog" aria-label={t('entityEditor.arrangeTitle')}
-        onKeyDown={(event) => dismissOnAndroidBack(event, onClose)}>
+        onKeyDown={(event) => dismissOnAndroidBack(event, close)}>
         <div className="dialog-title">{t('entityEditor.arrangeTitle')}</div>
         <p className="settings-hint">{t('entityEditor.arrangeIntro')}</p>
 

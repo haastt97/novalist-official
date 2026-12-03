@@ -1,4 +1,4 @@
-import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronRight, MoreHorizontal, Pin, Plus } from 'lucide-react'
 
 import { BinderSceneRow } from './BinderSceneRow'
 
@@ -39,6 +39,7 @@ export function BinderChapters({ state }: { state: BinderState }): React.JSX.Ele
                 />
               </button>
               <span className="binder-chapter-title" title={chapter.title}>{chapter.title}</span>
+              {chapter.isFavorite && <Pin size={11} strokeWidth={2} className="binder-pin-icon" />}
               {isMobile && (
                 <>
                   <button

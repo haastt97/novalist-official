@@ -6,14 +6,29 @@ import { ConfirmDialog } from '../../shell/ConfirmDialog'
 import { MapScaleDialog } from './MapScaleDialog'
 import './map.css'
 import { useMapViewModel, type MapsViewState } from './mapViewModel'
+import { type MapScope } from './mapViewTypes'
 import { MapCanvas } from './MapCanvas'
+import { useProjectStore } from '../../stores/projectStore'
 import { dismissOnAndroidBack } from '../../mobile/backEvents'
 
 export function MapsView(): React.JSX.Element {
-  const { setCreating, t, activeId, generating, generateTerrain, exporting, exportImage, exportScale, setExportScale, maps, setActiveId, editMode, hasMap, is3D, setEditMode, getWin, toggle3D, selectTool, selection, setRenaming, setConfirmingDelete, activeTool, buildingScale, mapModel, onAddImage, onSplinePreset, onTerrain, onBuilding, onBuildingScale, setMeasured, setScaleOpen, measured, iframeRef, loading3D, peek, setPeek, selectedNodeId, expanded, isolated, onSelectNode, onToggleExpand, onAddLayer, onAddChild, onDeleteNode, onRenameNode, onToggleHidden, onToggleLocked, onMoveNode, onMoveToRoot, onSetOpacity, onSetNodeZoom, onSetFloorMode, onSetActiveFloor, onSetElementZoom, onToggleIsolate, creating, onCreateMap, renaming, onRenameMap, confirmingDelete, activeMap, onDeleteMap, imagePicker, setImagePicker, placeImage, scaleOpen } = useMapViewModel()
+  const projectPath = useProjectStore((s) => s.projectPath)
+  const activeBookId = useProjectStore((s) => s.activeBookId)
+  const activeDraftId = useProjectStore((s) => s.activeDraftId)
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  return (
+    <MapsViewInner
+      key={`${projectPath ?? ''}|${activeBookId ?? ''}|${activeDraftId ?? ''}|${workspaceEpoch}`}
+      scope={{ projectPath, activeBookId, activeDraftId, workspaceEpoch }}
+    />
+  )
+}
+
+function MapsViewInner({ scope }: { scope: MapScope }): React.JSX.Element {
+  const { setCreating, t, activeId, generating, generateTerrain, exporting, exportImage, exportScale, setExportScale, maps, setActiveId, editMode, hasMap, is3D, setEditMode, getWin, toggle3D, selectTool, selection, setRenaming, setConfirmingDelete, activeTool, buildingScale, mapModel, onAddImage, onSplinePreset, onTerrain, onBuilding, onBuildingScale, setMeasured, setScaleOpen, measured, iframeRef, loading3D, peek, setPeek, selectedNodeId, expanded, isolated, onSelectNode, onToggleExpand, onAddLayer, onAddChild, onDeleteNode, onRenameNode, onToggleHidden, onToggleLocked, onMoveNode, onMoveToRoot, onSetOpacity, onSetNodeZoom, onSetFloorMode, onSetActiveFloor, onSetElementZoom, onToggleIsolate, creating, onCreateMap, renaming, onRenameMap, confirmingDelete, activeMap, onDeleteMap, imagePicker, setImagePicker, placeImage, scaleOpen } = useMapViewModel(scope)
   return (
     <div className="mapsview">
-      <MapToolbar setCreating={setCreating} t={t} activeId={activeId} generating={generating} generateTerrain={generateTerrain} exporting={exporting} exportImage={exportImage} exportScale={exportScale} setExportScale={setExportScale} maps={maps} setActiveId={setActiveId} editMode={editMode} hasMap={hasMap} is3D={is3D} setEditMode={setEditMode} getWin={getWin} toggle3D={toggle3D} selectTool={selectTool} selection={selection} setRenaming={setRenaming} setConfirmingDelete={setConfirmingDelete} />
+      <MapToolbar setCreating={setCreating} t={t} activeId={activeId} generating={generating} generateTerrain={generateTerrain} exporting={exporting} exportImage={exportImage} exportScale={exportScale} setExportScale={setExportScale} maps={maps} setActiveId={setActiveId} editMode={editMode} hasMap={hasMap} is3D={is3D} loading3D={loading3D} setEditMode={setEditMode} getWin={getWin} toggle3D={toggle3D} selectTool={selectTool} selection={selection} setRenaming={setRenaming} setConfirmingDelete={setConfirmingDelete} />
 
       {maps.length === 0 ? (
         <p className="codex-empty">{t('map.emptyState')}</p>
@@ -105,6 +120,7 @@ function MapToolbar({
   editMode,
   hasMap,
   is3D,
+  loading3D,
   setEditMode,
   getWin,
   toggle3D,
@@ -195,7 +211,7 @@ function MapToolbar({
       <button
         className={`map-tb-icon${is3D ? ' active' : ''}`}
         title={t('map.view3d')}
-        disabled={!hasMap}
+        disabled={!hasMap || !!loading3D}
         onClick={toggle3D}
       >
         <Box size={15} />
@@ -269,6 +285,7 @@ type MapToolbarProps = {
   editMode: MapsViewState['editMode']
   hasMap: MapsViewState['hasMap']
   is3D: MapsViewState['is3D']
+  loading3D: MapsViewState['loading3D']
   setEditMode: MapsViewState['setEditMode']
   getWin: MapsViewState['getWin']
   toggle3D: MapsViewState['toggle3D']

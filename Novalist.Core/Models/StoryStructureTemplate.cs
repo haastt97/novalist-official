@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Novalist.Core.Models;
 
 /// <summary>
@@ -32,9 +35,12 @@ public static class StoryStructureBeatKeys
         if (!string.IsNullOrWhiteSpace(beat.Key)) return beat.Key.Trim();
         var slug = new string([.. beat.Title
             .ToLowerInvariant()
-            .Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')]);
+            .Select(c => char.IsLetterOrDigit(c) ? c : '-')]);
         while (slug.Contains("--")) slug = slug.Replace("--", "-");
-        return slug.Trim('-');
+        slug = slug.Trim('-');
+        if (slug.Length > 0) return slug;
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(beat.Title.Trim()));
+        return "beat-" + Convert.ToHexString(hash.AsSpan(0, 4)).ToLowerInvariant();
     }
 }
 

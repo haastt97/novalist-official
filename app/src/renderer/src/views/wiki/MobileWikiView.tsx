@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Search, ChevronLeft } from 'lucide-react'
 import { useWikiStore, type WikiScopeGroup } from '../../stores/wikiStore'
+import { useBookScope } from '../../stores/projectStore'
 import { WikiArticle } from './WikiArticle'
 import { WikiScopeSection } from './WikiView'
 import { useMobileDetailBack } from '../../mobile/useMobileDetailBack'
@@ -46,11 +47,17 @@ export function MobileWikiView(): React.JSX.Element {
   const clear = useWikiStore((s) => s.clear)
   useMobileDetailBack(currentId !== null, clear)
   const [filter, setFilter] = useState('')
+  const bookScope = useBookScope()
+  const prevScopeRef = useRef(bookScope)
 
   // Start on the list, not an auto-opened article.
   useEffect(() => {
+    if (prevScopeRef.current !== bookScope) {
+      prevScopeRef.current = bookScope
+      clear()
+    }
     void loadIndex(false)
-  }, [loadIndex])
+  }, [loadIndex, clear, bookScope])
 
   const shown = useMemo(() => filterIndex(index, filter), [index, filter])
   const isEmpty = index != null && index.length === 0

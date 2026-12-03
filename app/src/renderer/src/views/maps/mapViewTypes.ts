@@ -1,5 +1,12 @@
 export const MAP_WRITE_KEY = 'maps:document'
 
+export interface MapScope {
+  projectPath: string | null
+  activeBookId: string | null
+  activeDraftId: string | null
+  workspaceEpoch: number
+}
+
 export interface MapRefDto {
   id: string
   name: string

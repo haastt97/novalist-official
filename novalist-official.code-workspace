@@ -17,6 +17,9 @@
 		},
 		{
 			"path": "../novalist-extension-gallery"
+		},
+		{
+			"path": "../releasescope"
 		}
 	],
 	"settings": {

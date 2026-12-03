@@ -168,7 +168,9 @@ public static partial class ProseStyleAnalyzer
         var sentences = SplitSentences(plain);
         var words = WordRegex().Matches(plain);
         var wordCount = words.Count;
-        var dialogueMask = BuildDialogueMask(plain);
+        // Skip masking quoted spans when the writer specifically scoped the
+        // report to dialogue, otherwise every word in DialogueOnly gets skipped.
+        var dialogueMask = scope == ProseScope.DialogueOnly ? [] : BuildDialogueMask(plain);
 
         var lengths = sentences.Select(s => WordRegex().Matches(s.Text).Count).Where(n => n > 0).ToArray();
 
@@ -189,9 +191,9 @@ public static partial class ProseStyleAnalyzer
         // zero would read as a check that found nothing rather than one that
         // was never set up.
         var watch = (watchWords ?? [])
-            .Select(w => (w ?? string.Empty).Trim())
+            .Select(w => (w ?? string.Empty).Trim().ToLowerInvariant())
             .Where(w => w.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
             .ToList();
         if (watch.Count > 0)
             findings.Add(WordListFinding("watchWords", plain, words, SetMatcher(watch), true));

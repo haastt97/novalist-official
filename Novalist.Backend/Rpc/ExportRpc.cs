@@ -135,7 +135,8 @@ public sealed class ExportRpc
     public async Task<ExportPreviewDto> PreviewAsync(
         string[] selectedChapterGuids,
         string? presetId = null,
-        string[]? includedStages = null)
+        string[]? includedStages = null,
+        string[]? includedBookIds = null)
     {
         var service = new ExportService(_workspace.Projects);
         var preview = await service.PreviewAsync(new ExportOptions
@@ -143,7 +144,8 @@ public sealed class ExportRpc
             PresetId = presetId,
             CustomPresets = [.. _workspace.Projects.ActiveBook?.ExportPresets ?? []],
             SelectedChapterGuids = selectedChapterGuids.ToList(),
-            IncludedStages = includedStages?.ToList()
+            IncludedStages = includedStages?.ToList(),
+            IncludedBookIds = includedBookIds?.ToList()
         });
         return new ExportPreviewDto(
             preview.Chapters, preview.Scenes, preview.Words,

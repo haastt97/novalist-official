@@ -1,4 +1,5 @@
 import {
+  app,
   dialog,
   ipcMain,
   BrowserWindow,
@@ -6,8 +7,9 @@ import {
   clipboard,
   type OpenDialogOptions
 } from 'electron'
+import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { dirname, extname, join, normalize, isAbsolute, sep } from 'node:path'
+import { dirname, extname, join, normalize } from 'node:path'
 import { currentProjectRoot } from './protocols'
 import { saveBookmark, beginAccess, endAccess } from './mac-bookmarks'
 import {
@@ -15,6 +17,31 @@ import {
   releaseStagedManuscript,
   stageManuscriptSource
 } from './manuscript-staging'
+import { isAllowedExternalUrl, resolveAllowedLocalPath } from './window-security'
+
+const pickedExternalFolders = new Set<string>()
+
+function configuredBackupFolder(): string | null {
+  try {
+    const dir = process.env.NOVALIST_SETTINGS_DIR ?? app.getPath('userData')
+    const raw = readFileSync(join(dir, 'settings.json'), 'utf8')
+    const parsed = JSON.parse(raw) as { backupFolder?: unknown }
+    return typeof parsed.backupFolder === 'string' && parsed.backupFolder.trim()
+      ? parsed.backupFolder.trim()
+      : null
+  } catch {
+    return null
+  }
+}
+
+function allowedExternalRoots(): string[] {
+  const roots = [app.getPath('userData')]
+  if (process.env.NOVALIST_SETTINGS_DIR) roots.push(process.env.NOVALIST_SETTINGS_DIR)
+  const backup = configuredBackupFolder()
+  if (backup) roots.push(backup)
+  for (const folder of pickedExternalFolders) roots.push(folder)
+  return roots
+}
 
 const isSandboxedMas =
   (process.platform === 'darwin' &&
@@ -74,14 +101,12 @@ function manuscriptStagingError(
   return new Error(`manuscript-staging-failed:${stage}:${reason}`)
 }
 
-/** Resolves a renderer-supplied path (project-relative or absolute) to an
- * absolute path inside the open project, guarding against traversal. */
-function resolveProjectPath(target: string): string | null {
-  if (isAbsolute(target)) return target
-  const root = currentProjectRoot()
-  if (!root) return null
-  const resolved = normalize(join(root, target))
-  return resolved === normalize(root) || resolved.startsWith(join(root, sep)) ? resolved : null
+/** Resolves a renderer-supplied path to an allowed local path (inside the open
+ * project or an allowlisted app/settings directory), blocking symlink escapes. */
+function resolveProjectPath(target: string, allowExecutables = false): string | null {
+  return resolveAllowedLocalPath(target, currentProjectRoot(), allowedExternalRoots(), {
+    allowExecutables
+  })
 }
 
 async function stagePickedManuscript(picked: string, win: BrowserWindow | null, scrivenerAccessTitle: string): Promise<string | null> {
@@ -267,17 +292,19 @@ export function registerDialogHandlers(): void {
   }
 
   ipcMain.handle('novalist:open-external', async (_event, target: string) => {
-    if (/^https?:\/\//i.test(target)) {
+    if (typeof target !== 'string') return false
+    if (isAllowedExternalUrl(target)) {
       await shell.openExternal(target)
       return true
     }
-    const resolved = resolveProjectPath(target)
+    const resolved = resolveProjectPath(target, false)
     if (!resolved) return false
     return (await shell.openPath(resolved)) === ''
   })
 
   ipcMain.handle('novalist:reveal-path', (_event, target: string) => {
-    const resolved = resolveProjectPath(target)
+    if (typeof target !== 'string') return false
+    const resolved = resolveProjectPath(target, true)
     if (!resolved) return false
     shell.showItemInFolder(resolved)
     return true
@@ -296,6 +323,7 @@ export function registerDialogHandlers(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const picked = result.filePaths[0]
+    pickedExternalFolders.add(picked)
     saveBookmark(picked, result.bookmarks?.[0])
     return picked
   })

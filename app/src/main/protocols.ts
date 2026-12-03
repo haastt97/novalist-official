@@ -1,7 +1,8 @@
 import { app, ipcMain, net, protocol, session } from 'electron'
 import { pathToFileURL } from 'node:url'
-import { join, normalize, sep } from 'node:path'
+import { join } from 'node:path'
 import { THEME_SHIM, isThemeShim } from './extension-shim'
+import { resolveContainedFile, safeDecodeUriPath } from './window-security'
 
 let projectRoot: string | null = null
 const extensionRoots = new Map<string, string>()
@@ -80,7 +81,7 @@ function registerResourceAccess(): void {
   // extension panel may load its own resources, including sandboxed panels
   // whose serialized Origin is null, but cannot read another extension's files.
   session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ['novalist-ext://*/*', 'novalist-audio://*/*'] },
+    { urls: ['novalist-ext://*/*', 'novalist-audio://*/*', 'novalist-project://*/*'] },
     (details, callback) => {
       let allowed = false
       try {
@@ -124,6 +125,8 @@ export function registerProtocolHandlers(): void {
 
   protocol.handle('novalist-ext', async (request) => {
     const url = new URL(request.url)
+    const relative = safeDecodeUriPath(url.pathname)
+    if (relative === null) return new Response('bad request', { status: 400 })
 
     // Served for every extension, ahead of the root lookup, so a panel gets it
     // with one script tag and nobody has to copy a file into their extension.
@@ -132,7 +135,7 @@ export function registerProtocolHandlers(): void {
     // web/panel.html, so the obvious relative src resolves to
     // /web/__novalist/theme.js. Accepting only the root path meant the guide's
     // own snippet 404'd in every extension laid out the usual way.
-    if (isThemeShim(decodeURIComponent(url.pathname))) {
+    if (isThemeShim(relative)) {
       return withRendererCors(request, new Response(THEME_SHIM, {
         headers: { 'content-type': 'text/javascript; charset=utf-8' }
       }))
@@ -141,12 +144,11 @@ export function registerProtocolHandlers(): void {
     // novalist-ext://{extensionId}/{path}: host carries the extension id.
     const root = extensionRoots.get(url.hostname)
     if (!root) return new Response('unknown extension', { status: 404 })
-    const relative = decodeURIComponent(url.pathname)
-    const resolved = normalize(join(root, relative))
-    if (!resolved.startsWith(join(root, sep))) {
-      return new Response('forbidden', { status: 403 })
+    const contained = resolveContainedFile(root, relative)
+    if (!contained.ok) {
+      return new Response(contained.status === 403 ? 'forbidden' : 'not found', { status: contained.status })
     }
-    return withRendererCors(request, await net.fetch(pathToFileURL(resolved).toString()))
+    return withRendererCors(request, await net.fetch(pathToFileURL(contained.path).toString()))
   })
 
   /**
@@ -158,24 +160,27 @@ export function registerProtocolHandlers(): void {
    * sound.
    */
   protocol.handle('novalist-audio', async (request) => {
-    const name = decodeURIComponent(new URL(request.url).pathname).replace(/^\/+/, '')
+    const decoded = safeDecodeUriPath(new URL(request.url).pathname)
+    if (decoded === null) return new Response('bad request', { status: 400 })
+    const name = decoded.replace(/^\/+/, '')
     if (!isClipName(name)) return new Response('forbidden', { status: 403 })
-    const resolved = normalize(join(narrationCacheRoot(), name))
-    if (!resolved.startsWith(join(narrationCacheRoot(), sep))) {
-      return new Response('forbidden', { status: 403 })
+    const contained = resolveContainedFile(narrationCacheRoot(), name)
+    if (!contained.ok) {
+      return new Response(contained.status === 403 ? 'forbidden' : 'not found', { status: contained.status })
     }
-    return withRendererCors(request, await net.fetch(pathToFileURL(resolved).toString()))
+    return withRendererCors(request, await net.fetch(pathToFileURL(contained.path).toString()))
   })
 
   protocol.handle('novalist-project', (request) => {
     if (!projectRoot) return new Response('no project open', { status: 404 })
     const url = new URL(request.url)
-    const relative = decodeURIComponent(url.pathname)
-    const resolved = normalize(join(projectRoot, relative))
-    if (!resolved.startsWith(join(projectRoot, sep))) {
-      return new Response('forbidden', { status: 403 })
+    const relative = safeDecodeUriPath(url.pathname)
+    if (relative === null) return new Response('bad request', { status: 400 })
+    const contained = resolveContainedFile(projectRoot, relative)
+    if (!contained.ok) {
+      return new Response(contained.status === 403 ? 'forbidden' : 'not found', { status: contained.status })
     }
-    return net.fetch(pathToFileURL(resolved).toString())
+    return net.fetch(pathToFileURL(contained.path).toString())
   })
 }
 

@@ -3,42 +3,6 @@
 
 
 
-export const ACCESSIBLE_FONTS = [
-  'OpenDyslexic',
-  'Atkinson Hyperlegible',
-  'Lexend',
-  'Comic Sans MS',
-  'Verdana',
-  'Tahoma'
-]
-
-
-
-export const SYSTEM_FONTS = [
-  'Newsreader',
-  'Fraunces',
-  'Courier Prime',
-  'Inter',
-  'Times New Roman',
-  'Georgia',
-  'Garamond',
-  'Baskerville',
-  'Palatino',
-  'Book Antiqua',
-  'Cambria',
-  'Merriweather',
-  'Lora',
-  'Arial',
-  'Helvetica',
-  'Verdana',
-  'Calibri',
-  'Trebuchet MS',
-  'Courier New',
-  'Consolas'
-]
-
-
-
 export const PAGE_FORMATS: { code: string; name: string; width?: number; height?: number }[] = [
   { code: 'USTrade6x9', width: 6, height: 9, name: 'US Trade (6x9)' },
   { code: 'Digest5_5x8_5', width: 5.5, height: 8.5, name: 'Digest (5.5x8.5)' },

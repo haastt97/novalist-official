@@ -202,5 +202,12 @@ function applyShape(layout: WorkspaceLayout): void {
   // The restored widths are also the ones a restart should come back to,
   // otherwise the next launch undoes the layout that was just applied.
   savePanelSize({ binderWidth, inspectorWidth })
-  if (typeof layout.notesDockVisible === 'boolean' && shell.notesDockVisible !== layout.notesDockVisible) void window.novalist.toggleSceneNotes?.()
+  // When the restored tree includes a docked sceneNotes pane, sceneNotesDocking
+  // synchronizes both docking and visibility from the updated shell state. Firing
+  // toggleSceneNotes concurrently would race that handoff and pop notes back open.
+  const hasDockedNotes = leaves.some((pane) => pane.view === 'sceneNotes')
+  if (!hasDockedNotes && typeof layout.notesDockVisible === 'boolean' && shell.notesDockVisible !== layout.notesDockVisible) {
+    if (!layout.notesDockVisible && window.novalist.hideSceneNotes) void window.novalist.hideSceneNotes()
+    else void window.novalist.toggleSceneNotes?.()
+  }
 }

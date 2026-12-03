@@ -210,7 +210,7 @@
 }
 
 .drafts-scene {
-  padding-left: var(--nl-space-xl);
+  padding-inline-start: var(--nl-space-xl);
   color: var(--nl-text-dim);
   font-size: var(--nl-font-ui);
 }

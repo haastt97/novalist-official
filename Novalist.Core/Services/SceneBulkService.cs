@@ -1,4 +1,5 @@
 using Novalist.Core.Models;
+using Novalist.Core.Utilities;
 
 namespace Novalist.Core.Services;
 
@@ -120,7 +121,7 @@ public sealed class SceneBulkService : ISceneBulkService
         var rows = new List<SceneDateShift>();
         foreach (var target in Resolve(sceneIds))
         {
-            var before = StartDateOf(target.Scene);
+            var before = EffectiveRange(target)?.Start ?? string.Empty;
             // A scene with no date has nothing to shift, and is shown unchanged
             // rather than hidden — otherwise a selection of ten scenes silently
             // previews as three.
@@ -142,32 +143,44 @@ public sealed class SceneBulkService : ISceneBulkService
             var range = target.Scene.DateRange;
             if (range?.HasValue == true)
             {
-                var shifted = range.Clone();
-                shifted.Start = Shift(range.Start, days, calendar);
-                shifted.End = Shift(range.End, days, calendar);
-                if (shifted.Start == range.Start && shifted.End == range.End) continue;
-                await _projectService.SetSceneDateRangeAsync(
-                    target.ChapterGuid, target.Scene.Id, shifted);
+                if (await ShiftRangeAsync(target, range, days, calendar)) moved++;
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(target.Scene.Date))
+            {
+                var next = Shift(target.Scene.Date, days, calendar);
+                if (next == target.Scene.Date) continue;
+                await _projectService.SetSceneDateAsync(target.ChapterGuid, target.Scene.Id, next);
                 moved++;
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(target.Scene.Date)) continue;
-            var next = Shift(target.Scene.Date, days, calendar);
-            if (next == target.Scene.Date) continue;
-            await _projectService.SetSceneDateAsync(target.ChapterGuid, target.Scene.Id, next);
-            moved++;
+            var inherited = EffectiveRange(target);
+            if (inherited?.HasValue == true && await ShiftRangeAsync(target, inherited, days, calendar))
+                moved++;
         }
 
         return moved;
     }
 
-    /// <summary>The date a scene reads by: its range start when it has one, its
-    /// plain date otherwise. Matches what the calendar and timeline show.</summary>
-    private static string StartDateOf(SceneData scene)
-        => scene.DateRange?.HasValue == true && !string.IsNullOrWhiteSpace(scene.DateRange.Start)
-            ? scene.DateRange.Start
-            : scene.Date;
+    private StoryDateRange? EffectiveRange(ResolvedScene target)
+    {
+        var book = _projectService.ActiveBook;
+        var chapter = book?.Chapters.FirstOrDefault(c => c.Guid == target.ChapterGuid);
+        return StoryDateResolver.Resolve(target.Scene, chapter, book?.Acts);
+    }
+
+    private async Task<bool> ShiftRangeAsync(
+        ResolvedScene target, StoryDateRange range, long days, InWorldCalendar? calendar)
+    {
+        var shifted = range.Clone();
+        shifted.Start = Shift(range.Start, days, calendar);
+        shifted.End = Shift(range.End, days, calendar);
+        if (shifted.Start == range.Start && shifted.End == range.End) return false;
+        await _projectService.SetSceneDateRangeAsync(target.ChapterGuid, target.Scene.Id, shifted);
+        return true;
+    }
 
     /// <summary>Adds days to a date string, leaving a blank one blank. The
     /// calendar service already returns the input unchanged when it cannot parse,

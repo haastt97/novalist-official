@@ -134,3 +134,10 @@ export async function retryWritingStructure(): Promise<void> {
   const { pending, busy } = useWritingStructureStatus.getState()
   if (pending && !busy) await publishStructure(pending)
 }
+
+export function clearPendingStructure(): void {
+  const { pending, busy } = useWritingStructureStatus.getState()
+  if (busy) return
+  pending?.shared?.dispose()
+  useWritingStructureStatus.setState({ pending: null, error: null })
+}

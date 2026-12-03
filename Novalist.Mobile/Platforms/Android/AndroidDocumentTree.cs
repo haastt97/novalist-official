@@ -54,7 +54,11 @@ internal sealed class AndroidDocumentTree : IDocumentTree
         return ReadEntry(uri).RequireName(name);
     });
 
-    public byte[] Read(string id) => Invoke(() => ReadWithCancellation(cancellationToken =>
+    public byte[] Read(string id) => ReadCore(id, maxBytes: null);
+
+    internal static byte[] ReadBounded(string id, int maxBytes) => ReadCore(id, maxBytes);
+
+    private static byte[] ReadCore(string id, int? maxBytes) => Invoke(() => ReadWithCancellation(cancellationToken =>
     {
         using var signal = new Android.OS.CancellationSignal();
         using var cancelOpen = cancellationToken.Register(() => CancelRead(signal.Cancel));
@@ -63,6 +67,7 @@ internal sealed class AndroidDocumentTree : IDocumentTree
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (maxBytes.HasValue && descriptor.Length > maxBytes.Value) throw MobileAssetReader.TooLarge();
             using var input = descriptor.CreateInputStream()
                 ?? throw new IOException("The provider did not open the document stream.");
             using var cancelRead = cancellationToken.Register(() => CancelRead(descriptor.Close));
@@ -74,6 +79,7 @@ internal sealed class AndroidDocumentTree : IDocumentTree
                 var count = input.Read(buffer, 0, buffer.Length);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (count == 0) break;
+                if (maxBytes.HasValue && output.Length + count > maxBytes.Value) throw MobileAssetReader.TooLarge();
                 output.Write(buffer, 0, count);
             }
             return output.ToArray();

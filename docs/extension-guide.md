@@ -122,7 +122,7 @@ For local reports and publishing, `GetEntityContentAsync(typeKey, entityId)` ret
 
 `SetEntityFieldsAsync` matches field names the way the Codex shows them, without regard to case, and **returns the names it could not write** rather than dropping them — a typo that silently loses a value is the worst way to find out about one. Only text fields are settable; a field holding a list or a date has its own call.
 
-`SetEntityRelationshipsAsync` writes the far half of each row too when you give it an `InverseRole`. A relationship that exists from one side only is worse than none: the graph draws an edge that vanishes when you look from the other end. Leave `InverseRole` empty and the other entry is left alone rather than guessed at.
+`SetEntityRelationshipsAsync` writes the far half of each row too when you give it an `InverseRole`. The `Target` is read the way the Codex reads it: a full name, a character's first name on its own, or a comma-separated list, with every entry named getting the far half and a name that fits more than one entry getting none. A relationship that exists from one side only is worse than none: the graph draws an edge that vanishes when you look from the other end. Leave `InverseRole` empty and the other entry is left alone rather than guessed at.
 
 **Call `RequestEntityRefresh()` when you have finished writing.** The Codex reads its entries once and keeps them; your writes go to disk, and without this the screen keeps showing what it loaded. Nothing errors — the entry is genuinely saved — so the failure looks like a write that did not happen, and the writer's fix is to navigate away and back. Once per batch is right; calling it after every field in a loop just makes the view rebuild repeatedly.
 

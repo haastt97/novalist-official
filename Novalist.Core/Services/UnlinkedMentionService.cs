@@ -46,7 +46,16 @@ public sealed partial class UnlinkedMentionService
         var resolve = await EntityResolveIndex.BuildAsync(_entities);
         if (resolve.Count == 0) return [];
 
-        var names = await NamesByIdAsync();
+        var (names, matchById) = await LoadEntityInfoAsync();
+        var byEntity = resolve
+            .Where(kv => kv.Key.Length >= 3)
+            .GroupBy(kv => kv.Value.Id, StringComparer.Ordinal)
+            .Select(g => (
+                EntityId: g.Key,
+                TypeKey: g.First().Value.TypeKey,
+                Names: g.Select(kv => kv.Key).OrderByDescending(n => n.Length).ToList()))
+            .ToList();
+
         var results = new List<UnlinkedMention>();
 
         foreach (var chapter in _projects.GetChaptersOrdered())
@@ -61,18 +70,19 @@ public sealed partial class UnlinkedMentionService
                 var searchable = MentionSpanRegex().Replace(html, " ");
                 var plain = TextDiff.StripHtml(searchable);
 
-                foreach (var (name, target) in resolve)
+                foreach (var (entityId, typeKey, entityNames) in byEntity)
                 {
-                    if (name.Length < 3) continue;
-                    var matches = Regex.Matches(
-                        plain, $@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(name)}(?![\p{{L}}\p{{N}}_])",
-                        RegexOptions.IgnoreCase);
-                    if (matches.Count == 0) continue;
+                    var match = matchById[entityId];
+                    if (match.IgnoredSceneIds.Contains(scene.Id, StringComparer.Ordinal))
+                        continue;
+
+                    var (count, firstIndex, firstLength) = CountOccurrences(plain, entityNames, match);
+                    if (count == 0) continue;
 
                     results.Add(new UnlinkedMention(
                         chapter.Guid, chapter.Title, scene.Id, scene.Title,
-                        target.Id, names.GetValueOrDefault(target.Id, name), target.TypeKey,
-                        matches.Count, Snippet(plain, matches[0].Index, matches[0].Length)));
+                        entityId, names[entityId], typeKey,
+                        count, Snippet(plain, firstIndex, firstLength)));
                 }
             }
 
@@ -106,15 +116,50 @@ public sealed partial class UnlinkedMentionService
             .ToList();
         if (names.Count == 0) return 0;
 
+        var (_, matchById) = await LoadEntityInfoAsync();
+        var match = matchById[entityId];
+        if (match.IgnoredSceneIds.Contains(scene.Id, StringComparer.Ordinal))
+            return 0;
+
         var html = await _projects.ReadSceneContentAsync(chapter, scene);
         if (string.IsNullOrEmpty(html)) return 0;
 
         var converted = 0;
-        var rebuilt = ForEachTextRun(html, run => WrapNames(run, names, entityId, ref converted));
+        var rebuilt = ForEachTextRun(html, run => WrapNames(run, names, entityId, match, ref converted));
 
         if (converted == 0) return 0;
         await _projects.WriteSceneContentAsync(chapter, scene, rebuilt);
         return converted;
+    }
+
+    private static (int Count, int FirstIndex, int FirstLength) CountOccurrences(
+        string text, IReadOnlyList<string> names, EntityMatchSettings match)
+    {
+        var count = 0;
+        var firstIndex = -1;
+        var firstLength = 0;
+        var position = 0;
+
+        while (position < text.Length)
+        {
+            var matchedLength = MatchAt(text, position, names, match);
+            if (matchedLength > 0)
+            {
+                if (firstIndex < 0)
+                {
+                    firstIndex = position;
+                    firstLength = matchedLength;
+                }
+                count++;
+                position += matchedLength;
+            }
+            else
+            {
+                position++;
+            }
+        }
+
+        return (count, firstIndex, firstLength);
     }
 
     /// <summary>
@@ -125,37 +170,71 @@ public sealed partial class UnlinkedMentionService
     /// inserted, and wrap "Mira" again inside the span holding "Mira Vance".
     /// </summary>
     private static string WrapNames(
-        string run, IReadOnlyList<string> names, string entityId, ref int converted)
+        string run, IReadOnlyList<string> names, string entityId, EntityMatchSettings match, ref int converted)
     {
         var output = new System.Text.StringBuilder();
         var position = 0;
 
         while (position < run.Length)
         {
-            var matched = false;
-            foreach (var name in names)
+            var matchedLength = MatchAt(run, position, names, match);
+            if (matchedLength > 0)
             {
-                if (position + name.Length > run.Length) continue;
-                if (string.Compare(run, position, name, 0, name.Length,
-                        StringComparison.OrdinalIgnoreCase) != 0) continue;
-                if (IsWordChar(position - 1 >= 0 ? run[position - 1] : ' ')) continue;
-                var after = position + name.Length;
-                if (after < run.Length && IsWordChar(run[after])) continue;
-
                 output.Append("<span class=\"nv-entity-mention\" data-entity-id=\"")
                       .Append(entityId)
                       .Append("\">")
-                      .Append(run, position, name.Length)
+                      .Append(run, position, matchedLength)
                       .Append("</span>");
-                position = after;
+                position += matchedLength;
                 converted++;
-                matched = true;
-                break;
             }
-            if (!matched) output.Append(run[position++]);
+            else
+            {
+                output.Append(run[position++]);
+            }
         }
 
         return output.ToString();
+    }
+
+    private static int MatchAt(
+        string text, int position, IReadOnlyList<string> names, EntityMatchSettings match)
+    {
+        if (position > 0 && IsWordChar(text[position - 1])) return 0;
+        var comparison = match.CaseSensitive
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+
+        foreach (var name in names)
+        {
+            var after = position + name.Length;
+            if (after > text.Length) continue;
+            if (string.Compare(text, position, name, 0, name.Length, comparison) != 0) continue;
+            if (after < text.Length && IsWordChar(text[after])) continue;
+            if (IsExcluded(match, text, position, name.Length)) continue;
+            return name.Length;
+        }
+        return 0;
+    }
+
+    private static bool IsExcluded(EntityMatchSettings match, string text, int position, int length)
+    {
+        foreach (var exclusion in match.Exclusions)
+        {
+            if (string.IsNullOrWhiteSpace(exclusion)) continue;
+            var start = Math.Max(0, position - exclusion.Length + 1);
+            var end = Math.Min(text.Length, position + length + exclusion.Length - 1);
+            var window = text[start..end];
+            var idx = window.IndexOf(exclusion, StringComparison.OrdinalIgnoreCase);
+            while (idx >= 0)
+            {
+                var exStart = start + idx;
+                if (exStart <= position && exStart + exclusion.Length >= position + length)
+                    return true;
+                idx = window.IndexOf(exclusion, idx + 1, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        return false;
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -204,15 +283,24 @@ public sealed partial class UnlinkedMentionService
         return output.ToString();
     }
 
-    private async Task<Dictionary<string, string>> NamesByIdAsync()
+    private async Task<(Dictionary<string, string> Names, Dictionary<string, EntityMatchSettings> MatchById)> LoadEntityInfoAsync()
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var matchById = new Dictionary<string, EntityMatchSettings>(StringComparer.Ordinal);
+        void Record(IEntityData entity, string displayName)
+        {
+            names[entity.Id] = displayName;
+            matchById[entity.Id] = entity.Match;
+        }
         foreach (var c in await _entities.LoadCharactersAsync())
-            names[c.Id] = EntityResolveIndex.Compose(c.Name, c.Surname);
-        foreach (var l in await _entities.LoadLocationsAsync()) names[l.Id] = l.Name;
-        foreach (var i in await _entities.LoadItemsAsync()) names[i.Id] = i.Name;
-        foreach (var l in await _entities.LoadLoreAsync()) names[l.Id] = l.Name;
-        return names;
+            Record(c, EntityResolveIndex.Compose(c.Name, c.Surname));
+        foreach (var l in await _entities.LoadLocationsAsync()) Record(l, l.Name);
+        foreach (var i in await _entities.LoadItemsAsync()) Record(i, i.Name);
+        foreach (var l in await _entities.LoadLoreAsync()) Record(l, l.Name);
+        foreach (var typeDef in _entities.GetCustomEntityTypes())
+            foreach (var e in await _entities.LoadCustomEntitiesAsync(typeDef.TypeKey))
+                Record(e, e.Name);
+        return (names, matchById);
     }
 
     /// <summary>A readable line around an occurrence, for deciding at a glance.</summary>

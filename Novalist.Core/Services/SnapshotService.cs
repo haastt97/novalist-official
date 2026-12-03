@@ -145,7 +145,11 @@ public sealed class SnapshotService : ISnapshotService
         if (meta.CapturedFields?.Contains("notes") == true) scene.Notes = meta.Notes;
         if (meta.CapturedFields?.Contains("stage") == true) scene.Stage = meta.Stage;
         if (meta.CapturedFields?.Contains("labelKey") == true) scene.LabelKey = meta.LabelKey;
-        if (meta.StoryDate != null) scene.Date = meta.StoryDate;
+        if (meta.CapturedFields?.Contains("storyDate") == true || meta.StoryDate != null)
+        {
+            scene.Date = meta.StoryDate ?? string.Empty;
+            scene.DateRange = null;
+        }
         if (meta.CapturedFields?.Contains("plotlineIds") == true)
             scene.PlotlineIds = meta.PlotlineIds == null ? null : [.. meta.PlotlineIds];
         if (meta.CapturedFields?.Contains("pov") == true || meta.CapturedFields?.Contains("tags") == true)

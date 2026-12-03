@@ -87,9 +87,44 @@ public sealed partial class CollaborationRpc
         Peers().JoinSteamAsync(link, destination, name, cancellationToken);
 
     [JsonRpcMethod("collaboration/copy")]
-    public Task CreateIndependentCopyAsync(string destination, CancellationToken cancellationToken = default) =>
-        RetainedProjectCopies.CreateIndependentAsync(workspace.Projects.ProjectRoot
-            ?? throw new InvalidOperationException("Open a project first."), destination, cancellationToken);
+    public async Task CreateIndependentCopyAsync(string destination, CancellationToken cancellationToken = default)
+    {
+        var root = workspace.Projects.ProjectRoot ?? throw new InvalidOperationException("Open a project first.");
+        if (!workspace.UsesCustomFileService)
+        {
+            await RetainedProjectCopies.CreateIndependentAsync(root, destination, cancellationToken);
+            return;
+        }
+        destination = Path.GetFullPath(destination);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (destination.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, comparison))
+            throw new IOException("Choose a folder outside the original project.");
+        if (await workspace.FileService.DirectoryExistsAsync(destination) || await workspace.FileService.ExistsAsync(destination))
+            throw new IOException("Choose a new folder for the independent project.");
+        var archivePath = Path.Combine(Path.GetTempPath(), ".novalist-copy-" + Guid.NewGuid().ToString("N") + ".zip");
+        var fileSystem = workspace.SyncFileSystem;
+        try
+        {
+            await using var archive = new FileStream(archivePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            await ProjectCheckpoint.CreateAsync(root, archive, () => ProjectContentSelection.Read(root, fileSystem), cancellationToken, fileSystem);
+            archive.Position = 0;
+            await ProjectCheckpoint.InstallAsync(archive, destination, RetainedProjectCopies.FreeSpace(destination), cancellationToken, fileSystem);
+            var manifestPath = SharedProjectPath.Resolve(destination, ".novalist/project.json");
+            if (System.Text.Json.Nodes.JsonNode.Parse(await workspace.FileService.ReadTextAsync(manifestPath))
+                is System.Text.Json.Nodes.JsonObject metadata)
+            {
+                metadata["id"] = Guid.NewGuid().ToString("D");
+                metadata["createdAt"] = DateTime.UtcNow;
+                cancellationToken.ThrowIfCancellationRequested();
+                await workspace.FileService.WriteTextAsync(manifestPath,
+                    metadata.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            }
+        }
+        finally
+        {
+            File.Delete(archivePath);
+        }
+    }
 
 
     [JsonRpcMethod("collaboration/acquireField")]

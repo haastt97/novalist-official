@@ -146,6 +146,66 @@ test('page view and typewriter keep scene serialization and reverse selection', 
   expect(result.pages).toBeGreaterThan(0)
 })
 
+test('a scene redrawn in page view keeps its paper and leaves the view where it was', async ({ page }) => {
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { NovalistEditorState: { isFocusing: boolean } }).NovalistEditorState.isFocusing)).toBe(false)
+  const result = await page.evaluate(async scene => {
+    const editor = window as unknown as EditorWindow
+    const prose = (last: string): string => Array.from({ length: 70 }, (_, index) =>
+      `<p>Paragraph ${index}: a sentence long enough to wrap inside the paper margins of the page${index === 69 ? last : '.'}</p>`).join('')
+    // The host's canvas class gives the zoom surface its own height, as in the application.
+    document.body.classList.add('unified-writing-canvas')
+    editor.setWritingProjection([{ ...scene, html: prose('. More words.') }], null)
+    editor.setBookWidth(true, 500)
+    editor.setPageView(true)
+    const root = editor.getWritingSceneRoot(scene.sceneId)!
+    const wrapper = document.getElementById('editor-wrapper')!
+    const paragraphs = root.querySelectorAll('p')
+    const text = paragraphs[paragraphs.length - 1].firstChild!
+    window.getSelection()!.collapse(text, text.textContent!.length)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    wrapper.scrollTop = wrapper.scrollHeight
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    const before = { scrollTop: wrapper.scrollTop, pages: root.querySelectorAll('.nv-page').length }
+    // What an undo does: the host hands the scene its earlier prose.
+    editor.updateWritingScene({ ...scene, html: prose('.'), revision: 1 })
+    const pages = root.querySelectorAll('.nv-page').length
+    // Past the layout debounce, where a late repagination used to settle the view somewhere else.
+    await new Promise(resolve => setTimeout(resolve, 300))
+    return { before, pages, scrollTop: wrapper.scrollTop, text: root.textContent!.endsWith('of the page.') }
+  }, scenes[0])
+  expect(result.before.scrollTop).toBeGreaterThan(0)
+  expect(result.before.pages).toBeGreaterThan(1)
+  expect(result.text).toBe(true)
+  expect.soft(result.pages, 'pages straight after the redraw').toBe(result.before.pages)
+  expect(result.scrollTop, 'scroll position after the redraw').toBe(result.before.scrollTop)
+})
+
+test('an edit records where it began, not where the previous edit ended', async ({ page, context }) => {
+  const began = () => page.evaluate(() => (window as unknown as EditorWindow).captureWritingChanges().map(tx => tx.beforeSelection?.focus))
+  const caretAt = (sceneId: string, offset: number) => page.evaluate(
+    point => (window as unknown as EditorWindow).restoreWritingSelection({ anchor: point, focus: point }),
+    { sceneId, offset, affinity: 'after' as const })
+  const editAt = async (sceneId: string, offset: number, input: () => Promise<void>) => {
+    await caretAt(sceneId, offset)
+    await input()
+    return began()
+  }
+  expect(await editAt('s1', 5, () => page.keyboard.type('A'))).toEqual([{ sceneId: 's1', offset: 5, affinity: 'after' }])
+  // The caret moved to another scene before the next edit; its undo must return there.
+  expect(await editAt('s3', 6, () => page.keyboard.type('B'))).toEqual([{ sceneId: 's3', offset: 6, affinity: 'after' }])
+  // Backspace at the head of a scene deletes nothing and starts no edit.
+  expect(await editAt('s2', 0, () => page.keyboard.press('Backspace'))).toEqual([])
+  expect(await editAt('s1', 2, () => page.keyboard.press('Delete'))).toEqual([{ sceneId: 's1', offset: 2, affinity: 'after' }])
+  const cdp = await context.newCDPSession(page)
+  // Composed text starts an edit as well. Its change is held back until the composition has settled.
+  await caretAt('s2', 7)
+  await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 })
+  await cdp.send('Input.insertText', { text: '你好' })
+  await expect(page.locator('[data-writing-scene="s2"]')).toHaveText('Second 你好scene.')
+  await expect.poll(began).toEqual([{ sceneId: 's2', offset: 7, affinity: 'after' }])
+})
+
 test('duplicate annotation IDs stay scoped to the caret scene', async ({ page }) => {
   const result = await page.evaluate(snapshots => {
     const editor = window as unknown as EditorWindow

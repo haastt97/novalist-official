@@ -141,8 +141,7 @@ public partial class ProjectService
         var scene = scenes.FirstOrDefault(s => s.Id == sceneId);
         if (scene == null) return;
         scene.DateRange = dateRange?.HasValue == true ? dateRange.Clone() : null;
-        if (dateRange?.HasValue == true && !string.IsNullOrWhiteSpace(dateRange.Start))
-            scene.Date = dateRange.Start;
+        scene.Date = scene.DateRange?.Start ?? string.Empty;
         await SaveScenesAsync();
     }
 

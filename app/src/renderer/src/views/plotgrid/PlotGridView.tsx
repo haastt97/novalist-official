@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useContentTransition } from '../../shell/useContentTransition'
 import { useTranslation } from 'react-i18next'
 import { rpc } from '../../rpc/client'
-import { useProjectStore } from '../../stores/projectStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 import { ContextMenu } from '../../shell/ContextMenu'
 import { MotionPresence } from '../../shell/MotionPresence'
 import { InputDialog } from '../../shell/InputDialog'
@@ -318,10 +318,26 @@ function usePlotGrid() {
   // meet, which is the question a revision actually asks.
   const [asLanes, setAsLanes] = useState(false)
   const isPhone = useIsPhone()
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
+  const prevScopeRef = useRef(scope)
 
   useEffect(() => {
-    void rpc.request<PlotGridDto>('plot/grid', [rowSource]).then(setGrid)
-  }, [rowSource])
+    let active = true
+    if (prevScopeRef.current !== scope) {
+      prevScopeRef.current = scope
+      setEditingId(null)
+      setMenu(null)
+      setPending(null)
+    }
+    void rpc.request<PlotGridDto>('plot/grid', [rowSource]).then((next) => {
+      if (active) setGrid(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [rowSource, scope])
 
   const byCodex = rowSource !== 'plotline'
 
@@ -448,7 +464,7 @@ function PlotGridTable({ t, grid, byCodex, setMenu, setEditingId, setPending, to
                   <td key={plotline.id}>
                     <button
                       className={`plotgrid-cell${assigned ? ' assigned' : ''}`}
-                      style={assigned ? { borderLeftColor: plotline.color } : undefined}
+                      style={assigned ? { borderInlineStartColor: plotline.color } : undefined}
                       aria-pressed={assigned}
                       aria-label={`${col.sceneTitle} · ${plotline.name}`}
                       onContextMenu={(event) => {

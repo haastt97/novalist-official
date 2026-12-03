@@ -34,7 +34,7 @@
   flex-shrink: 0;
   padding: var(--nl-space-lg);
   background: var(--nl-surface-sidebar);
-  border-right: var(--nl-rule-width) solid var(--nl-border);
+  border-inline-end: var(--nl-rule-width) solid var(--nl-border);
 }
 
 .help-sidebar-head {
@@ -121,7 +121,7 @@
 .help-close {
   position: absolute;
   top: var(--nl-space-lg);
-  right: var(--nl-space-lg);
+  inset-inline-end: var(--nl-space-lg);
   z-index: 1;
   display: inline-flex;
   align-items: center;
@@ -141,22 +141,22 @@
   min-width: 0;
   overflow-y: auto;
   padding: var(--nl-space-xxl);
-  padding-right: calc(var(--nl-space-xxl) + var(--nl-space-xl));
+  padding-inline-end: calc(var(--nl-space-xxl) + var(--nl-space-xl));
   color: var(--nl-text);
   font-size: var(--nl-font-body-lg);
   line-height: var(--nl-leading-body);
 }
 
 /* A manual page is a long passage, so it opens with a drop cap in the display
-   face and Candlelight, per the identity's prose rules. */
+   face and theme accent, per the identity's prose rules. */
 .help-content > p:first-of-type::first-letter {
-  float: left;
+  float: inline-start;
   font-family: var(--nl-font-display-face);
   font-weight: var(--nl-weight-title);
-  color: var(--nv-gold-light);
+  color: var(--nl-accent);
   font-size: 3.1em;
   line-height: 0.86;
-  padding-right: var(--nl-space-sm);
+  padding-inline-end: var(--nl-space-sm);
   padding-top: 0.04em;
 }
 
@@ -207,7 +207,7 @@
 .help-content ul,
 .help-content ol {
   margin: var(--nl-space-md) 0;
-  padding-left: var(--nl-space-xl);
+  padding-inline-start: var(--nl-space-xl);
 }
 
 .help-content li {
@@ -227,7 +227,7 @@
 .help-content blockquote {
   margin: var(--nl-space-md) 0;
   padding: var(--nl-space-sm) var(--nl-space-lg);
-  border-left: var(--nl-rule-width-emphasis) solid var(--nl-border);
+  border-inline-start: var(--nl-rule-width-emphasis) solid var(--nl-border);
   color: var(--nl-text-dim);
 }
 

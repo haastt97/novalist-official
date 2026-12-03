@@ -15,7 +15,7 @@ export class RpcClient {
   private port: MessagePort | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
-  private readonly notificationHandlers = new Map<string, NotificationHandler>()
+  private readonly notificationHandlers = new Map<string, Set<NotificationHandler>>()
   private frames = new RpcFrameDecoder()
   private readonly connectListeners = new Set<() => void>()
   private readonly recoveryListeners = new Set<(error?: string) => void>()
@@ -84,8 +84,17 @@ export class RpcClient {
     return () => this.recoveryListeners.delete(listener)
   }
 
-  onNotification(method: string, handler: NotificationHandler): void {
-    this.notificationHandlers.set(method, handler)
+  onNotification(method: string, handler: NotificationHandler): () => void {
+    let handlers = this.notificationHandlers.get(method)
+    if (!handlers) {
+      handlers = new Set()
+      this.notificationHandlers.set(method, handlers)
+    }
+    handlers.add(handler)
+    return () => {
+      handlers.delete(handler)
+      if (handlers.size === 0) this.notificationHandlers.delete(method)
+    }
   }
 
   onRequestCompleted(listener: (method: string) => void): () => void {
@@ -166,7 +175,13 @@ export class RpcClient {
       return
     }
     if (message.method) {
-      this.notificationHandlers.get(message.method)?.(message.params)
+      const handlers = this.notificationHandlers.get(message.method)
+      if (handlers) {
+        for (const handler of [...handlers]) {
+          try { handler(message.params) }
+          catch (error) { console.error(`RPC notification handler failed (${message.method})`, error) }
+        }
+      }
     }
   }
 

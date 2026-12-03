@@ -273,7 +273,7 @@
 .map-peek-close {
   position: absolute;
   top: var(--nl-space-tighter);
-  right: var(--nl-space-tighter);
+  inset-inline-end: var(--nl-space-tighter);
   display: inline-flex;
   padding: var(--nl-space-hairline);
   color: var(--nl-text-subtle);
@@ -360,12 +360,15 @@
   display: flex;
   align-items: center;
   gap: var(--nl-space-hairline);
-  padding: var(--nl-space-tightest) var(--nl-space-tighter) var(--nl-space-tightest) 0;
+  /* Logical sides: the depth indent is set per row on the side the row starts
+     at, and the gutter has to stay at the other end in either direction. */
+  padding-block: var(--nl-space-tightest);
+  padding-inline: var(--nl-space-none) var(--nl-space-tighter);
   font-size: var(--nl-font-ui);
   color: var(--nl-text);
   cursor: pointer;
-  border-top: 2px solid transparent;
-  border-bottom: 2px solid transparent;
+  border-top: var(--nl-space-hairline) solid transparent;
+  border-bottom: var(--nl-space-hairline) solid transparent;
 }
 .map-layer-row:hover {
   background: var(--nl-surface-hover);

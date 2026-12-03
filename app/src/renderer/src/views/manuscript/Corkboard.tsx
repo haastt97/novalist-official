@@ -95,7 +95,7 @@ export function Corkboard({ sections: provided }: { sections?: PlanningSection[]
                 // colour has been on the model for years with nothing reading it.
                 style={
                   bandColor(scene.sceneId, scene.pov)
-                    ? { borderLeft: `3px solid ${bandColor(scene.sceneId, scene.pov)}` }
+                    ? { borderInlineStart: `3px solid ${bandColor(scene.sceneId, scene.pov)}` }
                     : undefined
                 }
               >
@@ -238,7 +238,7 @@ function FreeformCorkboard({
                 left: place.x,
                 top: place.y,
                 ...(bandColor(scene.sceneId, scene.pov)
-                  ? { borderLeft: `3px solid ${bandColor(scene.sceneId, scene.pov)}` }
+                  ? { borderInlineStart: `3px solid ${bandColor(scene.sceneId, scene.pov)}` }
                   : {})
               }}
               onPointerDown={(e) => onPointerDown(scene.sceneId, e)}

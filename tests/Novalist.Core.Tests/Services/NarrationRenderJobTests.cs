@@ -569,7 +569,7 @@ public class NarrationRenderJobTests : IDisposable
     }
 
     [Fact]
-    public async Task AClipOfAnotherShape_IsLeftOutRatherThanChangingThePitchOfTheChapter()
+    public async Task AClipOfAnotherShape_IsResampledToMatchTheChapterShape()
     {
         var alternating = 0;
         NarrationRenderJob.RenderDelegate mixed = (request, _) => Mixed(request, () => alternating++);
@@ -578,7 +578,7 @@ public class NarrationRenderJobTests : IDisposable
             Job(mixed), [Chapter("a", "One", ["Hello.", "Goodbye."])],
             new NarrationRenderSettings { JoinCharacters = 0 });
 
-        Assert.Equal(1, outcome.Chapters[0].Missing);
+        Assert.Equal(0, outcome.Chapters[0].Missing);
     }
 
     private static async IAsyncEnumerable<NarrationClip> Mixed(NarrationRequest request, Func<int> next)

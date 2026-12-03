@@ -165,9 +165,15 @@ public sealed partial class ExtensionManager
 
     private static void CopyDirectory(string source, string target)
     {
+        if (new DirectoryInfo(source).LinkTarget != null)
+            throw new IOException("Cannot install an extension containing linked folders.");
         Directory.CreateDirectory(target);
         foreach (var file in Directory.GetFiles(source))
+        {
+            if (new FileInfo(file).LinkTarget != null)
+                throw new IOException("Cannot install an extension containing linked files.");
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        }
         foreach (var dir in Directory.GetDirectories(source))
             CopyDirectory(dir, Path.Combine(target, Path.GetFileName(dir)));
     }

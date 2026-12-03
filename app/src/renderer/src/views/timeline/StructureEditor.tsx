@@ -27,6 +27,17 @@ interface StructureDefinition {
  * the structure feature at all. A structure is a list of beats and where each
  * one belongs; there is no reason it has to be one of ours.
  */
+function nextBeatKey(existing: readonly { key: string }[]): string {
+  const used = new Set(existing.map((b) => b.key).filter(Boolean))
+  let key =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `beat-${crypto.randomUUID().slice(0, 8)}`
+      : `beat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  let suffix = 1
+  while (used.has(key)) key = `${key}-${suffix++}`
+  return key
+}
+
 export function StructureEditor(props: {
   /** The structure to edit, or empty to start a new one. */
   templateId: string
@@ -80,7 +91,7 @@ export function StructureEditor(props: {
 
         <label className="inspector-label">{t('structure.beats')}</label>
         {draft.beats.map((beat, index) => (
-          <div key={index} className="structure-beat-row">
+          <div key={beat.key || index} className="structure-beat-row">
             <input
               className="dialog-input"
               aria-label={t('structure.beatTitle')}
@@ -117,7 +128,13 @@ export function StructureEditor(props: {
                 ...draft,
                 beats: [
                   ...draft.beats,
-                  { key: '', title: '', description: '', targetPercent: 50, categoryId: 'plot' }
+                  {
+                    key: nextBeatKey(draft.beats),
+                    title: '',
+                    description: '',
+                    targetPercent: 50,
+                    categoryId: 'plot'
+                  }
                 ]
               })
             }

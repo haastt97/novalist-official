@@ -34,7 +34,8 @@ document.getElementById('status-punctuation-count-container').addEventListener('
 // Grammar issue click/hover handler
 window.NovalistEditorState.editor.addEventListener('click', (e) => {
     const issueSpan = e.target.closest('.grammar-issue');
-    if (issueSpan) {
+    const root = window.getWritingServiceRoot?.() || window.NovalistEditorState.editor;
+    if (issueSpan && root.contains(issueSpan)) {
         const index = parseInt(issueSpan.getAttribute('data-issue-index'), 10);
         const rect = issueSpan.getBoundingClientRect();
         window.showGrammarPopup(index, rect.left, rect.bottom);

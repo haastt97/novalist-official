@@ -158,13 +158,17 @@ public sealed class BackupService : IBackupService
         if (!await _fileService.DirectoryExistsAsync(folder))
             return Array.Empty<BackupInfo>();
 
+        var normalizedFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var files = await _fileService.GetFilesAsync(folder, "*.zip");
         var result = new List<BackupInfo>(files.Count);
         foreach (var file in files)
         {
             // A provider may return recursive or unfiltered results. Ownership
             // applies only to ZIPs directly inside this reserved directory.
-            if (!string.Equals(_fileService.GetDirectoryName(file), folder, StringComparison.Ordinal) ||
+            var dir = _fileService.GetDirectoryName(file);
+            if (string.IsNullOrEmpty(dir) ||
+                !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)), normalizedFolder, comparison) ||
                 !string.Equals(Path.GetExtension(file), ".zip", StringComparison.OrdinalIgnoreCase))
                 continue;
             var id = _fileService.GetFileNameWithoutExtension(file);

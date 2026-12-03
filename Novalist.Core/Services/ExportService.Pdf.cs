@@ -57,10 +57,15 @@ public partial class ExportService
         private readonly double bottomMargin;
         private readonly double headerY;
         private readonly string bodyFontName;
-        private const double fontSize = 12.0;
+        private readonly double fontSize;
         private readonly double lineSpacing;
         private readonly double paragraphGap;
         private readonly PdfSharp.Drawing.XFont bodyFont;
+        private readonly PdfSharp.Drawing.XFont boldFont;
+        private readonly PdfSharp.Drawing.XFont italicFont;
+        private readonly PdfSharp.Drawing.XFont boldItalicFont;
+        private readonly PdfSharp.Drawing.XFont headingFont;
+        private readonly PdfSharp.Drawing.XFont subheadingFont;
         private double margin;
         private double rightMargin;
         private double textWidth;
@@ -71,7 +76,8 @@ public partial class ExportService
             this.options = options;
             this.spec = spec;
             this.pageCountForGutter = pageCountForGutter;
-            smf = options.ResolvePreset().ShunnHeader;
+            var preset = options.ResolvePreset();
+            smf = preset.ShunnHeader;
             doc = new PdfSharp.Pdf.PdfDocument();
             doc.Info.Title = options.Title;
             if (!string.IsNullOrWhiteSpace(options.Author))
@@ -96,15 +102,25 @@ public partial class ExportService
             bottomMargin = PdfSharp.Drawing.XUnit.FromInch(spec.MarginBottomInches).Point + bleed;
             textWidth = pageWidth - margin - rightMargin;
 
-            bodyFontName = smf ? "Courier New" : "Times New Roman";
+            bodyFontName = string.IsNullOrWhiteSpace(preset.BodyFontFamily)
+                ? (smf ? "Courier New" : "Times New Roman")
+                : preset.BodyFontFamily;
+            fontSize = preset.BodyFontSizePt > 0 ? preset.BodyFontSizePt : 12.0;
 
-            lineSpacing = smf ? fontSize * 2 : fontSize * 1.5;
+            var spacingMultiplier = preset.DoubleSpaced
+                ? 2.0
+                : (preset.LineSpacingMultiplier > 0 ? preset.LineSpacingMultiplier : 1.5);
+            lineSpacing = preset.LineHeightPt > 0 ? preset.LineHeightPt : fontSize * spacingMultiplier;
             paragraphGap = smf ? 0.0 : fontSize * 0.8;
-            indent = smf ? PdfSharp.Drawing.XUnit.FromInch(0.5).Point : PdfSharp.Drawing.XUnit.FromInch(0.35).Point;
-            chapterTopMargin = smf ? PdfSharp.Drawing.XUnit.FromInch(3).Point : PdfSharp.Drawing.XUnit.FromInch(2).Point;
+            indent = PdfSharp.Drawing.XUnit.FromInch(preset.FirstLineIndentInches).Point;
+            chapterTopMargin = PdfSharp.Drawing.XUnit.FromInch(preset.ChapterTopMarginInches).Point;
 
             bodyFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize);
-
+            boldFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize, PdfSharp.Drawing.XFontStyleEx.Bold);
+            italicFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize, PdfSharp.Drawing.XFontStyleEx.Italic);
+            boldItalicFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize, PdfSharp.Drawing.XFontStyleEx.BoldItalic);
+            headingFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize * 1.35, PdfSharp.Drawing.XFontStyleEx.Bold);
+            subheadingFont = new PdfSharp.Drawing.XFont(bodyFontName, fontSize * 1.15, PdfSharp.Drawing.XFontStyleEx.Bold);
 
             headerY = (topMargin + bleed) / 2;
         }
@@ -114,7 +130,11 @@ public partial class ExportService
             if (CoverMediaType(options.CoverImagePath) != null)
                 DrawPdfCoverPage(doc, options.CoverImagePath, pageWidth, pageHeight, ref pageNumber, spec);
             DrawTitlePage();
+            foreach (var matter in options.Matter.Where(m => m.Placement == "Front"))
+                DrawMatter(matter);
             foreach (var chapter in chapters) DrawChapter(chapter);
+            foreach (var matter in options.Matter.Where(m => m.Placement == "Back"))
+                DrawMatter(matter);
             return doc;
         }
 
@@ -159,7 +179,7 @@ public partial class ExportService
                 tp.Height = PdfSharp.Drawing.XUnit.FromPoint(pageHeight);
                 MarkPageBoxes(tp, spec);
                 pageNumber++;
-                var gfx = PdfSharp.Drawing.XGraphics.FromPdfPage(tp);
+                using var gfx = PdfSharp.Drawing.XGraphics.FromPdfPage(tp);
 
                 if (smf)
                 {
@@ -173,32 +193,56 @@ public partial class ExportService
                     var titleUpper = options.Title.ToUpperInvariant();
                     var titleW = gfx.MeasureString(titleUpper, bodyFont);
                     gfx.DrawString(titleUpper, bodyFont, PdfSharp.Drawing.XBrushes.Black,
-                        new PdfSharp.Drawing.XPoint((pageWidth - titleW.Width) / 2, centerY + lineSpacing));
+                        new PdfSharp.Drawing.XPoint((pageWidth - titleW.Width) / 2, centerY - lineSpacing));
 
                     if (!string.IsNullOrWhiteSpace(options.Author))
                     {
                         var byLine = $"by {options.Author}";
                         var byW = gfx.MeasureString(byLine, bodyFont);
                         gfx.DrawString(byLine, bodyFont, PdfSharp.Drawing.XBrushes.Black,
-                            new PdfSharp.Drawing.XPoint((pageWidth - byW.Width) / 2, centerY - lineSpacing));
+                            new PdfSharp.Drawing.XPoint((pageWidth - byW.Width) / 2, centerY + lineSpacing));
                     }
                 }
                 else
                 {
                     var titleFont = new PdfSharp.Drawing.XFont(bodyFontName, 24, PdfSharp.Drawing.XFontStyleEx.Bold);
                     var titleW = gfx.MeasureString(options.Title, titleFont);
+                    var titleY = pageHeight * 0.4;
                     gfx.DrawString(options.Title, titleFont, PdfSharp.Drawing.XBrushes.Black,
-                        new PdfSharp.Drawing.XPoint((pageWidth - titleW.Width) / 2, pageHeight * 0.6));
+                        new PdfSharp.Drawing.XPoint((pageWidth - titleW.Width) / 2, titleY));
 
                     if (!string.IsNullOrWhiteSpace(options.Author))
                     {
                         var authorFont = new PdfSharp.Drawing.XFont(bodyFontName, 16, PdfSharp.Drawing.XFontStyleEx.Italic);
                         var authorW = gfx.MeasureString(options.Author, authorFont);
                         gfx.DrawString(options.Author, authorFont, PdfSharp.Drawing.XBrushes.Black,
-                            new PdfSharp.Drawing.XPoint((pageWidth - authorW.Width) / 2, pageHeight * 0.6 - 36));
+                            new PdfSharp.Drawing.XPoint((pageWidth - authorW.Width) / 2, titleY + 36));
                     }
                 }
             }
+        }
+
+        private void DrawMatter(MatterExportContent matter)
+        {
+            var gfx = NewPage(out var y);
+            y = topMargin + chapterTopMargin;
+            var matterNotes = new List<string>();
+            if (!string.IsNullOrEmpty(matter.Title))
+            {
+                var titleFont = smf ? bodyFont : headingFont;
+                var titleW = gfx.MeasureString(matter.Title, titleFont);
+                gfx.DrawString(matter.Title, titleFont, PdfSharp.Drawing.XBrushes.Black,
+                    new PdfSharp.Drawing.XPoint((pageWidth - titleW.Width) / 2, y));
+                y += lineSpacing * 2;
+            }
+            var listOrdinal = 0;
+            foreach (var block in ParseHtmlToBlocks(matter.HtmlContent).Where(b => b.ImagePath == null))
+            {
+                listOrdinal = block.List == ListKind.Number ? listOrdinal + 1 : 0;
+                DrawParagraph(block, matterNotes, true, listOrdinal, ref gfx, ref y);
+                if (paragraphGap > 0) y += paragraphGap;
+            }
+            gfx.Dispose();
         }
 
         private void DrawChapter(ChapterExportContent chapter)
@@ -246,22 +290,26 @@ public partial class ExportService
                     gfx = NewPage(out y);
                 }
 
-                var sbW = gfx.MeasureString(SceneBreakText, bodyFont);
-                gfx.DrawString(SceneBreakText, bodyFont, PdfSharp.Drawing.XBrushes.Black,
+                var separator = EffectiveSeparator(options);
+                var sbW = gfx.MeasureString(separator, bodyFont);
+                gfx.DrawString(separator, bodyFont, PdfSharp.Drawing.XBrushes.Black,
                     new PdfSharp.Drawing.XPoint((pageWidth - sbW.Width) / 2, y));
                 y += lineSpacing;
             }
 
             var sceneBlocks = ParseHtmlToBlocks(scene.HtmlContent, scene.Footnotes);
             var isFirstPara = si == 0;
+            var listOrdinal = 0;
             foreach (var block in sceneBlocks)
             {
                 if (block.ImagePath != null)
                 {
+                    listOrdinal = 0;
                     if (DrawImage(block.ImagePath, ref gfx, ref y)) isFirstPara = false;
                     continue;
                 }
-                DrawParagraph(block, chapterNotes, isFirstPara, ref gfx, ref y);
+                listOrdinal = block.List == ListKind.Number ? listOrdinal + 1 : 0;
+                DrawParagraph(block, chapterNotes, isFirstPara, listOrdinal, ref gfx, ref y);
                 isFirstPara = false;
                 if (paragraphGap > 0) y += paragraphGap;
             }
@@ -307,23 +355,46 @@ public partial class ExportService
             return true;
         }
 
-        private void DrawParagraph(ExportBlock block, List<string> chapterNotes, bool isFirstPara,
-            ref PdfSharp.Drawing.XGraphics gfx, ref double y)
+        private PdfSharp.Drawing.XFont FontFor(InlineSegment seg, string? styleId)
         {
-            var para = block.Segments;
-            // PdfSharp lays text out a line at a time, with no way
-            // to reserve the foot of the page mid-paragraph, so notes
-            // are marked here and set at the end of the chapter.
-            // A typed line break stays a newline, which the wrapper turns into
-            // a new line of the same paragraph: no paragraph gap, no indent.
-            var plainText = string.Concat(para.Select(seg =>
+            if (styleId == "heading") return headingFont;
+            if (styleId == "subheading") return subheadingFont;
+            var isItalic = seg.Italic || styleId == "blockquote";
+            if (seg.Bold && isItalic) return boldItalicFont;
+            if (seg.Bold) return boldFont;
+            if (isItalic) return italicFont;
+            return bodyFont;
+        }
+
+        private void DrawParagraph(ExportBlock block, List<string> chapterNotes, bool isFirstPara,
+            int listOrdinal, ref PdfSharp.Drawing.XGraphics gfx, ref double y)
+        {
+            var styledRuns = new List<PdfStyledRun>();
+            if (block.List != ListKind.None)
             {
-                if (seg.FootnoteText == null) return seg.Text;
-                chapterNotes.Add(seg.FootnoteText);
-                return $"[{chapterNotes.Count}]";
-            }));
-            var paraIndent = smf && !isFirstPara ? (double)indent : 0.0;
-            var lines = WordWrap(plainText, bodyFont, gfx, textWidth - paraIndent);
+                var marker = block.List == ListKind.Number ? $"{listOrdinal}. " : "\u2022 ";
+                styledRuns.Add(new PdfStyledRun(marker, bodyFont));
+            }
+            foreach (var seg in block.Segments)
+            {
+                if (seg.FootnoteText != null)
+                {
+                    chapterNotes.Add(seg.FootnoteText);
+                    styledRuns.Add(new PdfStyledRun($"[{chapterNotes.Count}]", bodyFont));
+                    continue;
+                }
+                styledRuns.Add(new PdfStyledRun(seg.Text, FontFor(seg, block.StyleId), seg.Strike));
+            }
+
+            var blockIndent = block.List != ListKind.None || block.StyleId is "blockquote" or "poetry"
+                ? Math.Max(indent, PdfSharp.Drawing.XUnit.FromInch(0.25).Point)
+                : 0.0;
+            var firstLineIndent = block.List == ListKind.None && block.StyleId == null && smf && !isFirstPara
+                ? indent
+                : blockIndent;
+
+            var lines = WrapStyledLines(
+                styledRuns, gfx, textWidth - firstLineIndent, textWidth - blockIndent);
 
             // Moved whole rather than split badly. One line stranded at
             // the foot of a page, or carried alone onto the next, is the
@@ -334,6 +405,7 @@ public partial class ExportService
                 gfx = NewPage(out y);
             }
 
+            var lineIndent = firstLineIndent;
             foreach (var line in lines)
             {
                 if (y > pageHeight - bottomMargin - lineSpacing)
@@ -342,9 +414,20 @@ public partial class ExportService
                     gfx = NewPage(out y);
                 }
 
-                gfx.DrawString(line, bodyFont, PdfSharp.Drawing.XBrushes.Black,
-                    new PdfSharp.Drawing.XPoint(margin + paraIndent, y));
-                paraIndent = 0; // Only indent first line
+                var x = margin + lineIndent;
+                foreach (var run in line)
+                {
+                    gfx.DrawString(run.Text, run.Font, PdfSharp.Drawing.XBrushes.Black,
+                        new PdfSharp.Drawing.XPoint(x, y));
+                    var runWidth = gfx.MeasureString(run.Text, run.Font).Width;
+                    if (run.Strike)
+                    {
+                        var strikeY = y - run.Font.Size * 0.3;
+                        gfx.DrawLine(PdfSharp.Drawing.XPens.Black, x, strikeY, x + runWidth, strikeY);
+                    }
+                    x += runWidth;
+                }
+                lineIndent = blockIndent;
                 y += lineSpacing;
             }
         }

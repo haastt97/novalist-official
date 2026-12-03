@@ -57,6 +57,7 @@ export function DetachedPane({ request }: { request: DetachedRequest }): React.J
   const { t } = useTranslation()
   const closeStage = useWorkspaceWindow()
   useDetachedCommands()
+  const isLoaded = useProjectStore((state) => state.isLoaded)
   const workspaceBusy = useProjectStore((state) => state.workspaceBusy)
   const [ready, setReady] = useState(false)
 
@@ -83,7 +84,7 @@ export function DetachedPane({ request }: { request: DetachedRequest }): React.J
       await hydrateWindow()
       return content
     }).then(async (content) => {
-      if (disposed) return
+      if (disposed || !useProjectStore.getState().isLoaded) return
       if (content) {
         // A recorded window joins whatever project is open now. Its scenes
         // come back only where this project still has them.
@@ -109,9 +110,10 @@ export function DetachedPane({ request }: { request: DetachedRequest }): React.J
     }).finally(() => { if (!disposed) setReady(true) })
     return () => { disposed = true; stopReconnect(); window.removeEventListener('resize', reportWidth) }
   }, [request])
-  usePaneWindowReport(ready)
+  usePaneWindowReport(ready && isLoaded)
 
   if (!ready) return <div className="main-placeholder">{t('shell.backendConnecting')}</div>
+  if (!isLoaded) return <div className="main-placeholder">{t('bookshelf.closingProject')}</div>
 
   return (
     <>

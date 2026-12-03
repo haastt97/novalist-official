@@ -91,10 +91,15 @@ export class StreamingAudio {
   cancel(error: Error): void {
     if (this.settled) return
     this.settled = true
+    this.setBuffering(false)
     this.pending = []
     for (const source of this.sources) {
       source.onended = null
-      source.stop()
+      try {
+        source.stop()
+      } catch {
+        // Source may have already finished or never started.
+      }
       source.disconnect()
     }
     this.sources.clear()

@@ -3,6 +3,7 @@ import { useContentTransition } from '../../shell/useContentTransition'
 import { useTranslation } from 'react-i18next'
 import { Search } from 'lucide-react'
 import { useWikiStore, type WikiScopeGroup } from '../../stores/wikiStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 import { WikiArticle } from './WikiArticle'
 import { WikiPageArticle, WikiPageIndex, type WikiPage } from './WikiPages'
 import { rpc } from '../../rpc/client'
@@ -33,14 +34,31 @@ export function WikiView(): React.JSX.Element {
   // the generated index rather than inside it: these are written, not derived.
   const [pages, setPages] = useState<WikiPage[]>([])
   const [pageId, setPageId] = useState<string | null>(null)
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
+  const prevScopeRef = useRef(scope)
 
   useEffect(() => {
+    let active = true
+    if (prevScopeRef.current !== scope) {
+      prevScopeRef.current = scope
+      setPageId(null)
+      clearArticle()
+    }
     void loadIndex()
     void rpc
       .request<WikiPage[]>('pages/list')
-      .then(setPages)
-      .catch(() => setPages([]))
-  }, [loadIndex])
+      .then((next) => {
+        if (active) setPages(next)
+      })
+      .catch(() => {
+        if (active) setPages([])
+      })
+    return () => {
+      active = false
+    }
+  }, [loadIndex, clearArticle, scope])
 
   const openPage = (id: string): void => {
     setPageId(id)
@@ -52,12 +70,18 @@ export function WikiView(): React.JSX.Element {
   }
 
   const createPage = (parentId: string): void => {
+    const existingIds = new Set(pages.map((p) => p.id))
     void rpc
       .request<WikiPage[]>('pages/save', [null, '', '', parentId])
       .then((next) => {
         setPages(next)
-        const made = next.find((p) => p.title === '' && p.parentId === parentId)
-        if (made) setPageId(made.id)
+        const made =
+          next.find((p) => !existingIds.has(p.id)) ??
+          next.find((p) => p.title === '' && p.parentId === parentId)
+        if (made) {
+          setPageId(made.id)
+          clearArticle()
+        }
       })
   }
 
@@ -139,6 +163,7 @@ export function WikiView(): React.JSX.Element {
             page={openPageRecord}
             pages={pages}
             onChanged={setPages}
+            onCreateChild={createPage}
             onClosed={() => setPageId(null)}
           />
         )}

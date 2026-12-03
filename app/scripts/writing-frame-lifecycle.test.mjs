@@ -31,6 +31,7 @@ function dependencies(view, registry, accepted) {
     './writingServiceScheduler': { WritingServiceScheduler: class { update() {} async dispose() {} } },
     './writingAnnotationRefresh': {}, '../../stores/writingEditingClaims': { writingEditingClaims: { blur() {} } },
     './writingTextMapping': { writingTextMapping: null }, './writingNavigation': { registerWritingNavigation: () => () => {} },
+    './writingHistoryReturn': { receiveWritingHistoryReturn: () => () => {}, takeWritingHistoryReturn: () => null },
     './writingAnnotationMessages': {}, './writingAnnotationTransfers': {}
   }, { window: view, crypto: globalThis.crypto }, transformSync(readFileSync(
     new URL('../src/renderer/src/views/editor/writingPaneController.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code)

@@ -6,6 +6,7 @@ import { useUnsavedGuard } from '../../shell/useUnsavedGuard'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { rpc } from '../../rpc/client'
 import { useShellStore } from '../../stores/shellStore'
+import { createUniqueStepId } from './plotlineStepHelpers'
 
 export interface PlotlineStep {
   id: string
@@ -326,7 +327,7 @@ export function PlotlineDetailScreen(props: {
                 setSteps([
                   ...steps,
                   {
-                    id: `new-${steps.length}-${props.plotline.id}`,
+                    id: createUniqueStepId(steps.map((s) => s.id)),
                     text: '',
                     resolved: false,
                     order: steps.length

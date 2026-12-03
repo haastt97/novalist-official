@@ -61,6 +61,7 @@ function useCodexView() {
   const entities = useCodexStore((s) => s.entities)
   const selectedId = useCodexStore((s) => s.selectedId)
   const record = useCodexStore((s) => s.selectedRecord)
+  const restoredRevision = useCodexStore((s) => s.restoredRevision)
   const setType = useCodexStore((s) => s.setType)
   const refresh = useCodexStore((s) => s.refresh)
   const bookScope = useBookScope()
@@ -76,6 +77,7 @@ function useCodexView() {
   useMobileDetailBack(isMobile && selectedId !== null, clearSelectedEntity)
   const isPhone = useIsPhone()
   const [arrangeOpen, setArrangeOpen] = useState(false)
+  const [sheetVersion, setSheetVersion] = useState(0)
   const [pending, setPending] = useState<
     { kind: 'create' } | { kind: 'delete'; entity: EntitySummary } | null
   >(null)
@@ -126,11 +128,11 @@ function useCodexView() {
 
   const [detailTab, setDetailTab] = useState('overview')
 
-  return {openCreate, t, entityType, setType, customTypes, setUnlinkedOpen, unlinkedOpen, tableMode, setTableMode, setTypeManagerOpen, isMobile, selectedId, entities, select, moveWorldBible, setPending, detailTab, record, selected, setDetailTab, setWizard, setArrangeOpen, updateField, isPhone, pending, startCreate, templates, templateId, setTemplateId, useWizard, setUseWizard, arrangeOpen, wizard, typeManagerOpen, setCustomTypes, remove}
+  return {openCreate, t, entityType, setType, customTypes, setUnlinkedOpen, unlinkedOpen, tableMode, setTableMode, setTypeManagerOpen, isMobile, selectedId, entities, select, moveWorldBible, setPending, detailTab, record, restoredRevision, sheetVersion, setSheetVersion, selected, setDetailTab, setWizard, setArrangeOpen, updateField, isPhone, pending, startCreate, templates, templateId, setTemplateId, useWizard, setUseWizard, arrangeOpen, wizard, typeManagerOpen, setCustomTypes, remove}
 }
 
 export function CodexView(): React.JSX.Element {
-  const { openCreate, t, entityType, setType, customTypes, setUnlinkedOpen, unlinkedOpen, tableMode, setTableMode, setTypeManagerOpen, isMobile, selectedId, entities, select, moveWorldBible, setPending, detailTab, record, selected, setDetailTab, setWizard, setArrangeOpen, updateField, isPhone, pending, startCreate, templates, templateId, setTemplateId, useWizard, setUseWizard, arrangeOpen, wizard, typeManagerOpen, setCustomTypes, remove } = useCodexView()
+  const { openCreate, t, entityType, setType, customTypes, setUnlinkedOpen, unlinkedOpen, tableMode, setTableMode, setTypeManagerOpen, isMobile, selectedId, entities, select, moveWorldBible, setPending, detailTab, record, restoredRevision, sheetVersion, setSheetVersion, selected, setDetailTab, setWizard, setArrangeOpen, updateField, isPhone, pending, startCreate, templates, templateId, setTemplateId, useWizard, setUseWizard, arrangeOpen, wizard, typeManagerOpen, setCustomTypes, remove } = useCodexView()
   const contentRef = useRef<HTMLDivElement>(null)
   useContentTransition(contentRef, `${entityType}:${tableMode}`)
 
@@ -186,7 +188,7 @@ export function CodexView(): React.JSX.Element {
           <UnlinkedMentionsPanel />
         </div>
       )}</MotionPresence>
-      {tableMode && <EntityTable />}
+      {tableMode && <EntityTable customDef={customTypes.find((d) => d.typeKey === entityType)} />}
       {!tableMode && (
         <div className={`codex-body${isMobile ? ' codex-body-mobile' : ''}`}>
           {/* Mobile is single-pane: the entity list, or the detail (with a back
@@ -203,7 +205,7 @@ export function CodexView(): React.JSX.Element {
             />
           )}
           {(!isMobile || selectedId) && (
-            <CodexDetail detailTab={detailTab} isMobile={isMobile} selectedId={selectedId} t={t} record={record} selected={selected} setDetailTab={setDetailTab} entityType={entityType} setWizard={setWizard} setArrangeOpen={setArrangeOpen} setPending={setPending} customTypes={customTypes} updateField={updateField} isPhone={isPhone} />
+            <CodexDetail detailTab={detailTab} isMobile={isMobile} selectedId={selectedId} t={t} record={record} restoredRevision={restoredRevision} sheetVersion={sheetVersion} selected={selected} setDetailTab={setDetailTab} entityType={entityType} setWizard={setWizard} setArrangeOpen={setArrangeOpen} setPending={setPending} customTypes={customTypes} updateField={updateField} isPhone={isPhone} />
           )}
         </div>
       )}
@@ -220,6 +222,7 @@ export function CodexView(): React.JSX.Element {
               t(labelKey)
             ])
           )}
+          onSaved={() => setSheetVersion((v) => v + 1)}
           onClose={() => setArrangeOpen(false)}
         />
       )}</MotionPresence>
@@ -328,9 +331,12 @@ async function applyInterview(answers: Record<string, string>): Promise<void> {
   }
 
 
-function CodexDetail({ detailTab, isMobile, selectedId, t, record, selected, setDetailTab, entityType, setWizard, setArrangeOpen, setPending, customTypes, updateField, isPhone }: { detailTab: CodexViewState['detailTab']; isMobile: CodexViewState['isMobile']; selectedId: CodexViewState['selectedId']; t: CodexViewState['t']; record: CodexViewState['record']; selected: CodexViewState['selected']; setDetailTab: CodexViewState['setDetailTab']; entityType: CodexViewState['entityType']; setWizard: CodexViewState['setWizard']; setArrangeOpen: CodexViewState['setArrangeOpen']; setPending: CodexViewState['setPending']; customTypes: CodexViewState['customTypes']; updateField: CodexViewState['updateField']; isPhone: CodexViewState['isPhone'] }): React.JSX.Element {
+function CodexDetail({ detailTab, isMobile, selectedId, t, record, restoredRevision, sheetVersion, selected, setDetailTab, entityType, setWizard, setArrangeOpen, setPending, customTypes, updateField, isPhone }: { detailTab: CodexViewState['detailTab']; isMobile: CodexViewState['isMobile']; selectedId: CodexViewState['selectedId']; t: CodexViewState['t']; record: CodexViewState['record']; restoredRevision: CodexViewState['restoredRevision']; sheetVersion: CodexViewState['sheetVersion']; selected: CodexViewState['selected']; setDetailTab: CodexViewState['setDetailTab']; entityType: CodexViewState['entityType']; setWizard: CodexViewState['setWizard']; setArrangeOpen: CodexViewState['setArrangeOpen']; setPending: CodexViewState['setPending']; customTypes: CodexViewState['customTypes']; updateField: CodexViewState['updateField']; isPhone: CodexViewState['isPhone'] }): React.JSX.Element {
   const detailRef = useRef<HTMLDivElement>(null)
   useContentTransition(detailRef, `${selectedId ?? ''}:${detailTab}`)
+  const customDef = customTypes.find((d) => d.typeKey === entityType)
+  const includeImages = !customDef || customDef.features.includeImages
+  const locked = record?.locked === true
   return (
     <div className="codex-detail" data-detail-tab={detailTab} ref={detailRef}>
       {isMobile && selectedId && (
@@ -409,16 +415,18 @@ function CodexDetail({ detailTab, isMobile, selectedId, t, record, selected, set
             )}
             <button
               className="dialog-button danger"
+              disabled={locked}
               onClick={() => selected && setPending({ kind: 'delete', entity: selected })}
             >
               <Trash2 size={13} strokeWidth={2} /> {t('explorer.contextDelete')}
             </button>
           </div>
           <EntityDetailFields
-            key={`${entityType}:${selectedId}`}
+            key={`${entityType}:${selectedId}:${restoredRevision}`}
             entityType={entityType}
             record={record}
-            customDef={customTypes.find((d) => d.typeKey === entityType)}
+            customDef={customDef}
+            sheetVersion={sheetVersion}
             updateField={updateField}
           />
           {isPhone ? (
@@ -427,13 +435,13 @@ function CodexDetail({ detailTab, isMobile, selectedId, t, record, selected, set
            an editor in its own right. Stacked, they made the page a
            scroll of a dozen forms; behind rows, each is one tap away
            and the page stays a page. */
-            <PhoneEntitySections entityType={entityType} entityId={selectedId} />
+            <PhoneEntitySections entityType={entityType} entityId={selectedId} customDef={customDef} />
           ) : (
             <>
               <section data-entity-tab="details" className="codex-entry-section">
-                <EntityImages />
+                {includeImages && <EntityImages />}
                 <EntityAttachments />
-                <CustomPropsEditor />
+                <CustomPropsEditor key={`${entityType}:${selectedId}:${restoredRevision}`} />
               </section>
               {/* How this entry's name is picked up in prose. Collapsed by
           default: the defaults are right for most entries. */}

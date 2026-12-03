@@ -134,7 +134,7 @@ for (const backward of [false, true]) {
       expect(copied.text).toBe(scenes.flatMap((_, index) => Array.from({ length: 8 }, (_, line) => paragraph(index, line))).join('\n'))
       expect(copied.html).not.toContain('data-editor-chrome')
       expect(copied.html).not.toContain('data-writing-scene')
-      expect(copied.html).toBe(scenes.map(scene => scene.html).join(''))
+      expect(copied.html).toBe('<meta name="generator" content="Novalist">' + scenes.map(scene => scene.html).join(''))
       await h.page.keyboard.press('Control+b')
       for (const pane of frames) {
         await expect(pane.locator(`[data-writing-scene="${middle}"] b, [data-writing-scene="${middle}"] strong`)).toHaveCount(8)

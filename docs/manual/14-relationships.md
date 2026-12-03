@@ -44,7 +44,9 @@ Filters combine. **Zoom** with the mouse wheel (20% to 400%); **pan** by draggin
 
 ## Adding and editing relationships
 
-The graph reflects what is stored on each character entity. To add a relationship, open the character in the [Codex](06-codex.md), go to its **Relationships** section, and add a role plus one or more target characters. When you add a relationship, Novalist offers to add the matching inverse on the target character so both sides stay in sync.
+The graph reflects what is stored on each entry. To add a relationship, open the entry in the [Codex](06-codex.md), go to its **Relationships** section, and add a role plus a target: a full name, a character's first name, or several names separated by commas. Give the row an inverse role and Novalist writes the matching row on every entry the target names, so both sides stay in sync. When you come back to the entry, the inverse box shows what the other side says, and editing it changes the other side's row.
+
+A target that fits more than one entry — two characters sharing a first name, say — draws no line and writes nothing until it is spelled out in full. The graph and the Codex read a target by the same rule, so a line always has a row behind it.
 
 Return to the Relationships view and the graph updates.
 

@@ -87,7 +87,7 @@ public static class ProseCleanup
         if (string.IsNullOrEmpty(html) || options.Rules.Count == 0) return html;
 
         var result = ApplyToText(html, options);
-        if (options.Has(CleanupRule.DropEmptyParagraphs) || options.Has(CleanupRule.NormaliseSceneBreaks))
+        if (options.Has(CleanupRule.DropEmptyParagraphs) || options.Has(CleanupRule.NormaliseSceneBreaks) || options.Has(CleanupRule.TrimParagraphs))
             result = ApplyToBlocks(result, options);
         return result;
     }

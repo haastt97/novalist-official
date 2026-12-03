@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Check, Download, RefreshCw, Search } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { externalMarkdownComponents } from '../../shell/externalMarkdownLinks'
 import { useExtensionsStore, type StoreEntry, type StoreRelease } from '../../stores/extensionsStore'
 
 /**
@@ -311,14 +312,14 @@ function StoreDetail({
       ) : (
         <div className="store-markdown">
           {readme ? (
-            <Markdown remarkPlugins={[remarkGfm]}>{readme}</Markdown>
+            <Markdown remarkPlugins={[remarkGfm]} components={externalMarkdownComponents}>{readme}</Markdown>
           ) : (
             <p className="extension-card-desc">{t('extensions.store.readmeUnavailable')}</p>
           )}
           {latest?.body && (
             <>
               <h2 className="store-notes-title">{t('extensions.store.releaseNotes')}</h2>
-              <Markdown remarkPlugins={[remarkGfm]}>{latest.body}</Markdown>
+              <Markdown remarkPlugins={[remarkGfm]} components={externalMarkdownComponents}>{latest.body}</Markdown>
             </>
           )}
         </div>

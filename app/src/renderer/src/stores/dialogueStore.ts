@@ -84,7 +84,9 @@ interface DialogueState {
   /** Set when a save was refused because the scene changed underneath us. The
    *  view shows it and the writer reloads. */
   staleError: boolean
-  load(characterId?: string | null): Promise<void>
+  /** Workspace scope (project/book/draft/epoch) the loaded roster belongs to. */
+  scopeKey: string | null
+  load(characterId?: string | null, scopeKey?: string): Promise<void>
   select(characterId: string): Promise<void>
   setSpeaker(
     chapterGuid: string,
@@ -92,6 +94,7 @@ interface DialogueState {
     lineKey: string,
     characterId: string | null
   ): Promise<void>
+  clearSpeaker(chapterGuid: string, sceneId: string, lineKey: string): Promise<void>
   updateLine(
     chapterGuid: string,
     sceneId: string,
@@ -111,12 +114,26 @@ export const useDialogueStore = create<DialogueState>((set, get) => ({
   groups: [],
   loading: false,
   staleError: false,
+  scopeKey: null,
 
-  load: async (characterId) => {
+  load: async (characterId, scopeKey) => {
+    const scopeChanged = scopeKey !== undefined && get().scopeKey !== null && get().scopeKey !== scopeKey
+    if (scopeChanged) {
+      set({
+        speakers: [],
+        characters: [],
+        unassignedCount: 0,
+        selectedId: null,
+        groups: [],
+        staleError: false,
+        scopeKey
+      })
+    } else if (scopeKey !== undefined) {
+      set({ scopeKey })
+    }
     set({ loading: true })
-    const result = await rpc.request<DialogueIndex>('dialogue/index', [
-      characterId ?? get().selectedId ?? null
-    ])
+    const requested = characterId !== undefined ? characterId : (scopeChanged ? null : get().selectedId)
+    const result = await rpc.request<DialogueIndex>('dialogue/index', [requested ?? null])
     set({
       speakers: result.speakers,
       characters: result.characters,
@@ -142,6 +159,15 @@ export const useDialogueStore = create<DialogueState>((set, get) => ({
       sceneId,
       lineKey,
       characterId
+    ])
+    await get().load()
+  },
+
+  clearSpeaker: async (chapterGuid, sceneId, lineKey) => {
+    await rpc.request<boolean>('dialogue/clearSpeaker', [
+      chapterGuid,
+      sceneId,
+      lineKey
     ])
     await get().load()
   },
@@ -191,6 +217,7 @@ export const useDialogueStore = create<DialogueState>((set, get) => ({
       unassignedCount: 0,
       selectedId: null,
       groups: [],
-      staleError: false
+      staleError: false,
+      scopeKey: null
     })
 }))

@@ -100,7 +100,7 @@ function announceLanguage(language: string): void {
 
 i18next.on('languageChanged', announceLanguage)
 
-const initialLanguages: Record<string, string> = { ar: 'ar', de: 'de', zh: 'zh-CN' }
+const initialLanguages: Record<string, string> = { ar: 'ar', de: 'de', ru: 'ru', zh: 'zh-CN' }
 
 void i18next.use(initReactI18next).init({
   resources,

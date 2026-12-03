@@ -2,19 +2,28 @@
 using System.Security.Cryptography;
 using System.Text;
 using Novalist.Core.Models;
+using Novalist.Core.Services;
 using Novalist.Sync.Client;
 
 namespace Novalist.Backend;
 
 public sealed partial class Workspace
 {
+    internal ISyncFileSystem SyncFileSystem => new SyncFileServiceAdapter(FileService);
+
+    internal bool UsesCustomFileService =>
+        typeof(CollaborationFileService)
+            .GetField("inner", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.GetValue(FileService) is not Novalist.Core.Services.FileService;
+
     internal async Task<SharedProjectState> CaptureSharedProjectAsync(Stream archive, CancellationToken ct)
     {
         RequireNoSharedSession();
         await ReportCollaborationProgressAsync(new("scanning", 0, 0, 0, 0));
         var root = Projects.ProjectRoot ?? throw new InvalidOperationException("Open a project first.");
         var factory = CreateSharedDocuments ?? throw new InvalidOperationException("Desktop collaboration is unavailable.");
-        var paths = ProjectContentSelection.Read(root);
+        var fileSystem = SyncFileSystem;
+        var paths = ProjectContentSelection.Read(root, fileSystem);
         await using var documents = factory(Guid.NewGuid());
         await documents.OpenAsync(ct);
         var states = new List<SharedDocumentState>();
@@ -24,7 +33,7 @@ public sealed partial class Workspace
             sceneFolders.Any(folder => path.StartsWith(folder, pathComparison))).ToArray();
         foreach (var path in scenePaths)
         {
-            var bytes = await File.ReadAllBytesAsync(SharedProjectPath.Resolve(root, path), ct);
+            var bytes = await FileService.ReadBytesAsync(SharedProjectPath.Resolve(root, path));
             var content = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
             if (!FileFrontMatter.TryParse(content, out var marker) || marker.Version != FileFrontMatter.CurrentVersion)
                 throw new InvalidDataException("A scene needs a supported project identity before sharing.");
@@ -42,10 +51,10 @@ public sealed partial class Workspace
         var progress = new CollaborationProgress(this);
         await ProjectCheckpoint.CreateAsync(root, archive, () =>
         {
-            var current = ProjectContentSelection.Read(root);
+            var current = ProjectContentSelection.Read(root, fileSystem);
             if (!paths.SequenceEqual(current)) throw new IOException("The project changed during capture. Try sharing again.");
             return current;
-        }, state, ct, progress);
+        }, state, ct, progress, fileSystem);
         await progress.FlushAsync();
         return state;
     }
@@ -82,7 +91,8 @@ public sealed partial class Workspace
             FileBaselines = canonical.Where(pair => currentFiles.TryGetValue(pair.Key, out var content) && !pair.Value.AsSpan().SequenceEqual(content))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
-        await ProjectCheckpoint.CreateAsync(root, archive, () => ProjectContentSelection.Read(root), state, ct);
+        var fileSystem = SyncFileSystem;
+        await ProjectCheckpoint.CreateAsync(root, archive, () => ProjectContentSelection.Read(root, fileSystem), state, ct, fileSystem: fileSystem);
     }
 
     private IReadOnlyList<string> SharedSceneFolders()
@@ -91,6 +101,25 @@ public sealed partial class Workspace
         return project.Books.SelectMany(book => book.Drafts.Count == 0
             ? new[] { book.FolderName + '/' + book.ChapterFolder + '/' }
             : book.Drafts.Select(draft => book.FolderName + "/Drafts/" + draft.FolderName + '/' + book.ChapterFolder + '/')).ToArray();
+    }
+
+    private sealed class SyncFileServiceAdapter(IFileService files) : ISyncFileSystem
+    {
+        public bool Exists(string path) => Task.Run(() => files.ExistsAsync(path)).GetAwaiter().GetResult();
+        public bool DirectoryExists(string path) => Task.Run(() => files.DirectoryExistsAsync(path)).GetAwaiter().GetResult();
+        public byte[] ReadAllBytes(string path) => Task.Run(() => files.ReadBytesAsync(path)).GetAwaiter().GetResult();
+        public async Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default) =>
+            new MemoryStream(await files.ReadBytesAsync(path).ConfigureAwait(false), writable: false);
+        public Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken cancellationToken = default) =>
+            files.WriteBytesAsync(path, bytes);
+        public Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default) =>
+            files.CreateDirectoryAsync(path);
+        public Task DeleteDirectoryAsync(string path, bool recursive = true, CancellationToken cancellationToken = default) =>
+            files.DeleteDirectoryAsync(path, recursive);
+        public IReadOnlyList<string> EnumerateFiles(string directory) =>
+            Task.Run(() => files.GetFilesAsync(directory)).GetAwaiter().GetResult();
+        public IReadOnlyList<string> EnumerateDirectories(string directory) =>
+            Task.Run(() => files.GetDirectoriesAsync(directory)).GetAwaiter().GetResult();
     }
 }
 #endif

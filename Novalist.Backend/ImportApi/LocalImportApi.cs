@@ -288,7 +288,7 @@ public sealed class LocalImportApi : IDisposable, IAsyncDisposable
                 const string prefix = "/v1/types/", suffix = "/schema";
                 if (path != null && path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal) && path.Length > prefix.Length + suffix.Length)
                 {
-                    var key = path[prefix.Length..^suffix.Length];
+                    var key = Uri.UnescapeDataString(path[prefix.Length..^suffix.Length]);
                     var schema = session.Service.Schema();
                     if (schema.Targets.Contains(key, StringComparer.Ordinal)) return new(200, null, schema.ExportTarget(key));
                 }

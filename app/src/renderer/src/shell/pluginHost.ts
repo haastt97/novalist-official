@@ -71,7 +71,9 @@ export interface PluginApi {
 const commands: PluginCommand[] = []
 const statusItems: PluginStatusItem[] = []
 const listeners = new Set<() => void>()
+const sceneUnsubscribers = new Set<() => void>()
 let loaded = false
+let reloadGeneration = 0
 
 /** Every command plugins have added. */
 export function pluginCommands(): readonly PluginCommand[] {
@@ -146,7 +148,7 @@ function apiFor(extensionId: string, extensionName: string): PluginApi {
 
     onSceneChanged(handler) {
       let last = ''
-      return useProjectStore.subscribe((state) => {
+      const unsubscribe = useProjectStore.subscribe((state) => {
         const key = `${state.openChapterGuid ?? ''}|${state.openSceneId ?? ''}`
         if (key === last) return
         last = key
@@ -163,6 +165,11 @@ function apiFor(extensionId: string, extensionName: string): PluginApi {
           console.error(`[${extensionName}]`, error)
         }
       })
+      sceneUnsubscribers.add(unsubscribe)
+      return () => {
+        sceneUnsubscribers.delete(unsubscribe)
+        unsubscribe()
+      }
     },
 
     log: (...args) => console.log(`[${extensionName}]`, ...args)
@@ -221,8 +228,11 @@ export async function reloadRendererPlugins(): Promise<void> {
   await afterTheOthers(async () => {
     // Cleared inside the queue rather than before joining it: clearing outside
     // is what let a reload wipe a run that was still activating.
+    for (const unsubscribe of [...sceneUnsubscribers]) unsubscribe()
+    sceneUnsubscribers.clear()
     commands.length = 0
     statusItems.length = 0
+    reloadGeneration++
     changed()
     await runPlugins()
   })
@@ -266,7 +276,8 @@ async function runPlugins(): Promise<void> {
       // unsafe-eval for the whole interface, which would also let anything
       // else that reached a string run - a far bigger hole than the one the
       // plugin itself opens.
-      const url = `novalist-ext://${plugin.extensionId}/${plugin.entry}`
+      const baseUrl = `novalist-ext://${plugin.extensionId}/${plugin.entry}`
+      const url = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}v=${reloadGeneration}`
       const module = (await import(/* @vite-ignore */ url)) as {
         default?: (api: PluginApi) => void
         activate?: (api: PluginApi) => void

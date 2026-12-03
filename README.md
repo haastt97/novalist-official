@@ -175,7 +175,7 @@ English and German **dictation** writes directly at the editor caret. Built-in s
 - **Hotkeys** — every action is rebindable; defaults documented in [`docs/manual/26-hotkeys.md`](docs/manual/26-hotkeys.md).
 - **Command Palette** (`Ctrl+Shift+P`) — every action by name.
 - **Copy local scene link** from the binder to point a task or note at a scene in the current book and draft.
-- **Localization** — English, German, Simplified Chinese, and Arabic ship in the box. Choosing Arabic enables a right-to-left interface while prose follows its own language and direction. Drop a JSON locale file into your `Locales/` folder to add a language or patch a bundled one; anything a partial translation omits falls back to English.
+- **Localization** — English, German, Simplified Chinese, Arabic, and Russian ship in the box. Choosing Arabic enables a right-to-left interface while prose follows its own language and direction. Drop a JSON locale file into your `Locales/` folder to add a language or patch a bundled one; anything a partial translation omits falls back to English.
 - **Theme** — the default palette is Novalist's own: deep "Ink Night" paper, parchment text, and gilt accents, set in Fraunces, Newsreader, and Courier Prime (all three ship with the app, so it looks the same offline and on every machine). Bundled Discord, High Contrast and Catppuccin Mocha palettes and a custom accent color are also available; on macOS 26+ the window uses native Liquid Glass, with a vibrancy fallback on older macOS.
 - **Custom themes** — write your own palette as a JSON design-token map or a CSS stylesheet, drop it into your `Themes/` folder, and it joins the theme picker. Extensions can contribute themes the same way. See [`docs/manual/34-custom-themes-and-languages.md`](docs/manual/34-custom-themes-and-languages.md).
 - **Global or per-project settings** — appearance, editor, and writing-assistance settings default to global but can be overridden per project (e.g. an English book and a German book each with their own language, quotes, and theme); project overrides live in `.novalist/` and sync via git.
@@ -383,7 +383,7 @@ cd app
 npm run package
 ```
 
-The fork builds installers on the separate [`fork-release` branch](https://github.com/haastt97/novalist-official/tree/fork-release) and publishes them under fork-specific tags. Its `main` branch tracks development and upstream contributions, so `app/package.json`, `app/package-lock.json`, and `CHANGELOG.md` there are not updated when a fork release ships. For the current stable fork version and changelog, use [the latest release](https://github.com/haastt97/novalist-official/releases/latest) or [GitHub’s latest-release API](https://api.github.com/repos/haastt97/novalist-official/releases/latest).
+The fork's default branch, [`dev`](https://github.com/haastt97/novalist-official/tree/dev), tracks [upstream `dev`](https://github.com/Novalist-Project/novalist-official/tree/dev) and retains the fork's changes. The separate [`fork-release` branch](https://github.com/haastt97/novalist-official/tree/fork-release) is used to stage installer builds. Development version files can differ from the published fork version; [GitHub Releases](https://github.com/haastt97/novalist-official/releases/latest) and the [latest-release API](https://api.github.com/repos/haastt97/novalist-official/releases/latest) are authoritative for stable downloads.
 
 ## Project structure
 

@@ -40,7 +40,7 @@ export class FocusedField {
   stored(value: string): void {
     if (this.storedValue !== value) { this.storedValue = value; this.storedRevision++ }
     if (!this.current) this.publish({ value })
-    else if (!this.current.granted) {
+    else if (!this.current.granted && !this.hasDraft) {
       this.current.value = value
       this.current.initial = value
       this.publish({ value })
@@ -115,17 +115,21 @@ export class FocusedField {
     const recoveryPath = await rpc.request<string>('collaboration/recoverField', [...this.params(focus), focus.value])
     this.current = null
     this.publish({ value: this.storedValue, phase: 'idle', error: '', recoveryPath })
+    if (!focus.granted) return
     try { await rpc.request('collaboration/releaseField', this.params(focus)) }
     catch (error) { if (!this.current) this.publish({ error: String(error) }) }
   }
 
   private async saveAndRelease(focus: Focus): Promise<void> {
     await focus.ready
-    if (focus.granted && focus.value !== focus.initial) {
+    if (focus.value !== focus.initial) {
       await rpc.request('collaboration/writeField', [...this.params(focus), focus.value])
       focus.initial = focus.value
     }
-    if (focus.granted) await rpc.request('collaboration/releaseField', this.params(focus))
+    if (focus.granted) {
+      try { await rpc.request('collaboration/releaseField', this.params(focus)) }
+      catch { /* No unsaved edits remain; any server lease expires automatically. */ }
+    }
     if (this.current === focus) {
       this.current = null
       const value = this.storedRevision > focus.storedRevision ? this.storedValue : focus.value
@@ -156,6 +160,7 @@ export class FocusedField {
   }
 
   private expire(focus: Focus): void {
+    focus.granted = false
     this.clearTimers(focus)
     if (!focus.ended && this.current === focus) this.publish({ phase: 'expired' })
   }

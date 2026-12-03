@@ -3,7 +3,7 @@
 :root[data-material='vibrancy'] body:has(.scene-notes-window) { --nl-surface-window: transparent; }
 .scene-notes-window { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--nl-surface-window); color: var(--nl-text); border: var(--nl-rule-width) solid var(--nl-border); border-radius: var(--nl-radius-lg); overflow: hidden; }
 .scene-notes-titlebar { -webkit-app-region: drag; display: flex; align-items: center; gap: var(--nl-space-tightest); padding: var(--nl-space-sm) var(--nl-space-md); font-size: var(--nl-font-caption); color: var(--nl-text-dim); }
-.scene-notes-title { display: flex; align-items: center; gap: var(--nl-space-sm); margin-right: auto; }
+.scene-notes-title { display: flex; align-items: center; gap: var(--nl-space-sm); margin-inline-end: auto; }
 .scene-notes-control { -webkit-app-region: no-drag; display: inline-flex; align-items: center; justify-content: center; padding: var(--nl-space-sm); border: none; border-radius: var(--nl-radius-sm); background: transparent; color: var(--nl-text-dim); cursor: pointer; }
 .scene-notes-control:hover, .scene-notes-control[aria-pressed='true'] { background: var(--nl-surface-hover); color: var(--nl-text); }
 .scene-notes-control:focus-visible { outline: var(--nl-rule-width) solid var(--nl-accent); outline-offset: var(--nl-space-tightest); }
@@ -22,8 +22,8 @@
 .scene-checklist-item.is-done > .scene-checklist-item-title, .scene-checklist-item.is-done > details > summary > .scene-checklist-item-title { text-decoration: line-through; color: var(--nl-text-dim); }
 .scene-checklist-details { min-width: 0; flex: 1; }
 .scene-checklist-details > summary { cursor: pointer; }
-.scene-checklist-details > summary .scene-checklist-count { margin-left: var(--nl-space-sm); white-space: nowrap; }
-.scene-checklist-children { border-left: var(--nl-rule-width) solid var(--nl-border); padding-left: var(--nl-space-md); margin-top: var(--nl-space-sm); }
+.scene-checklist-details > summary .scene-checklist-count { margin-inline-start: var(--nl-space-sm); white-space: nowrap; }
+.scene-checklist-children { border-inline-start: var(--nl-rule-width) solid var(--nl-border); padding-inline-start: var(--nl-space-md); margin-top: var(--nl-space-sm); }
 .scene-checklist-prose { overflow-wrap: anywhere; font-size: var(--nl-font-body); line-height: var(--nl-leading-body); }
 .scene-checklist-prose p { margin: var(--nl-space-sm) 0; white-space: pre-wrap; }
 .scene-checklist-prose pre { white-space: pre-wrap; }

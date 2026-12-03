@@ -8,8 +8,12 @@ function showGrammarPopup(issueIndex, x, y) {
 
     const msgEl = window.NovalistEditorState.grammarPopup.querySelector('.gp-message');
     const sugEl = window.NovalistEditorState.grammarPopup.querySelector('.gp-suggestions');
+    const dismissEl = window.NovalistEditorState.grammarPopup.querySelector('.gp-dismiss');
 
     msgEl.textContent = issue.message || 'Issue detected';
+    if (dismissEl) {
+        dismissEl.textContent = window.NovalistEditorState.contextMenuLabels?.dismiss || 'Dismiss';
+    }
     sugEl.innerHTML = '';
 
     if (issue.replacements && issue.replacements.length > 0) {

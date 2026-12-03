@@ -1,9 +1,10 @@
-import { type RelationshipsViewState } from './relationshipsModel'
+import { customKindsFrom, type RelationshipsViewState } from './relationshipsModel'
 
-/** The entry kinds the graph can show. Characters first; it opens on them. */
+/** The built-in entry kinds the graph can show. Characters first; it opens on them. */
 const ENTRY_KINDS = ['character', 'location', 'item', 'lore', 'scene'] as const
 
 export function RelationshipsToolbar({ t, search, setSearch, filterGroup, setFilterGroup, availableGroups, filterRole, setFilterRole, availableRoles, types, setTypes, hideWorldBible, setHideWorldBible, rootId, setRootId, allNodes, asTree, depth, setDepth, setAsTree, ancestorDepth, setAncestorDepth, descendantDepth, setDescendantDepth, setTreeHorizontal, treeHorizontal, withScenes, setWithScenes, hasActiveFilter, clearFilters, zoom }: { t: RelationshipsViewState['t']; search: RelationshipsViewState['search']; setSearch: RelationshipsViewState['setSearch']; filterGroup: RelationshipsViewState['filterGroup']; setFilterGroup: RelationshipsViewState['setFilterGroup']; availableGroups: RelationshipsViewState['availableGroups']; filterRole: RelationshipsViewState['filterRole']; setFilterRole: RelationshipsViewState['setFilterRole']; availableRoles: RelationshipsViewState['availableRoles']; types: RelationshipsViewState['types']; setTypes: RelationshipsViewState['setTypes']; hideWorldBible: RelationshipsViewState['hideWorldBible']; setHideWorldBible: RelationshipsViewState['setHideWorldBible']; rootId: RelationshipsViewState['rootId']; setRootId: RelationshipsViewState['setRootId']; allNodes: RelationshipsViewState['allNodes']; asTree: RelationshipsViewState['asTree']; depth: RelationshipsViewState['depth']; setDepth: RelationshipsViewState['setDepth']; setAsTree: RelationshipsViewState['setAsTree']; ancestorDepth: RelationshipsViewState['ancestorDepth']; setAncestorDepth: RelationshipsViewState['setAncestorDepth']; descendantDepth: RelationshipsViewState['descendantDepth']; setDescendantDepth: RelationshipsViewState['setDescendantDepth']; setTreeHorizontal: RelationshipsViewState['setTreeHorizontal']; treeHorizontal: RelationshipsViewState['treeHorizontal']; withScenes: RelationshipsViewState['withScenes']; setWithScenes: RelationshipsViewState['setWithScenes']; hasActiveFilter: RelationshipsViewState['hasActiveFilter']; clearFilters: RelationshipsViewState['clearFilters']; zoom: RelationshipsViewState['zoom'] }): React.JSX.Element {
+  const customKinds = customKindsFrom(allNodes)
   return (
     <div className="timeline-toolbar">
       <input
@@ -48,6 +49,22 @@ export function RelationshipsToolbar({ t, search, setSearch, filterGroup, setFil
               }
             />
             {t(`relationships.kind${kind}`)}
+          </label>
+        ))}
+        {customKinds.map((kind) => (
+          <label key={kind.key} className="relationships-toggle">
+            <input
+              type="checkbox"
+              checked={types.includes(kind.key)}
+              onChange={(e) =>
+                setTypes(
+                  e.target.checked
+                    ? [...types, kind.key]
+                    : types.filter((k) => k !== kind.key)
+                )
+              }
+            />
+            {kind.label}
           </label>
         ))}
       </span>

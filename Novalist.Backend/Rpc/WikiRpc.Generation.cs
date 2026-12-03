@@ -47,7 +47,7 @@ public sealed partial class WikiRpc
             GeneratedAt = generatedAt,
             InputHash = WikiArticleCache.ComputeInputHash(dossier)
         });
-        Log.Info($"wiki/regenerate type={type} id={id} len={result.Summary.Length}.");
+        Log.Info($"wiki/regenerate type={SafeEntityType(type)} id={id} len={result.Summary.Length}.");
         return new WikiRegenerateResultDto(result.Summary, null, generatedAt);
     }
 

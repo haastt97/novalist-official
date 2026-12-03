@@ -52,20 +52,31 @@ public sealed class StructuredImportService
         if (!Guid.TryParseExact(id, "D", out var guid)) throw new ArgumentException("Use the id returned by POST /v1/import for the entry receiving images.");
         var book = scope.Book;
         var entities = new EntityService(_projects);
-        var (model, folder) = target switch
+        var (model, bookFolder, worldFolder) = target switch
         {
-            "character" => (typeof(CharacterData), book.CharacterFolder),
-            "location" => (typeof(LocationData), book.LocationFolder),
-            "item" => (typeof(ItemData), book.ItemFolder),
-            "lore" => (typeof(LoreData), book.LoreFolder),
-            _ => (typeof(CustomEntityData), entities.GetCustomEntityTypes().Single(type => type.TypeKey == target).FolderName)
+            "character" => (typeof(CharacterData), book.CharacterFolder, scope.Project.CharacterFolder),
+            "location" => (typeof(LocationData), book.LocationFolder, scope.Project.LocationFolder),
+            "item" => (typeof(ItemData), book.ItemFolder, scope.Project.ItemFolder),
+            "lore" => (typeof(LoreData), book.LoreFolder, scope.Project.LoreFolder),
+            _ => (typeof(CustomEntityData), entities.GetCustomEntityTypes().Single(type => type.TypeKey == target).FolderName, (string?)null)
         };
         id = guid.ToString();
-        var path = Path.Combine(scope.BookRoot, folder, id + ".json");
-        if (!await _files.ExistsAsync(path)) throw new KeyNotFoundException("The Codex entry was not found in this book. Use its imported or skipped result id.");
+        var path = Path.Combine(scope.BookRoot, bookFolder, id + ".json");
+        var isWorldBible = false;
+        if (!await _files.ExistsAsync(path))
+        {
+            var worldPath = _projects.WorldBibleRoot != null
+                ? Path.Combine(_projects.WorldBibleRoot, worldFolder ?? bookFolder, id + ".json")
+                : null;
+            if (worldPath == null || !await _files.ExistsAsync(worldPath))
+                throw new KeyNotFoundException("The Codex entry was not found in this book. Use its imported or skipped result id.");
+            path = worldPath;
+            isWorldBible = true;
+        }
         var entity = (IEntityData?)JsonSerializer.Deserialize(await _files.ReadTextAsync(path), model, EntityJsonOptions);
         if (entity == null || !entity.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The saved Codex entry could not be read.");
+        entity.IsWorldBible = isWorldBible;
         if (entity.Locked) throw new ImportEntryLockedException();
         var resolved = await _images.ResolveAsync(images);
         var existing = entity.Images;

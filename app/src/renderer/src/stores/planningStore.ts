@@ -20,6 +20,7 @@ interface PlanningState {
 }
 
 let loadGeneration = 0
+const goalOutcomeTails = new Map<string, Promise<void>>()
 
 const metadataListeners = new Set<() => void>()
 let observingNotifications = false
@@ -68,7 +69,41 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
     await get().load()
   },
   setGoalOutcome: async (chapterGuid, sceneId, goal, outcome) => {
-    await useManuscriptStore.getState().setGoalOutcome(chapterGuid, sceneId, goal, outcome)
-    await get().load()
+    set((current) =>
+      current.state
+        ? {
+            state: {
+              ...current.state,
+              chapters: current.state.chapters.map((chapter) =>
+                chapter.guid !== chapterGuid
+                  ? chapter
+                  : {
+                      ...chapter,
+                      scenes: chapter.scenes.map((scene) =>
+                        scene.id !== sceneId
+                          ? scene
+                          : { ...scene, goal: goal || null, outcome: outcome || null }
+                      )
+                    }
+              )
+            }
+          }
+        : current
+    )
+    const previous = goalOutcomeTails.get(sceneId) ?? Promise.resolve()
+    const run = previous.catch(() => {}).then(async () => {
+      await useManuscriptStore.getState().setGoalOutcome(chapterGuid, sceneId, goal, outcome)
+    })
+    goalOutcomeTails.set(sceneId, run)
+    try {
+      await run
+      if (goalOutcomeTails.get(sceneId) === run) {
+        goalOutcomeTails.delete(sceneId)
+        await get().load()
+      }
+    } catch (error) {
+      if (goalOutcomeTails.get(sceneId) === run) goalOutcomeTails.delete(sceneId)
+      throw error
+    }
   }
 }))

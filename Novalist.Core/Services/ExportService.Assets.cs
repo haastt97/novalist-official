@@ -32,7 +32,11 @@ public partial class ExportService
     {
         var images = new Dictionary<string, string>(StringComparer.Ordinal);
         if (_entityService == null || !options.IncludesPart("images")) return images;
-        var entities = content.Characters.Cast<IEntityData>().Concat(content.Locations).Concat(content.Items).Concat(content.Lore);
+        var entities = content.Characters.Cast<IEntityData>()
+            .Concat(content.Locations)
+            .Concat(content.Items)
+            .Concat(content.Lore)
+            .Concat(content.CustomGroups.SelectMany(g => g.Entities));
         foreach (var image in entities.SelectMany(entity => entity.Images ?? []).Where(image => !string.IsNullOrWhiteSpace(image.Path)))
         {
             if (images.ContainsKey(image.Path)) continue;

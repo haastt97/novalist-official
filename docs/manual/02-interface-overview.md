@@ -62,7 +62,7 @@ The horizontal labelled navigation row below the project toolbar. Each entry has
 - **Publish** — Exposé, Style report, Export, Git.
 - **Series** — the Series view, which is the one that sits above a single book.
 - **Library** — closes the current project through the normal save flow and returns to your bookshelf.
-- **Extensions** and **Settings** — at the right of the row, including before you open a project. In narrow windows the navigation row scrolls horizontally.
+- **Extensions** and **Settings** — at the right of the row, including before you open a project. Clicking **Settings** a second time returns you to the view you opened it from. In narrow windows the navigation row scrolls horizontally.
 
 With no project open the modes are shown disabled rather than absent, so the shape of the window is the same before and after you open one.
 

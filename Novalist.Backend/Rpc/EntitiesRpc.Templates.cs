@@ -42,7 +42,7 @@ public sealed partial class EntitiesRpc
             if (existing is { IsUserSource: false })
                 throw new InvalidOperationException($"Custom type is not editable: {spec.TypeKey}");
         }
-        var key = string.IsNullOrWhiteSpace(spec.TypeKey) ? NewTypeKey(spec) : spec.TypeKey;
+        var key = string.IsNullOrWhiteSpace(spec.TypeKey) ? NewTypeKey(spec) : ValidateTypeKey(spec.TypeKey);
         var name = spec.DisplayName.Trim();
         await _entities.SaveCustomEntityTypeAsync(new CustomEntityTypeDefinition
         {
@@ -85,13 +85,40 @@ public sealed partial class EntitiesRpc
         return GetCustomTypes();
     }
 
+    private static readonly char[] InvalidTypeKeyChars = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+    private static readonly HashSet<string> ReservedTypeKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "character", "characters", "location", "locations", "item", "items", "lore",
+        "images", "attachments", "drafts", "chapters", "snapshots", "worldbible",
+        "con", "prn", "aux", "nul",
+        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"
+    };
+
+    private static string ValidateTypeKey(string typeKey)
+    {
+        var trimmed = typeKey.Trim();
+        if (trimmed.StartsWith('.')
+            || trimmed.Contains("..", StringComparison.Ordinal)
+            || trimmed.IndexOfAny(InvalidTypeKeyChars) >= 0
+            || ReservedTypeKeys.Contains(trimmed.Split('.')[0]))
+        {
+            throw new InvalidOperationException("Custom type key is invalid or reserved.");
+        }
+        return trimmed;
+    }
+
     private static string GenerateTypeKey(string displayName)
     {
-        if (string.IsNullOrWhiteSpace(displayName))
-            return "custom_" + Guid.NewGuid().ToString("N")[..8];
-        return string.Concat(displayName.Trim().ToLowerInvariant()
-            .Select(c => char.IsLetterOrDigit(c) ? c : '_'))
-            .Trim('_');
+        var stem = string.IsNullOrWhiteSpace(displayName)
+            ? string.Empty
+            : string.Concat(displayName.Trim().ToLowerInvariant()
+                .Select(c => char.IsLetterOrDigit(c) ? c : '_'))
+                .Trim('_');
+        return stem.Length == 0 || ReservedTypeKeys.Contains(stem)
+            ? "custom_" + Guid.NewGuid().ToString("N")[..8]
+            : stem;
     }
 
     private string NewTypeKey(CustomTypeSpecDto spec)
@@ -130,6 +157,7 @@ public sealed partial class EntitiesRpc
     public async Task<CustomPropDto[]> SetCustomPropAsync(string type, string id, string key, string? value)
     {
         var (entity, _) = await LoadWithTemplateAsync(type, id);
+        RefuseIfLocked(entity);
         var props = entity.CustomProperties;
         if (value == null) props.Remove(key);
         else props[key] = value;

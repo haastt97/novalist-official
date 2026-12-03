@@ -81,35 +81,174 @@ public partial class ExportService
         return lines;
     }
 
-    private static List<string> WrapLine(
-    string text,
-    PdfSharp.Drawing.XFont font,
-    PdfSharp.Drawing.XGraphics gfx,
-    double maxWidth)
-    {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var lines = new List<string>();
-        var currentLine = "";
+    /// <summary>One styled run on a wrapped PDF line.</summary>
+    internal sealed record PdfStyledRun(
+        string Text, PdfSharp.Drawing.XFont Font, bool Strike = false);
 
-        foreach (var word in words)
+    private static bool IsCjkBreakable(char c) =>
+        c is (>= '\u3040' and <= '\u30FF')
+            or (>= '\u3400' and <= '\u4DBF')
+            or (>= '\u4E00' and <= '\u9FFF')
+            or (>= '\uAC00' and <= '\uD7AF')
+            or (>= '\u3000' and <= '\u303F')
+            or (>= '\uFF00' and <= '\uFFEF');
+
+    private static IEnumerable<(string Text, bool IsSpace)> TokenizeForWrap(string text)
+    {
+        var i = 0;
+        while (i < text.Length)
         {
-            var testLine = string.IsNullOrEmpty(currentLine) ? word : $"{currentLine} {word}";
-            var testWidth = gfx.MeasureString(testLine, font).Width;
-            if (testWidth > maxWidth && !string.IsNullOrEmpty(currentLine))
+            if (text[i] == ' ')
             {
-                lines.Add(currentLine);
-                currentLine = word;
+                while (i < text.Length && text[i] == ' ') i++;
+                yield return (" ", true);
+            }
+            else if (IsCjkBreakable(text[i]))
+            {
+                yield return (text[i].ToString(), false);
+                i++;
             }
             else
             {
-                currentLine = testLine;
+                var start = i;
+                while (i < text.Length && text[i] != ' ' && !IsCjkBreakable(text[i])) i++;
+                yield return (text[start..i], false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Wraps styled runs across lines, supporting hard line breaks, CJK
+    /// character wrapping, and long tokens without ASCII spaces.
+    /// </summary>
+    internal static List<List<PdfStyledRun>> WrapStyledLines(
+        IReadOnlyList<PdfStyledRun> runs,
+        PdfSharp.Drawing.XGraphics gfx,
+        double firstLineWidth,
+        double continuationWidth)
+    {
+        // Split into hard lines on explicit newlines first.
+        var hardLines = new List<List<PdfStyledRun>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Split('\n');
+            for (var p = 0; p < parts.Length; p++)
+            {
+                if (p > 0) hardLines.Add([]);
+                if (parts[p].Length > 0)
+                    hardLines[^1].Add(new PdfStyledRun(parts[p], run.Font, run.Strike));
             }
         }
 
-        if (!string.IsNullOrEmpty(currentLine))
-            lines.Add(currentLine);
+        var result = new List<List<PdfStyledRun>>();
+        foreach (var hardLine in hardLines)
+        {
+            var wrapped = WrapSingleStyledLine(
+                hardLine, gfx,
+                result.Count == 0 ? firstLineWidth : continuationWidth,
+                continuationWidth);
+            if (wrapped.Count > 0)
+                result.AddRange(wrapped);
+            else if (hardLines.Count > 1)
+                result.Add([]);
+        }
+        return result;
+    }
 
+    private static List<List<PdfStyledRun>> WrapSingleStyledLine(
+        List<PdfStyledRun> runs,
+        PdfSharp.Drawing.XGraphics gfx,
+        double firstLineWidth,
+        double continuationWidth)
+    {
+        var lines = new List<List<PdfStyledRun>>();
+        var line = new List<PdfStyledRun>();
+        var lineWidth = 0.0;
+        PdfSharp.Drawing.XFont? pendingSpaceFont = null;
+        var pendingSpaceWidth = 0.0;
+
+        double Limit() => lines.Count == 0 ? firstLineWidth : continuationWidth;
+
+        void Flush()
+        {
+            lines.Add(line);
+            line = [];
+            lineWidth = 0;
+            pendingSpaceFont = null;
+            pendingSpaceWidth = 0;
+        }
+
+        void AppendRun(string text, PdfSharp.Drawing.XFont font, bool strike, double width)
+        {
+            if (line.Count > 0 && ReferenceEquals(line[^1].Font, font) && line[^1].Strike == strike)
+                line[^1] = new PdfStyledRun(line[^1].Text + text, font, strike);
+            else
+                line.Add(new PdfStyledRun(text, font, strike));
+            lineWidth += width;
+        }
+
+        foreach (var run in runs)
+        {
+            foreach (var (token, isSpace) in TokenizeForWrap(run.Text))
+            {
+                if (isSpace)
+                {
+                    if (line.Count > 0)
+                    {
+                        pendingSpaceFont = run.Font;
+                        pendingSpaceWidth = gfx.MeasureString(" ", run.Font).Width;
+                    }
+                    continue;
+                }
+
+                var tokenWidth = gfx.MeasureString(token, run.Font).Width;
+                var spaceWidth = pendingSpaceFont != null ? pendingSpaceWidth : 0.0;
+                if (line.Count > 0 && lineWidth + spaceWidth + tokenWidth > Limit())
+                    Flush();
+
+                if (tokenWidth > Limit() && token.Length > 1)
+                {
+                    var offset = 0;
+                    while (offset < token.Length)
+                    {
+                        var available = Limit() - lineWidth;
+                        var take = 1;
+                        while (offset + take < token.Length
+                            && gfx.MeasureString(token.Substring(offset, take + 1), run.Font).Width <= available)
+                            take++;
+                        var chunk = token.Substring(offset, take);
+                        AppendRun(chunk, run.Font, run.Strike, gfx.MeasureString(chunk, run.Font).Width);
+                        offset += take;
+                        if (offset < token.Length)
+                            Flush();
+                    }
+                    continue;
+                }
+
+                if (pendingSpaceFont != null && line.Count > 0)
+                {
+                    AppendRun(" ", pendingSpaceFont, false, pendingSpaceWidth);
+                    pendingSpaceFont = null;
+                    pendingSpaceWidth = 0;
+                }
+                AppendRun(token, run.Font, run.Strike, tokenWidth);
+            }
+        }
+
+        if (line.Count > 0)
+            lines.Add(line);
         return lines;
+    }
+
+    internal static List<string> WrapLine(
+        string text,
+        PdfSharp.Drawing.XFont font,
+        PdfSharp.Drawing.XGraphics gfx,
+        double maxWidth)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var styled = WrapSingleStyledLine([new PdfStyledRun(text, font)], gfx, maxWidth, maxWidth);
+        return [.. styled.Select(line => string.Concat(line.Select(r => r.Text)))];
     }
 
     /// <summary>

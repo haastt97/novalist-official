@@ -30,13 +30,16 @@ export function DialogueView(): React.JSX.Element {
   const load = useDialogueStore((s) => s.load)
   const select = useDialogueStore((s) => s.select)
   const clearStaleError = useDialogueStore((s) => s.clearStaleError)
+  const workspaceKey = useProjectStore(
+    (s) => `${s.projectPath ?? ''}|${s.activeBookId ?? ''}|${s.activeDraftId ?? ''}|${s.workspaceEpoch}`
+  )
   const [filter, setFilter] = useState('')
   const contentRef = useRef<HTMLDivElement>(null)
   useContentTransition(contentRef, selectedId ?? '')
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void load(undefined, workspaceKey)
+  }, [load, workspaceKey])
 
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase()
@@ -216,6 +219,10 @@ const CONFIDENCE_KEYS: Record<DialogueConfidence, string> = {
   None: 'dialogue.confidence.none'
 }
 
+/** Sentinel select option value to drop a manual speaker override and return
+ *  the line to automatic attribution. */
+const CLEAR_SPEAKER_OVERRIDE = '?clear-override'
+
 function DialogueLineRow({
   line,
   chapterGuid,
@@ -233,6 +240,7 @@ function DialogueLineRow({
   const characters = useDialogueStore((s) => s.characters)
   const updateLine = useDialogueStore((s) => s.updateLine)
   const setSpeaker = useDialogueStore((s) => s.setSpeaker)
+  const clearSpeaker = useDialogueStore((s) => s.clearSpeaker)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(line.text)
   const [saving, setSaving] = useState(false)
@@ -333,6 +341,10 @@ function DialogueLineRow({
           onChange={(e) => {
             const value = e.target.value
             if (value.length === 0) return
+            if (value === CLEAR_SPEAKER_OVERRIDE) {
+              void clearSpeaker(chapterGuid, sceneId, line.lineKey)
+              return
+            }
             void setSpeaker(
               chapterGuid,
               sceneId,
@@ -342,6 +354,9 @@ function DialogueLineRow({
           }}
         >
           <option value="">{t('dialogue.reassign')}</option>
+          {line.confidence === 'Manual' && (
+            <option value={CLEAR_SPEAKER_OVERRIDE}>{t('context.resetOverride')}</option>
+          )}
           {characters.map((character) => (
             <option key={character.id} value={character.id}>
               {character.name}

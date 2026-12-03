@@ -331,7 +331,7 @@ test('Markdown character sheets show parsed fields, numeric age, image and chapt
   - age: 6
 - **The return** (Order: 2):
   - age: 10`)
-    const imageDir = join(h.workDir, 'source', 'Images')
+    const imageDir = join(root, 'Images')
     mkdirSync(imageDir, { recursive: true })
     writeFileSync(join(imageDir, 'portrait.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvIoAAAAASUVORK5CYII=', 'base64'))
     await chooseFolder(h, root)

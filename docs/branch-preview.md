@@ -1,14 +1,12 @@
-# Testing the unified writing branch
+# Testing a desktop preview build
 
-The quickest way to a build is the **Test builds** comment on
-[the branch's pull request](https://github.com/Novalist-Project/novalist-official/pull/80):
-it links the download for each computer, built from the newest commit.
+The quickest way to get a build is the **Test builds** comment on the pull
+request: it links the download for each computer, built from the newest commit.
 You must be signed in to GitHub. Artifacts expire after 14 days.
 
-The same builds are in GitHub Actions: open [Unified writing validation](https://github.com/Novalist-Project/novalist-official/actions/workflows/writing-feasibility.yml?query=branch%3Afeat%2Funified-writing-workspace),
-select a successful run for `feat/unified-writing-workspace`, and under
-**Artifacts** download the `novalist-preview-...` artifact for your computer.
-`writing-feasibility-evidence` contains automated test results, not the app.
+The same builds are in GitHub Actions: open [Desktop previews](https://github.com/Novalist-Project/novalist-official/actions/workflows/desktop-preview.yml),
+select a run for the pull request or branch, and under **Artifacts** download
+the `novalist-preview-...` artifact for your computer.
 
 Extract the downloaded artifact ZIP. It contains the application package,
 `BUILD.txt` identifying the branch, commit, and version, and these instructions.
@@ -27,13 +25,11 @@ folder so it does not replace the installed application. Windows previews are
 unsigned. macOS signing and notarization use the repository's Developer ID
 credentials when configured; unsigned macOS builds may be blocked by Gatekeeper.
 
-Use a dummy project or a disposable copy of a backed-up project. This branch is
-still in development. For Arabic testing, select Arabic in Settings and try RTL
-typing, mixed Arabic/English text, punctuation, navigation, and keyboard shortcuts.
-Include the commit from `BUILD.txt`, your OS, and reproduction steps in reports
-on [issue #78](https://github.com/Novalist-Project/novalist-official/issues/78).
+Use a dummy project or a disposable copy of a backed-up project. Include the
+commit from `BUILD.txt`, your OS, and reproduction steps when reporting issues
+on the pull request or issue tracker.
 
-Maintainers: pushes to this branch build previews after the production editor
-checks pass. The workflow can also be dispatched for the branch. Each successful
-packaging job uploads its own artifact, even if another platform fails. These
-builds are not published as GitHub releases or sent to app stores.
+Maintainers: pull requests touching desktop sources build previews automatically,
+and the workflow can also be dispatched for any branch. Each successful packaging
+job uploads its own artifact, even if another platform fails. These builds are
+not published as GitHub releases or sent to app stores.

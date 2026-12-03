@@ -1,11 +1,12 @@
 # Localization
 
-Novalist's interface is fully localizable. Four languages ship in the box:
+Novalist's interface is fully localizable. Five languages ship in the box:
 
 - **English** (`en`) — the fallback language.
 - **German** (`de`).
 - **Chinese, Simplified** (`zh-CN`).
 - **Arabic** (`ar`, العربية).
+- **Russian** (`ru`, Русский).
 
 On first launch, Novalist picks the language matching your operating system where possible, and English otherwise.
 
@@ -13,7 +14,7 @@ On first launch, Novalist picks the language matching your operating system wher
 
 **Settings → Appearance → Language**. The dropdown lists every bundled language by its native name. Switching applies **immediately** — every label in the app changes on the spot, no restart needed.
 
-Arabic uses a right-to-left interface, including navigation, the inspector and editor controls. Switching to English, German or Chinese restores left-to-right layout. Saved split-pane positions remain where you placed them. The interface language does not change the writing language, spelling dictionary or authored paragraph alignment or direction: an English paragraph still reads left to right inside an Arabic interface, and Arabic prose works with an English interface. In the Arabic interface the writing bar also offers Right-to-left and Left-to-right buttons to set a paragraph's direction explicitly.
+Arabic uses a right-to-left interface, including navigation, the inspector and editor controls. Switching to English, German, Chinese or Russian restores left-to-right layout. Saved split-pane positions remain where you placed them. The interface language does not change the writing language, spelling dictionary or authored paragraph alignment or direction: an English paragraph still reads left to right inside an Arabic interface, and Arabic prose works with an English interface. In the Arabic interface the writing bar also offers Right-to-left and Left-to-right buttons to set a paragraph's direction explicitly.
 
 On Windows and Linux the menu bar and its dropdowns (File, Edit, View and the rest) follow the interface direction too, but only after a restart: they take their direction once, when Novalist starts. Novalist remembers the direction you last used and applies it at the next launch, in both directions, so a Windows or Linux system set to Arabic still shows left-to-right menus if you chose English in Novalist. When a restart is needed, a notice with a **Restart now** button appears under the language dropdown in **Settings → Appearance** and stays until you restart or switch back. Restarting runs the usual close checks first, so unsaved work is never lost. On macOS the menus are drawn by the system and keep its own behaviour.
 
@@ -52,6 +53,28 @@ Translated:
 "shell.backendConnected": "Kern verbunden ({{version}})"
 ```
 
+## Plural forms
+
+A string that changes with a number comes as a set of keys sharing one name. English needs two forms:
+
+```json
+"sceneCount_one": "{{count}} scene",
+"sceneCount_other": "{{count}} scenes"
+```
+
+A few sets write the singular under the bare name instead (`"hops"` next to `"hops_other"`).
+
+Many languages need more forms than English, and they are added as extra keys with the suffixes `_zero`, `_one`, `_two`, `_few`, `_many` and `_other`. Russian adds `_few` and `_many`:
+
+```json
+"sceneCount_one": "{{count}} сцена",
+"sceneCount_few": "{{count}} сцены",
+"sceneCount_many": "{{count}} сцен",
+"sceneCount_other": "{{count}} сцен"
+```
+
+Arabic adds `_zero`, `_two`, `_few` and `_many`. Apart from `language.name`, these are the only keys a translation adds to the English set. A number whose form is missing is shown in English, so a translation that only carries `_one` and `_other` reads in English for most counts in a language such as Russian.
+
 ## Relationship role keywords
 
 The [Relationships graph](14-relationships.md) classifies family roles (father, mother, sibling, and so on) via keyword matching. The keyword lists live in each locale file under a top-level `relationships` object:
@@ -77,14 +100,14 @@ Buckets:
 
 **Settings → Language packs** lists every language Novalist knows about and, for each one, two separate answers:
 
-- **Interface** — whether the menus are available in it. `Bundled` for the four that ship (English, German, Chinese, Arabic), `Yours` for a file you dropped in, `Not available` otherwise.
+- **Interface** — whether the menus are available in it. `Bundled` for the five that ship (English, German, Chinese, Arabic, Russian), `Yours` for a file you dropped in, `Not available` otherwise.
 - **Scene analysis** — whether a [lexicon](#the-scene-analysis-lexicon) exists so the Inspector can detect POV, emotion, intensity, conflict and tags in prose written in it.
 
 The two are deliberately separate, because reading the menus in English while writing a French novel is a normal thing to do and one combined "supported" flag would be wrong for half the people asking. The list includes every language the Quote Style picker offers, so a writing language with no lexicon is stated rather than left to be discovered.
 
 The panel has buttons to open both folders, and a **Rescan** that picks up a file you just dropped in without restarting Novalist. Beside any language with no lexicon there is a button that writes a starting one into the analysis folder, seeded with the English word lists so the work is translating a real list rather than guessing which keys exist.
 
-Novalist bundles four interface languages and three lexicons. Arabic interface support does not include an Arabic scene-analysis lexicon. Additional lexicons are files you or a contributor can supply; the panel shows what is available.
+Novalist bundles five interface languages and three lexicons. The Arabic and Russian interfaces do not come with a scene-analysis lexicon for prose in those languages. Additional lexicons are files you or a contributor can supply; the panel shows what is available.
 
 ## Adding a language yourself
 
@@ -92,12 +115,12 @@ You do not have to wait for a release to use Novalist in another language. Drop 
 
 ## Contributing translations
 
-The bundled Arabic translation and RTL layout work build on [Ammar-Banna's contribution in issue #78](https://github.com/Novalist-Project/novalist-official/issues/78).
+The bundled Arabic translation and RTL layout work build on [Ammar-Banna's contribution in issue #78](https://github.com/Novalist-Project/novalist-official/issues/78). The bundled Russian translation is [wildfool31-hue's contribution in issue #105](https://github.com/Novalist-Project/novalist-official/issues/105).
 
 The bundled locale files are compiled into the app, so getting a language *shipped* means adding a file to the source tree and building. If you'd like your translation included in a future Novalist release:
 
 1. Copy the English locale file (`app/src/renderer/src/locales/en.json` in the repository) to `<code>.json` for your language code (e.g. `fr`, `es`, `pt-BR`).
-2. Translate every value. **Do not change the keys.**
+2. Translate every value. **Do not change the keys**, except to add the [plural forms](#plural-forms) your language needs.
 3. Set `language.name` to the language's own name ("Français", "Español") and `language.code` to the code.
 4. Add a `relationships` keyword section for your language.
 5. Add a **scene-analysis lexicon** (see below) so the Inspector can analyse prose in your language.

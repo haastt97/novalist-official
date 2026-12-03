@@ -1,6 +1,6 @@
 import { relationshipRoleKeywords } from '../../i18n'
 import { type GraphCharacter, type LayoutNode, type LayoutEdge, type LayoutBox, type GraphLayout, NODE_W, NODE_H, FAMILY_TOP, LEFT_MARGIN, FAMILY_GAP, ROLE_LOOSE_SPACING, PAD, ISOLATED_TOP_GAP, ISOLATED_SPACING_X, ISOLATED_SPACING_Y, type Positions, type GraphTopology } from './layoutTypes'
-import { matchesAny, characterNames, graphTopology } from './layoutTopology'
+import { matchesAny, relationshipEdges, graphTopology } from './layoutTopology'
 import { placeFamilies } from './familyPlacement'
 import { addRoleBoxes, genealogyEdges, addRelationshipEdges } from './layoutEdges'
 
@@ -156,27 +156,18 @@ export function parentMap(characters: GraphCharacter[]): Record<string, string[]
   const parentWords = relationshipRoleKeywords('parent')
   const childWords = relationshipRoleKeywords('child')
 
-  const byName = characterNames(characters)
-
   const parents: Record<string, Set<string>> = {}
   const add = (childId: string, parentId: string): void => {
-    if (childId === parentId) return
     ;(parents[childId] ??= new Set()).add(parentId)
   }
 
-  for (const c of characters) {
-    for (const rel of c.relationships) {
-      for (const targetName of rel.target.split(',')) {
-        const target = byName.get(targetName.trim().toLowerCase())
-        if (!target || target.id === c.id) continue
-        // A row names what the TARGET is to this entry: on Liam, "mother ->
-        // Amy" means Amy is his mother. Read the other way round it inverted
-        // every family - the tree drew parents below their children, and the
-        // kinship labels called a mother a daughter.
-        if (matchesAny(rel.role, parentWords)) add(c.id, target.id)
-        else if (matchesAny(rel.role, childWords)) add(target.id, c.id)
-      }
-    }
+  for (const edge of relationshipEdges(characters)) {
+    // A row names what the TARGET is to this entry: on Liam, "mother ->
+    // Amy" means Amy is his mother. Read the other way round it inverted
+    // every family - the tree drew parents below their children, and the
+    // kinship labels called a mother a daughter.
+    if (matchesAny(edge.role, parentWords)) add(edge.from.id, edge.to.id)
+    else if (matchesAny(edge.role, childWords)) add(edge.to.id, edge.from.id)
   }
 
   return Object.fromEntries(Object.entries(parents).map(([id, set]) => [id, [...set]]))
@@ -196,23 +187,14 @@ export function parentMap(characters: GraphCharacter[]): Record<string, string[]
 export function siblingMap(characters: GraphCharacter[]): Record<string, string[]> {
   const siblingWords = relationshipRoleKeywords('sibling')
 
-  const byName = characterNames(characters)
-
   const siblings: Record<string, Set<string>> = {}
   const link = (a: string, b: string): void => {
-    if (a === b) return
     ;(siblings[a] ??= new Set()).add(b)
     ;(siblings[b] ??= new Set()).add(a)
   }
 
-  for (const c of characters) {
-    for (const rel of c.relationships) {
-      if (!matchesAny(rel.role, siblingWords)) continue
-      for (const targetName of rel.target.split(',')) {
-        const target = byName.get(targetName.trim().toLowerCase())
-        if (target) link(c.id, target.id)
-      }
-    }
+  for (const edge of relationshipEdges(characters)) {
+    if (matchesAny(edge.role, siblingWords)) link(edge.from.id, edge.to.id)
   }
 
   return Object.fromEntries(Object.entries(siblings).map(([id, set]) => [id, [...set]]))

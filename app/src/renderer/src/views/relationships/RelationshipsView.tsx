@@ -84,17 +84,18 @@ export function RelationshipsView(): React.JSX.Element {
                 </button>
                 <h3>{t('desktopRefresh.relationships')}</h3>
                 {selected.relationships.map((link, index) => {
-                  const target = allNodes.find(
-                    (node) =>
-                      node.id === link.target ||
-                      node.name === link.target ||
-                      node.displayName === link.target
-                  )
+                  // The entries the row was found to name, which for a list is
+                  // more than one. A row naming nobody keeps its own wording.
+                  const targets = allNodes.filter((node) => link.targetIds.includes(node.id))
                   return (
                     <div className="relationships-detail-link" key={index}>
                       <span>{link.role}</span>
-                      {target ? (
-                        <button onClick={() => setRootId(target.id)}>{target.displayName}</button>
+                      {targets.length > 0 ? (
+                        targets.map((target) => (
+                          <button key={target.id} onClick={() => setRootId(target.id)}>
+                            {target.displayName}
+                          </button>
+                        ))
                       ) : (
                         <strong>{link.target}</strong>
                       )}

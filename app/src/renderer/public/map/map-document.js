@@ -13,6 +13,7 @@ import { applyTransform } from './map-navigation.js';
 
 export function setMapData(json) {
     closeContextMenu();
+    const prevId = mapState.mapData?.id;
     try { mapState.mapData = JSON.parse(json) || { layers: [], pins: [] }; }
     catch (e) { mapState.mapData = { layers: [], pins: [] }; log('setMapData parse error: ' + e.message); }
     if (!mapState.mapData.layers) mapState.mapData.layers = [];
@@ -27,12 +28,22 @@ export function setMapData(json) {
     walkNodes(mapState.mapData.layers, n => { nodeCount++; imageCount += (n.images || []).length; });
     log(`setMapData nodes=${nodeCount} images=${imageCount} pins=${(mapState.mapData.pins || []).length} stage=${rect.width}x${rect.height} pan=${mapState.pan.x},${mapState.pan.y} zoom=${mapState.zoom}`);
     render();
+    if (typeof window !== 'undefined' && window.Map3D
+        && typeof window.Map3D.isActive === 'function' && window.Map3D.isActive()
+        && typeof window.Map3D.rebuild === 'function') {
+        window.Map3D.rebuild(prevId !== mapState.mapData.id);
+    }
 }
 
 export function setImageBaseUrl(url) {
     mapState.imageBaseUrl = url || '';
     log('setImageBaseUrl = ' + mapState.imageBaseUrl);
     render();
+    if (typeof window !== 'undefined' && window.Map3D
+        && typeof window.Map3D.isActive === 'function' && window.Map3D.isActive()
+        && typeof window.Map3D.rebuild === 'function') {
+        window.Map3D.rebuild(false);
+    }
 }
 
 export function setMode(m) {

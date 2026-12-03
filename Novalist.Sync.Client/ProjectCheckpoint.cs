@@ -30,19 +30,21 @@ public static partial class ProjectCheckpoint
         return result;
     }
 
-    public static Task CreateAsync(string root, Stream destination, Func<IReadOnlyList<string>> selectPaths, CancellationToken cancellationToken) =>
-        CreateAsync(root, destination, selectPaths, new SharedProjectState([], []), cancellationToken);
+    public static Task CreateAsync(string root, Stream destination, Func<IReadOnlyList<string>> selectPaths, CancellationToken cancellationToken,
+        ISyncFileSystem? fileSystem = null) =>
+        CreateAsync(root, destination, selectPaths, new SharedProjectState([], []), cancellationToken, fileSystem: fileSystem);
 
     public static Task CreateAsync(string root, Stream destination, Func<IReadOnlyList<string>> selectPaths,
-        IReadOnlyList<SharedDocumentState> documents, CancellationToken cancellationToken) =>
-        CreateAsync(root, destination, selectPaths, new SharedProjectState(documents, []), cancellationToken);
+        IReadOnlyList<SharedDocumentState> documents, CancellationToken cancellationToken, ISyncFileSystem? fileSystem = null) =>
+        CreateAsync(root, destination, selectPaths, new SharedProjectState(documents, []), cancellationToken, fileSystem: fileSystem);
 
     public static async Task CreateAsync(string root, Stream destination, Func<IReadOnlyList<string>> selectPaths,
-        SharedProjectState state, CancellationToken cancellationToken, IProgress<CollaborationTransferProgress>? progress = null)
+        SharedProjectState state, CancellationToken cancellationToken, IProgress<CollaborationTransferProgress>? progress = null,
+        ISyncFileSystem? fileSystem = null)
     {
         var paths = selectPaths().Order(StringComparer.Ordinal).ToArray();
         ValidatePaths(paths);
-        var sources = new List<(string Path, FileStream Stream)>();
+        var sources = new List<(string Path, Stream Stream)>();
         // Fields and canonical baselines are checked against the bytes that went into the
         // archive, not a second read of the disk: an autosave or an incoming change landing
         // after a file was archived must not fail the checkpoint.
@@ -54,7 +56,13 @@ public static partial class ProjectCheckpoint
         try
         {
             foreach (var path in paths)
-                sources.Add((path, new FileStream(SharedProjectPath.Resolve(root, path), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)));
+            {
+                var resolved = SharedProjectPath.Resolve(root, path);
+                Stream stream = fileSystem is not null
+                    ? await fileSystem.OpenReadAsync(resolved, cancellationToken)
+                    : new FileStream(resolved, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                sources.Add((path, stream));
+            }
             using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
             var files = new List<CheckpointFile>();
             var totalBytes = sources.Sum(source => source.Stream.Length);
@@ -62,7 +70,7 @@ public static partial class ProjectCheckpoint
             foreach (var (path, source) in sources)
             {
                 using var projected = await SharedProjectMetadata.ProjectAsync(path, source, cancellationToken);
-                var content = projected ?? (Stream)source;
+                var content = projected ?? source;
                 totalBytes += content.Length - source.Length;
                 meter.Report("comparing", files.Count, paths.Length, completedBytes, totalBytes);
                 await using var entry = archive.CreateEntry("files/" + path, CompressionLevel.Fastest).Open();
@@ -91,17 +99,29 @@ public static partial class ProjectCheckpoint
         }
     }
 
-    public static async Task<SharedProjectState> InstallAsync(Stream source, string destination, long maxTotalBytes, CancellationToken cancellationToken)
+    public static async Task<SharedProjectState> InstallAsync(Stream source, string destination, long maxTotalBytes, CancellationToken cancellationToken,
+        ISyncFileSystem? fileSystem = null)
     {
         if (maxTotalBytes < 0) throw new ArgumentOutOfRangeException(nameof(maxTotalBytes));
         destination = Path.GetFullPath(destination);
-        if (Directory.Exists(destination) || File.Exists(destination)) throw new IOException("The project destination already exists.");
+        var destinationExists = fileSystem is not null
+            ? fileSystem.DirectoryExists(destination) || fileSystem.Exists(destination)
+            : Directory.Exists(destination) || File.Exists(destination);
+        if (destinationExists) throw new IOException("The project destination already exists.");
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         var manifest = await ReadManifestAsync(archive, maxTotalBytes, cancellationToken);
         var states = await CheckpointDocuments.ReadAsync(archive, manifest.Documents ?? [], cancellationToken);
-        var parent = Path.GetDirectoryName(destination) ?? throw new IOException("Choose a project folder.");
-        Directory.CreateDirectory(parent);
-        var staging = Path.Combine(parent, ".novalist-join-" + Guid.NewGuid().ToString("N"));
+        string staging;
+        if (fileSystem is not null)
+        {
+            staging = Path.Combine(Path.GetTempPath(), ".novalist-join-" + Guid.NewGuid().ToString("N"));
+        }
+        else
+        {
+            var parent = Path.GetDirectoryName(destination) ?? throw new IOException("Choose a project folder.");
+            Directory.CreateDirectory(parent);
+            staging = Path.Combine(parent, ".novalist-join-" + Guid.NewGuid().ToString("N"));
+        }
         Directory.CreateDirectory(staging);
         try
         {
@@ -112,12 +132,37 @@ public static partial class ProjectCheckpoint
             await SharedCodexFields.ReadAsync(staging, manifest.Fields ?? [], cancellationToken);
             await SharedProjectMetadata.FilterInstalledAsync(staging, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            Directory.Move(staging, destination);
+            if (fileSystem is not null) await PublishDirectoryAsync(staging, destination, fileSystem, cancellationToken);
+            else Directory.Move(staging, destination);
             return new(states, manifest.Fields ?? []) { FileBaselines = baselines };
         }
         finally
         {
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static async Task PublishDirectoryAsync(string staging, string destination, ISyncFileSystem fileSystem, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await fileSystem.CreateDirectoryAsync(destination, cancellationToken);
+            foreach (var directory in Directory.GetDirectories(staging, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await fileSystem.CreateDirectoryAsync(Path.Combine(destination, Path.GetRelativePath(staging, directory)), cancellationToken);
+            }
+            foreach (var file in Directory.GetFiles(staging, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var target = Path.Combine(destination, Path.GetRelativePath(staging, file));
+                await fileSystem.WriteAllBytesAsync(target, await File.ReadAllBytesAsync(file, cancellationToken), cancellationToken);
+            }
+        }
+        catch
+        {
+            await fileSystem.DeleteDirectoryAsync(destination, recursive: true, CancellationToken.None);
+            throw;
         }
     }
 

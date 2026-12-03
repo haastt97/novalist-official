@@ -49,7 +49,8 @@ public static class TimelineDependencies
     /// Recomputes every event that depends on another, in dependency order.
     /// The events are updated in place.
     /// </summary>
-    public static DependencyResult Resolve(IReadOnlyList<TimelineManualEvent> events)
+    public static DependencyResult Resolve(
+        IReadOnlyList<TimelineManualEvent> events, InWorldCalendar? calendar = null)
     {
         var byId = new Dictionary<string, TimelineManualEvent>(StringComparer.Ordinal);
         foreach (var e in events) byId[e.Id] = e;
@@ -60,9 +61,10 @@ public static class TimelineDependencies
         // is how a cycle announces itself.
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
+        var customCalendar = calendar is { Type: InWorldCalendarType.Custom } ? calendar : null;
 
         foreach (var e in events)
-            Visit(e, byId, moved, cycles, visited, visiting);
+            Visit(e, byId, moved, cycles, visited, visiting, customCalendar);
 
         return new DependencyResult(moved, cycles);
     }
@@ -73,7 +75,8 @@ public static class TimelineDependencies
         List<DependencyMove> moved,
         List<string> cycles,
         HashSet<string> visited,
-        HashSet<string> visiting)
+        HashSet<string> visiting,
+        InWorldCalendar? customCalendar)
     {
         if (visited.Contains(target.Id)) return;
         if (!visiting.Add(target.Id))
@@ -90,12 +93,12 @@ public static class TimelineDependencies
         {
             // The anchor settles first, or the offset is measured from a date
             // that is itself about to move.
-            Visit(anchor, byId, moved, cycles, visited, visiting);
+            Visit(anchor, byId, moved, cycles, visited, visiting, customCalendar);
 
             if (!cycles.Contains(target.Id, StringComparer.Ordinal)
                 && !cycles.Contains(anchor.Id, StringComparer.Ordinal))
             {
-                Apply(target, anchor, moved);
+                Apply(target, anchor, moved, customCalendar);
             }
         }
         else if (!string.IsNullOrEmpty(anchorId)
@@ -110,23 +113,43 @@ public static class TimelineDependencies
     }
 
     private static void Apply(
-        TimelineManualEvent target, TimelineManualEvent anchor, List<DependencyMove> moved)
+        TimelineManualEvent target, TimelineManualEvent anchor,
+        List<DependencyMove> moved, InWorldCalendar? customCalendar)
     {
         // The writer pinned this date. A cascade that moved it anyway would
         // make the lock a decoration.
         if (target.DateLocked) return;
 
-        var from = string.Equals(target.DependsOnFrom, FromEnd, StringComparison.OrdinalIgnoreCase)
-            ? Parse(anchor.EndDate) ?? Parse(anchor.Date)
-            : Parse(anchor.Date);
-        if (from == null) return;
+        string date;
+        string endDate;
+        if (customCalendar != null)
+        {
+            var service = new InWorldCalendarService();
+            var fromRaw = string.Equals(target.DependsOnFrom, FromEnd, StringComparison.OrdinalIgnoreCase)
+                && service.Parse(anchor.EndDate, customCalendar) != null
+                ? anchor.EndDate
+                : anchor.Date;
+            if (service.Parse(fromRaw, customCalendar) == null) return;
+            date = service.AddDays(fromRaw, target.DependsOnOffsetDays, customCalendar);
+            var spanDays = service.DiffDays(target.Date, target.EndDate, customCalendar);
+            endDate = spanDays >= 0
+                ? service.AddDays(date, spanDays.Value, customCalendar)
+                : target.EndDate;
+        }
+        else
+        {
+            var from = string.Equals(target.DependsOnFrom, FromEnd, StringComparison.OrdinalIgnoreCase)
+                ? Parse(anchor.EndDate) ?? Parse(anchor.Date)
+                : Parse(anchor.Date);
+            if (from == null) return;
 
-        var start = from.Value.AddDays(target.DependsOnOffsetDays);
-        // A span keeps its own length rather than collapsing to a point: a
-        // three-week siege that moves is still three weeks long.
-        var length = Length(target);
-        var date = Format(start);
-        var endDate = length.HasValue ? Format(start.AddDays(length.Value)) : target.EndDate;
+            var start = from.Value.AddDays(target.DependsOnOffsetDays);
+            // A span keeps its own length rather than collapsing to a point: a
+            // three-week siege that moves is still three weeks long.
+            var length = Length(target);
+            date = Format(start);
+            endDate = length.HasValue ? Format(start.AddDays(length.Value)) : target.EndDate;
+        }
 
         if (string.Equals(date, target.Date, StringComparison.Ordinal)
             && string.Equals(endDate, target.EndDate, StringComparison.Ordinal))

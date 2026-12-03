@@ -47,6 +47,7 @@ window.NovalistEditorState.editor.addEventListener('compositionend', () => {
     window.NovalistEditorState.compositionEndTimer = setTimeout(() => {
         window.NovalistEditorState.compositionEndTimer = null;
         if (window.NovalistEditorState.isComposing || window.NovalistEditorState.isSettingContent) return;
+        window.refreshProseDirection?.();
         window.NovalistEditorState.grammarIssues = [];
         window.applyGrammarHighlights();
         window.updateGrammarStatusBar();
@@ -59,7 +60,7 @@ window.NovalistEditorState.editor.addEventListener('compositionend', () => {
 window.NovalistEditorState.editor.addEventListener('input', window.handleEditorInput);
 
 window.NovalistEditorState.editor.addEventListener('beforeinput', (e) => {
-    if (window.NovalistEditorState.isSettingContent || window.isCompositionInput(e)) return;
+    if (e.defaultPrevented || window.NovalistEditorState.isSettingContent || window.isCompositionInput(e) || window.NovalistEditorState.suggestionMode) return;
     if (e.inputType !== 'insertText' || !e.data) return;
 
     const result = window.tryAutoReplace(e.data);
@@ -183,14 +184,24 @@ document.addEventListener('selectionchange', () => {
     if (window.NovalistWritingDocument?.enabled) {
         window.sendMessage({ type: 'writingSelectionChanged', selection: window.getWritingSelection() });
     }
-    // Close mention picker if caret leaves the pending span.
+    // Close mention, completion, and slash pickers if caret leaves their pending node.
+    const sel = window.getSelection();
+    const caretRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
     if (window.NovalistEditorState.mentionState) {
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount > 0) {
-            const r = sel.getRangeAt(0);
-            if (window.NovalistEditorState.mentionState.node !== r.startContainer) {
-                window.closeMentionPicker(true);
-            }
+        if (!caretRange || window.NovalistEditorState.mentionState.node !== caretRange.startContainer) {
+            window.closeMentionPicker(true);
+        }
+    }
+    if (window.NovalistEditorState.completionState) {
+        const cs = window.NovalistEditorState.completionState;
+        if (!caretRange || !sel.isCollapsed || cs.node !== caretRange.startContainer || caretRange.startOffset < cs.start) {
+            window.closeCompletion();
+        }
+    }
+    if (window.NovalistEditorState.slashState) {
+        const ss = window.NovalistEditorState.slashState;
+        if (!caretRange || !sel.isCollapsed || ss.node !== caretRange.startContainer || caretRange.startOffset <= ss.atOffset) {
+            window.closeSlashMenu();
         }
     }
 });

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Sliders } from 'lucide-react'
 import { useNarrationStore, type SegmentRef } from "../../stores/narrationStore";
+import { segmentCompositeKey } from '../../stores/narrationPlayback'
 
 /**
  * The eight sliders, for the moment the sixteen names do not cover.
@@ -70,7 +71,10 @@ export function DirectionEditor({
   const heard = useMemo(
     () =>
       reading
-        .map((step) => ({ step, clip: clips[step.segment.key] }))
+        .map((step) => ({
+          step,
+          clip: clips[segmentCompositeKey(step.sceneId, step.segment.key)] ?? clips[step.segment.key]
+        }))
         .filter((row) => row.clip !== undefined && row.step.segment.voiceId === voiceId),
     [reading, clips, voiceId]
   )

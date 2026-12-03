@@ -82,6 +82,16 @@ export class PaneWindowSessions {
     return remembered
   }
 
+  /**
+   * The open project closed without entering another: keep its remembered
+   * windows intact and clear the active session so closing detached windows
+   * does not overwrite it and the next project restores its own windows.
+   */
+  leave(): void {
+    this.current = null
+    this.frozen = false
+  }
+
   /** The windows open now, for the current project. */
   record(windows: SavedPaneWindow[]): void {
     const key = this.current

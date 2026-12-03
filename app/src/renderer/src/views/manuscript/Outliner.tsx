@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScenePresenceBadge } from '../../collaboration/ScenePresenceBadge'
 import { useTranslation } from 'react-i18next'
 import { useManuscriptStore } from '../../stores/manuscriptStore'
+import { persistPendingWrite, registerPendingWrite } from '../../stores/pendingWrites'
 import type { PlanningSection } from '../../stores/planningTypes'
 import { useProjectStore } from '../../stores/projectStore'
 import { handleSceneClick, useSelectionStore } from '../../stores/selectionStore'
@@ -100,32 +101,13 @@ export function Outliner({ sections: provided, onSetPov, onSetGoalOutcome }: Out
               <SceneSynopsisField chapterGuid={section.chapterGuid} sceneId={scene.sceneId}
                 className="outliner-input"
               />
-              <ScenePlanningText sceneId={scene.sceneId} field="goal" label={t('sceneNotes.goal')} value={scene.goal ?? ''}><input
-                className="outliner-input"
-                defaultValue={scene.goal ?? ''}
-                placeholder={t('sceneNotes.goal')}
-                onBlur={(e) =>
-                  void setGoalOutcome(
-                    section.chapterGuid,
-                    scene.sceneId,
-                    e.target.value,
-                    scene.outcome ?? ''
-                  )
-                }
-              /></ScenePlanningText>
-              <ScenePlanningText sceneId={scene.sceneId} field="outcome" label={t('sceneNotes.outcome')} value={scene.outcome ?? ''}><input
-                className="outliner-input"
-                defaultValue={scene.outcome ?? ''}
-                placeholder={t('sceneNotes.outcome')}
-                onBlur={(e) =>
-                  void setGoalOutcome(
-                    section.chapterGuid,
-                    scene.sceneId,
-                    scene.goal ?? '',
-                    e.target.value
-                  )
-                }
-              /></ScenePlanningText>
+              <OutlinerGoalOutcomeFields
+                chapterGuid={section.chapterGuid}
+                sceneId={scene.sceneId}
+                goal={scene.goal ?? ''}
+                outcome={scene.outcome ?? ''}
+                onSave={setGoalOutcome}
+              />
               <SharedMetadataField<string | null> binding={binding(scene.sceneId, 'analysisOverrides.pov')} value={scene.pov} onChange={() => {}}>{field => <MetadataInput<string | null>
                 className="outliner-input"
                 value={field.value}
@@ -172,5 +154,133 @@ export function Outliner({ sections: provided, onSetPov, onSetGoalOutcome }: Out
         </LazyBlock>
       ))}
     </div>
+  )
+}
+
+function OutlinerGoalOutcomeFields({
+  chapterGuid,
+  sceneId,
+  goal,
+  outcome,
+  onSave
+}: {
+  chapterGuid: string
+  sceneId: string
+  goal: string
+  outcome: string
+  onSave: (chapterGuid: string, sceneId: string, goal: string, outcome: string) => Promise<void>
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState({ goal, outcome })
+  const draftRef = useRef({ goal, outcome })
+  const savedRef = useRef({ goal, outcome })
+  const submittedRef = useRef({ goal, outcome })
+  const prevPropsRef = useRef({ goal, outcome })
+  const dirtyRef = useRef({ goal: false, outcome: false })
+  const sceneIdRef = useRef(sceneId)
+  const chapterGuidRef = useRef(chapterGuid)
+  const onSaveRef = useRef(onSave)
+  onSaveRef.current = onSave
+
+  useEffect(() => {
+    if (sceneIdRef.current !== sceneId || chapterGuidRef.current !== chapterGuid) {
+      sceneIdRef.current = sceneId
+      chapterGuidRef.current = chapterGuid
+      draftRef.current = { goal, outcome }
+      savedRef.current = { goal, outcome }
+      submittedRef.current = { goal, outcome }
+      prevPropsRef.current = { goal, outcome }
+      dirtyRef.current = { goal: false, outcome: false }
+      setDraft({ goal, outcome })
+      return
+    }
+    const prev = prevPropsRef.current
+    prevPropsRef.current = { goal, outcome }
+    const nextGoal = goal !== prev.goal && !dirtyRef.current.goal ? goal : draftRef.current.goal
+    const nextOutcome =
+      outcome !== prev.outcome && !dirtyRef.current.outcome ? outcome : draftRef.current.outcome
+    if (goal !== prev.goal && !dirtyRef.current.goal) {
+      savedRef.current.goal = goal
+      submittedRef.current.goal = goal
+    }
+    if (outcome !== prev.outcome && !dirtyRef.current.outcome) {
+      savedRef.current.outcome = outcome
+      submittedRef.current.outcome = outcome
+    }
+    if (nextGoal !== draftRef.current.goal || nextOutcome !== draftRef.current.outcome) {
+      draftRef.current = { goal: nextGoal, outcome: nextOutcome }
+      setDraft({ goal: nextGoal, outcome: nextOutcome })
+    }
+  }, [chapterGuid, sceneId, goal, outcome])
+
+  const commit = useCallback(async (): Promise<void> => {
+    const snapshot = { ...draftRef.current }
+    if (
+      snapshot.goal === submittedRef.current.goal &&
+      snapshot.outcome === submittedRef.current.outcome
+    ) {
+      return
+    }
+    const targetChapter = chapterGuidRef.current
+    const targetScene = sceneIdRef.current
+    submittedRef.current = snapshot
+    try {
+      await persistPendingWrite(`outliner-goal-outcome:${targetScene}`, () =>
+        onSaveRef.current(targetChapter, targetScene, snapshot.goal, snapshot.outcome)
+      )
+      savedRef.current = snapshot
+      if (draftRef.current.goal === snapshot.goal) dirtyRef.current.goal = false
+      if (draftRef.current.outcome === snapshot.outcome) dirtyRef.current.outcome = false
+    } catch (error) {
+      submittedRef.current = { ...savedRef.current }
+      throw error
+    }
+  }, [])
+
+  useEffect(() => registerPendingWrite(() => commit()), [commit])
+
+  useEffect(
+    () => () => {
+      if (
+        draftRef.current.goal !== submittedRef.current.goal ||
+        draftRef.current.outcome !== submittedRef.current.outcome
+      ) {
+        void commit().catch(() => {})
+      }
+    },
+    [commit]
+  )
+
+  return (
+    <>
+      <ScenePlanningText sceneId={sceneId} field="goal" label={t('sceneNotes.goal')} value={goal}>
+        <input
+          className="outliner-input"
+          value={draft.goal}
+          placeholder={t('sceneNotes.goal')}
+          onChange={(e) => {
+            const value = e.target.value
+            draftRef.current = { ...draftRef.current, goal: value }
+            dirtyRef.current.goal = true
+            setDraft({ ...draftRef.current })
+          }}
+          onBlur={() => void commit()}
+        />
+      </ScenePlanningText>
+      <ScenePlanningText sceneId={sceneId} field="outcome" label={t('sceneNotes.outcome')} value={outcome}>
+        <input
+          className="outliner-input"
+          value={draft.outcome}
+          placeholder={t('sceneNotes.outcome')}
+          onChange={(e) => {
+            const value = e.target.value
+            draftRef.current = { ...draftRef.current, outcome: value }
+            dirtyRef.current.outcome = true
+            setDraft({ ...draftRef.current })
+          }}
+          onBlur={() => void commit()}
+        />
+      </ScenePlanningText>
+    </>
   )
 }

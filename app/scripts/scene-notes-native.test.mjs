@@ -172,7 +172,8 @@ test('the shared display-change handler respects the utility window minimum size
   const { clampWindowToDisplay } = loadRendererSource('../main/window-appearance.ts', {
     electron: { BrowserWindow: class {}, screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1200, height: 900 } }) } },
     'node:path': { join: (...parts) => parts.join('/') }, 'node:fs': { existsSync: () => false },
-    './glass': { detectMaterial: () => 'opaque', materialWindowOptions: () => ({}) }
+    './glass': { detectMaterial: () => 'opaque', materialWindowOptions: () => ({}) },
+    './window-security': { installWindowNavigationGuards: () => {} }
   }, { process: { platform: 'linux', getSystemVersion: () => '1', resourcesPath: '/app' }, __dirname: '/app' })
   let bounds = { x: 50, y: 50, width: 420, height: 400 }
   clampWindowToDisplay({ isDestroyed: () => false, isMaximized: () => false, isFullScreen: () => false, isMinimized: () => false,

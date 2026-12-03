@@ -501,7 +501,7 @@ public sealed class FolderImportServiceTests : IDisposable
     public async Task MarkdownImages_AreCopiedFromSourceAncestorsAndSharedAcrossEntriesWithoutOverwritingAssets()
     {
         await OpenAsync();
-        var imageSource = Path.Combine(_dir.Path, "Images", "Characters", "portrait.png");
+        var imageSource = Path.Combine(_source, "Images", "Characters", "portrait.png");
         Directory.CreateDirectory(Path.GetDirectoryName(imageSource)!);
         File.WriteAllBytes(imageSource, [1, 2, 3, 4]);
         Write("Cast/one.md", "# One\n## Images\n- Portrait: ![[Images/Characters/portrait.png]]");

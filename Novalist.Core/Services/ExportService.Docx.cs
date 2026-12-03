@@ -126,7 +126,7 @@ public partial class ExportService
     /// exporter appended a paragraph of plain text instead.
     /// </summary>
     private static string SegmentsToDocxRuns(
-        List<InlineSegment> segments, List<string>? footnoteDefs = null)
+        List<InlineSegment> segments, List<string>? footnoteDefs = null, bool smallCaps = false)
     {
         var sb = new StringBuilder();
         foreach (var seg in segments)
@@ -150,12 +150,13 @@ public partial class ExportService
                 continue;
             }
             var rPr = "";
-            if (seg.Bold || seg.Italic || seg.Strike)
+            if (seg.Bold || seg.Italic || seg.Strike || smallCaps)
             {
                 var b = seg.Bold ? "<w:b/><w:bCs/>" : "";
                 var i = seg.Italic ? "<w:i/><w:iCs/>" : "";
                 var s = seg.Strike ? "<w:strike/>" : "";
-                rPr = $"<w:rPr>{b}{i}{s}</w:rPr>";
+                var sc = smallCaps ? "<w:smallCaps/>" : "";
+                rPr = $"<w:rPr>{b}{i}{s}{sc}</w:rPr>";
             }
             sb.Append($"<w:r>{rPr}<w:t xml:space=\"preserve\">{EscapeXml(seg.Text)}</w:t></w:r>");
         }
@@ -163,14 +164,6 @@ public partial class ExportService
     }
 
     private const string DocxLineBreak = "<w:r><w:br/></w:r>";
-
-    /// <summary>
-    /// Plain text as Word runs, each newline a line break. For text that has
-    /// already lost its run structure, such as the tail of a drop-cap opener.
-    /// </summary>
-    private static string DocxTextWithBreaks(string text) =>
-        string.Join(DocxLineBreak, text.Split('\n')
-            .Select(line => $"<w:r><w:t xml:space=\"preserve\">{EscapeXml(line)}</w:t></w:r>"));
 
     private static int CmToTwips(double cm) => (int)Math.Round(cm / 2.54 * 1440);
 
@@ -331,11 +324,12 @@ public partial class ExportService
         // Scene break between scenes
         if (si > 0)
         {
-            body.Append($"<w:p><w:pPr><w:pStyle w:val=\"SceneBreak\"/></w:pPr><w:r><w:t>{SceneBreakText}</w:t></w:r></w:p>");
+            body.Append($"<w:p><w:pPr><w:pStyle w:val=\"SceneBreak\"/></w:pPr><w:r><w:t>{EscapeXml(EffectiveSeparator(context.Options))}</w:t></w:r></w:p>");
         }
 
         var blocks = ParseHtmlToBlocks(scene.HtmlContent, scene.Footnotes);
         var isFirstPara = si == 0;
+        var bookRtl = IsRtlLanguage(context.Options.Language);
         // One anchor per comment: a phrase repeated across paragraphs
         // would otherwise mark every occurrence.
         var anchored = new HashSet<string>(StringComparer.Ordinal);
@@ -358,12 +352,18 @@ public partial class ExportService
             if (isFirstPara && si == 0 && docxPreset.DropCap && block.StyleId == null
                 && block.List == ListKind.None)
             {
-                var opener = SplitOpener(
-                    string.Concat(para.Select(seg => seg.Text)),
-                    docxPreset.LeadInSmallCapsWords);
+                var opener = SplitOpenerSegments(para, docxPreset.LeadInSmallCapsWords);
                 if (opener != null)
                 {
-                    body.Append(DocxDropCapParagraphs(opener.Value, docxPreset));
+                    var (initialXml, restXml) = DocxDropCapParagraphs(
+                        opener, docxPreset, context.Footnotes, DocxDirectionXml(block, bookRtl));
+                    if (scene.Comments.Count > 0)
+                    {
+                        var plainOpener = string.Concat(para.Select(seg => seg.Text));
+                        restXml = WrapDocxCommentRanges(
+                            restXml, plainOpener, context.Comments, scene, anchored);
+                    }
+                    body.Append(initialXml).Append(restXml);
                     isFirstPara = false;
                     continue;
                 }
@@ -371,7 +371,7 @@ public partial class ExportService
 
             var runs = SegmentsToDocxRuns(para, context.Footnotes);
             var paragraphXml =
-                $"<w:p><w:pPr>{DocxParagraphProperties(block, isFirstPara)}</w:pPr>{runs}</w:p>";
+                $"<w:p><w:pPr>{DocxParagraphProperties(block, isFirstPara, bookRtl)}</w:pPr>{runs}</w:p>";
 
             // Skipped when this scene has none, even if other scenes do.
             if (scene.Comments.Count > 0)

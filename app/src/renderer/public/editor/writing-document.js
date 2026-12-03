@@ -2,7 +2,7 @@
 
 const writingDocument = {
     enabled: false, context: null, origin: '', scenes: new Map(), order: [], dirty: new Set(),
-    pending: [], beforeSelection: null, deferred: null, observer: null, updating: false,
+    pending: [], beforeSelection: null, endSelection: null, deferred: null, observer: null, updating: false,
     visible: new Set(), visibilityObserver: null
 };
 window.NovalistWritingDocument = writingDocument;
@@ -26,6 +26,14 @@ function getWritingServiceRoot() {
 
 function setWritingServiceScene(sceneId) {
     if (writingDocument.activeId === sceneId) return;
+    // Clear proofing highlights from the departing scene before activeId moves.
+    const previousRoot = writingDocument.activeId ? getWritingSceneRoot(writingDocument.activeId) : null;
+    if (previousRoot) window.clearGrammarHighlights?.(previousRoot);
+    for (const [id, entry] of writingDocument.scenes) {
+        if (id !== sceneId && entry.root.querySelector('.grammar-issue, .proofing-dismissed')) {
+            window.clearGrammarHighlights?.(entry.root);
+        }
+    }
     writingDocument.activeId = sceneId;
     window.NovalistEditorState.commentGutterEl?.replaceChildren();
     window.NovalistEditorState.lastReadabilityGrading = null;
@@ -72,9 +80,21 @@ function updateWritingScene(snapshot) {
             window.toDisplayImages(entry.root);
             window.restoreWritingSelection(selection);
             writingDocument.projectedSelection = window.getWritingSelection();
+            // The prose arrives without its paper. Left to the layout debounce,
+            // the scene stands shorter than its pages for a moment, and a view
+            // that was looking at the difference is scrolled back to fit.
+            if (window.NovalistEditorState.pageViewEnabled && writingScenePaged(snapshot.sceneId)) {
+                window.repaginatePageView(entry.root);
+            }
         } finally { writingDocument.updating = updating; }
     }
     entry.snapshot = { ...snapshot };
+}
+
+// Page view keeps paper under the scenes near the view, the selection and the caret.
+function writingScenePaged(sceneId) {
+    const state = writingServiceState();
+    return [...state.visibleSceneIds, ...state.selectedSceneIds, state.activeSceneId].includes(sceneId);
 }
 
 function acknowledgeWritingScene(snapshot) {

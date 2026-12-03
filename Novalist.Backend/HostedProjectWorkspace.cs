@@ -67,7 +67,8 @@ internal sealed partial class HostedProjectWorkspace : IDisposable
         ct = operation.Token;
         workspace.RequireNoSharedSession();
         destination = Path.GetFullPath(destination);
-        if (Directory.Exists(destination) || File.Exists(destination)) throw new IOException("Choose a new folder for the shared project.");
+        if (await workspace.FileService.DirectoryExistsAsync(destination) || await workspace.FileService.ExistsAsync(destination))
+            throw new IOException("Choose a new folder for the shared project.");
         var runtime = await PrepareAsync(server, link, ct);
         var previousRoot = workspace.Projects.ProjectRoot;
         var installed = false;
@@ -84,11 +85,11 @@ internal sealed partial class HostedProjectWorkspace : IDisposable
             await archive.FlushAsync(ct);
             archive.Flush(true);
             archive.Position = 0;
-            var state = await ProjectCheckpoint.InstallAsync(archive, destination, RetainedProjectCopies.FreeSpace(destination), ct);
+            var state = await ProjectCheckpoint.InstallAsync(archive, destination, RetainedProjectCopies.FreeSpace(destination), ct, workspace.SyncFileSystem);
             installed = true;
             await workspace.OpenProjectAsync(destination);
             archive.Position = 0;
-            await workspace.AttachSharedProjectAsync(runtime.Id, runtime.Session.Updates, state, archive, ct);
+            await workspace.AttachSharedProjectAsync(runtime.Id, runtime.Session.Updates, state, archive, ct, joining: true);
             await RememberAsync(runtime, destination, ct);
             await SaveMergeBaseAsync(ct);
             await workspace.ReportCollaborationProgressAsync(new("complete", 0, 0, 0, 0));
@@ -102,7 +103,7 @@ internal sealed partial class HostedProjectWorkspace : IDisposable
                 {
                     if (previousRoot is not null) await workspace.OpenProjectAsync(previousRoot);
                     else await workspace.CloseProjectAsync();
-                    Directory.Delete(destination, recursive: true);
+                    await workspace.FileService.DeleteDirectoryAsync(destination, recursive: true);
                 }
             }
             finally { await runtime.DisposeAsync(); }
@@ -155,8 +156,8 @@ internal sealed partial class HostedProjectWorkspace : IDisposable
     internal async Task ReleaseAsync()
     {
         if (current is not { } runtime) return;
-        await runtime.DisposeAsync();
         current = null;
+        await runtime.DisposeAsync();
     }
 
     internal async Task FlushAsync()
@@ -237,12 +238,22 @@ internal sealed partial class HostedProjectWorkspace : IDisposable
             session.Updates.HasPendingUpdates, Merge?.Conflicts.Count ?? 0);
         public async ValueTask DisposeAsync()
         {
-            await Stopping.CancelAsync();
-            await CompactionChecks;
-            Stopping.Dispose();
-            await session.DisposeAsync();
-            access.Dispose();
-            device.Dispose();
+            try
+            {
+                await Stopping.CancelAsync();
+                try { await CompactionChecks; }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    Extensions.Log.Warn($"Persistent compaction stop failed type={error.GetType().Name}.");
+                }
+            }
+            finally
+            {
+                Stopping.Dispose();
+                await session.DisposeAsync();
+                access.Dispose();
+                device.Dispose();
+            }
         }
     }
 }

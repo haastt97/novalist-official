@@ -1,6 +1,7 @@
 import { MainArea } from './MainArea'
 import { StartScreen } from './ProjectLibrary'
 import { useShellStore } from '../stores/shellStore'
+import { useAndroidWelcomeBack } from '../mobile/useAndroidBack'
 import type { RecentProjectDto } from '../stores/projectStore'
 import './mobile.css'
 
@@ -34,6 +35,7 @@ export function MobileWelcome({
   onOpenPath: (path: string, bookId?: string) => Promise<void>
   suspended: boolean
 }): React.JSX.Element {
+  useAndroidWelcomeBack()
   const mainView = useShellStore((s) => s.mainView)
   // The views that do not need a project. Everything else here would have
   // nothing to show, so the welcome content stands until one is open.

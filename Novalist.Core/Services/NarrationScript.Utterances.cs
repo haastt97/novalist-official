@@ -14,7 +14,7 @@ public static partial class NarrationScript
     /// in it at all and would come back as one unbroken utterance.
     /// </summary>
     private static readonly char[] Terminators =
-        ['.', '!', '?', '\u2026', '\u3002', '\uFF01', '\uFF1F'];
+        ['.', '!', '?', '\u061F', '\u2026', '\u3002', '\uFF01', '\uFF1F'];
 
     /// <summary>
     /// Characters that belong to the sentence they follow - a closing quote or
@@ -149,18 +149,27 @@ public static partial class NarrationScript
         }
         var word = text[wordStart..stop];
 
-        // A single letter before a point is an initial: J. R. R. Tolkien.
-        if (word.Length == 1 && char.IsLetter(word[0]))
-            return false;
-
-        if (word.Length > 0 && language.Abbreviations.Contains(word.TrimEnd('.')))
-            return false;
-
         // What comes next, ignoring the spaces between.
         var next = after;
         while (next < end && char.IsWhiteSpace(text[next]))
             next++;
         var following = next < end ? text[next] : '\0';
+
+        // A single uppercase letter before a point is usually an initial
+        // (J. R. R. Tolkien), except the standalone pronoun "I." when not part
+        // of an initial sequence (like "I. M. Pei" or "A. I. Smith"). Lowercase
+        // single-letter words (e.g. Russian "я.") fall through to the lookahead.
+        if (word.Length == 1 && char.IsUpper(word[0]))
+        {
+            var nextInitial = next + 1 < end && char.IsUpper(following) && text[next + 1] == '.';
+            var prevInitial = wordStart >= 3 && text[wordStart - 1] == ' '
+                && text[wordStart - 2] == '.' && char.IsUpper(text[wordStart - 3]);
+            if (word[0] != 'I' || nextInitial || prevInitial)
+                return false;
+        }
+
+        if (word.Length > 0 && language.Abbreviations.Contains(word.TrimEnd('.')))
+            return false;
 
         if (word.Length > 0 && char.IsDigit(word[^1]))
         {

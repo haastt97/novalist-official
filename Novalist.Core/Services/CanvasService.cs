@@ -34,19 +34,57 @@ public sealed class CanvasService : ICanvasService
     }
 
     /// <summary>
-    /// Folder the board files live in, beside Maps under the draft. Blank roots
+    /// Folder the board files live in at the book level (falling back to the
+    /// active draft root only when a book root is unavailable). Blank roots
     /// are treated as absent, not as the current directory - combining onto ""
     /// would write boards to a relative path wherever the process happens to be.
     /// </summary>
     public string GetCanvasRoot()
     {
-        var root = _projectService.ActiveDraftRoot;
+        var root = _projectService.ActiveBookRoot;
         if (string.IsNullOrWhiteSpace(root))
-            root = _projectService.ActiveBookRoot;
+            root = _projectService.ActiveDraftRoot;
         if (string.IsNullOrWhiteSpace(root))
             throw new InvalidOperationException("No active book.");
 
         return _fileService.CombinePath(root, "Canvases");
+    }
+
+    private List<string> LegacyCanvasRoots()
+    {
+        var canonical = GetCanvasRoot();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { canonical };
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_projectService.ActiveDraftRoot))
+        {
+            var activeLegacy = _fileService.CombinePath(_projectService.ActiveDraftRoot, "Canvases");
+            if (seen.Add(activeLegacy)) roots.Add(activeLegacy);
+        }
+        if (!string.IsNullOrWhiteSpace(_projectService.ActiveBookRoot) && _projectService.ActiveBook != null)
+        {
+            foreach (var draft in _projectService.ActiveBook.Drafts)
+            {
+                var draftLegacy = _fileService.CombinePath(_projectService.ActiveBookRoot, "Drafts", draft.FolderName, "Canvases");
+                if (seen.Add(draftLegacy)) roots.Add(draftLegacy);
+            }
+        }
+        return roots;
+    }
+
+    private async Task<string?> ResolveExistingPathAsync(string fileName)
+    {
+        var canonical = _fileService.CombinePath(GetCanvasRoot(), fileName);
+        if (await _fileService.ExistsAsync(canonical))
+            return canonical;
+
+        foreach (var legacyRoot in LegacyCanvasRoots())
+        {
+            var legacyPath = _fileService.CombinePath(legacyRoot, fileName);
+            if (await _fileService.ExistsAsync(legacyPath))
+                return legacyPath;
+        }
+
+        return null;
     }
 
     public IReadOnlyList<CanvasReference> List() =>
@@ -80,8 +118,8 @@ public sealed class CanvasService : ICanvasService
         if (reference == null)
             return null;
 
-        var path = _fileService.CombinePath(GetCanvasRoot(), reference.FileName);
-        if (!await _fileService.ExistsAsync(path))
+        var path = await ResolveExistingPathAsync(reference.FileName);
+        if (path == null)
             return null;
 
         try
@@ -132,6 +170,13 @@ public sealed class CanvasService : ICanvasService
         var path = _fileService.CombinePath(GetCanvasRoot(), reference.FileName);
         if (await _fileService.ExistsAsync(path))
             await _fileService.DeleteFileAsync(path);
+
+        foreach (var legacyRoot in LegacyCanvasRoots())
+        {
+            var legacyPath = _fileService.CombinePath(legacyRoot, reference.FileName);
+            if (await _fileService.ExistsAsync(legacyPath))
+                await _fileService.DeleteFileAsync(legacyPath);
+        }
 
         book.Canvases.Remove(reference);
         await _projectService.SaveProjectAsync();

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace Novalist.Core.Services;
 
@@ -12,6 +13,7 @@ namespace Novalist.Core.Services;
 internal sealed class BackupStorage(IFileService files)
 {
     internal const string OwnerFileName = ".novalist-backup-owner";
+    internal const string ProjectIdFileName = ".novalist-backup-project-id";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public async Task<string> ResolveAsync(string projectRoot, string preferredFolder)
@@ -22,15 +24,17 @@ internal sealed class BackupStorage(IFileService files)
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
         var owner = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
         var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(owner))).ToLowerInvariant();
+        var projectId = await ReadProjectIdAsync(root).ConfigureAwait(false);
 
         await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            var subdirectories = (await files.GetDirectoriesAsync(preferredFolder).ConfigureAwait(false))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
             var candidates = new List<string> { preferredFolder };
-            candidates.AddRange((await files.GetDirectoriesAsync(preferredFolder).ConfigureAwait(false))
-                .Where(path => files.GetFileName(path) == name ||
-                    files.GetFileName(path).StartsWith(name + "-", StringComparison.Ordinal))
-                .OrderBy(path => path, StringComparer.Ordinal));
+            candidates.AddRange(subdirectories.Where(path => files.GetFileName(path) == name ||
+                files.GetFileName(path).StartsWith(name + "-", StringComparison.Ordinal)));
 
             // Search existing ownership first: removing old unowned ZIPs must
             // never switch a project away from its established history.
@@ -38,20 +42,53 @@ internal sealed class BackupStorage(IFileService files)
                 if (await IsOwnedAsync(candidate, owner).ConfigureAwait(false))
                     return candidate;
 
-            if (await TryClaimAsync(preferredFolder, owner).ConfigureAwait(false))
+            // On iOS an app update relocates the container UUID, changing the
+            // absolute path of app-owned projects while preserving project.json's ID.
+            // Adopt a backup folder by ID only when its previous path is gone so two
+            // live copies with the same ID still keep separate backup histories.
+            if (projectId != null)
+            {
+                foreach (var candidate in subdirectories.Prepend(preferredFolder))
+                {
+                    if (await TryAdoptRelocatedAsync(candidate, owner, projectId).ConfigureAwait(false))
+                        return candidate;
+                }
+            }
+
+            if (await TryClaimAsync(preferredFolder, owner, projectId).ConfigureAwait(false))
                 return preferredFolder;
 
             for (var suffix = 1; ; suffix++)
             {
                 var folderName = suffix == 1 ? name : name + "-" + suffix.ToString(CultureInfo.InvariantCulture);
                 var candidate = files.CombinePath(preferredFolder, folderName);
-                if (await TryClaimAsync(candidate, owner).ConfigureAwait(false))
+                if (await TryClaimAsync(candidate, owner, projectId).ConfigureAwait(false))
                     return candidate;
             }
         }
         finally
         {
             Gate.Release();
+        }
+    }
+
+    private async Task<string?> ReadProjectIdAsync(string projectRoot)
+    {
+        var manifest = files.CombinePath(projectRoot, ".novalist", "project.json");
+        if (!await files.ExistsAsync(manifest).ConfigureAwait(false))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(await files.ReadTextAsync(manifest).ConfigureAwait(false));
+            return document.RootElement.TryGetProperty("id", out var id)
+                && id.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(id.GetString())
+                ? id.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -62,7 +99,26 @@ internal sealed class BackupStorage(IFileService files)
             string.Equals(await files.ReadTextAsync(marker).ConfigureAwait(false), owner, StringComparison.Ordinal);
     }
 
-    private async Task<bool> TryClaimAsync(string folder, string owner)
+    private async Task<bool> TryAdoptRelocatedAsync(string folder, string owner, string projectId)
+    {
+        var idMarker = files.CombinePath(folder, ProjectIdFileName);
+        if (!await files.ExistsAsync(idMarker).ConfigureAwait(false) ||
+            !string.Equals(await files.ReadTextAsync(idMarker).ConfigureAwait(false), projectId, StringComparison.Ordinal))
+            return false;
+
+        var ownerMarker = files.CombinePath(folder, OwnerFileName);
+        if (!await files.ExistsAsync(ownerMarker).ConfigureAwait(false))
+            return false;
+
+        var recordedOwner = await files.ReadTextAsync(ownerMarker).ConfigureAwait(false);
+        if (await files.DirectoryExistsAsync(recordedOwner).ConfigureAwait(false))
+            return false;
+
+        await files.WriteTextAsync(ownerMarker, owner).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task<bool> TryClaimAsync(string folder, string owner, string? projectId)
     {
         if (await IsOwnedAsync(folder, owner).ConfigureAwait(false))
             return true;
@@ -80,6 +136,8 @@ internal sealed class BackupStorage(IFileService files)
             // record or wins the reservation itself.
             await files.CreateDirectoryAsync(temporary).ConfigureAwait(false);
             await files.WriteTextAsync(files.CombinePath(temporary, OwnerFileName), owner).ConfigureAwait(false);
+            if (projectId != null)
+                await files.WriteTextAsync(files.CombinePath(temporary, ProjectIdFileName), projectId).ConfigureAwait(false);
             try
             {
                 await files.MoveDirectoryAsync(temporary, folder).ConfigureAwait(false);

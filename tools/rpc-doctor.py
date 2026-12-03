@@ -53,10 +53,8 @@ ALLOWED_UNCALLED = {
     "bookmarks/groups": "superseded: the panel derives group names from the bookmarks it already has",
     "groups/members": "superseded: the Codex derives membership from the entries it has loaded",
     "extensions/contributions": "host surface: read by the extension host rather than by the renderer",
-    "binder/pinChapter": "unwired: a scene can be pinned in the binder and a chapter cannot",
     "collections/rename": "unwired: a collection can be made and deleted but not renamed",
     "collections/move": "unwired: a collection's entries cannot be reordered",
-    "dialogue/clearSpeaker": "unwired: a speaker can be assigned in the Dialogue view and never cleared",
     "entities/setGroup": "unwired: an entry's group is only reachable through the generic field save",
     "plot/setPlotlineDetail": "unwired: plotline importance, cast and resolution steps are stored with no editor",
 }

@@ -42,12 +42,25 @@ public sealed partial class VoiceEngineRpc
             return new NarrationRenderDto(await AnyEngineAsync(), [], segments.Count);
 
         var window = placed.Select(p => p.Segment).ToArray();
+        // Disambiguate duplicate segment keys across scene boundaries inside a
+        // single render window so recipes, stream filtering, and ordering never collide.
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var wireWindow = new Core.Services.NarrationSegment[window.Length];
+        var wireMeta = new Dictionary<string, (int Slot, string OriginalKey)>(StringComparer.Ordinal);
+        for (var i = 0; i < window.Length; i++)
+        {
+            var original = window[i].Key;
+            var wire = seenKeys.Add(original) ? original : $"{original}@{from + i}";
+            wireWindow[i] = wire == original ? window[i] : window[i] with { Key = wire };
+            wireMeta[wire] = (i, original);
+        }
+
         var sheet = await _cast.ReadAsync();
-        var audio = await _voices.ReadAudioForAsync(NarrationRender.VoicesNeeded(window, sheet));
+        var audio = await _voices.ReadAudioForAsync(NarrationRender.VoicesNeeded(wireWindow, sheet));
         var referenceTexts = await _voices.ReadReferenceTextsForAsync(audio.Keys);
         // The clips any of these lines were told to sound like. Almost always
         // none, so almost always a call that reads nothing.
-        var references = await _clips.ReadManyAsync(NarrationRender.ClipsNeeded(window));
+        var references = await _clips.ReadManyAsync(NarrationRender.ClipsNeeded(wireWindow));
 
         // The voices in play, grouped by the engine that made each of them. A
         // book is almost always cast entirely in one engine's voices, so this is
@@ -60,9 +73,12 @@ public sealed partial class VoiceEngineRpc
             .ToArray();
 
         // A second Play cancels the first rather than racing it.
-        _rendering?.Cancel();
         var cancellation = new CancellationTokenSource();
-        _rendering = cancellation;
+        lock (_gate)
+        {
+            _rendering?.Cancel();
+            _rendering = cancellation;
+        }
 
         var clips = new List<NarrationClipDto>();
         string? spoke = null;
@@ -80,7 +96,7 @@ public sealed partial class VoiceEngineRpc
                 var mine = group.ToDictionary(
                     pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
                 var request = NarrationRender.Build(
-                    window,
+                    wireWindow,
                     new NarrationRenderContext(sheet, mine, engine.Features, WritingLanguage())
                     {
                         Clips = references,
@@ -94,7 +110,7 @@ public sealed partial class VoiceEngineRpc
                 spoke ??= engine.EngineId;
 
                 if (!await RenderEngineClipsAsync(engine, request, mine, clips,
-                    (rebuild, streamId, window[0].Key), cancellation.Token)) continue;
+                    (rebuild, streamId, wireWindow[0].Key), cancellation.Token)) continue;
                 if (cancellation.IsCancellationRequested)
                     break;
             }
@@ -111,22 +127,23 @@ public sealed partial class VoiceEngineRpc
         }
         finally
         {
-            if (ReferenceEquals(_rendering, cancellation))
-                _rendering = null;
-            cancellation.Dispose();
+            lock (_gate)
+            {
+                if (ReferenceEquals(_rendering, cancellation))
+                    _rendering = null;
+                cancellation.Dispose();
+            }
         }
 
-        return await FinishRenderAsync(window, clips, spoke, (from, byEngine.Length, segments.Count));
+        return await FinishRenderAsync(wireMeta, window.Length, clips, spoke, (from, byEngine.Length, segments.Count));
     }
 
     private async Task<NarrationRenderDto> FinishRenderAsync(
-        IReadOnlyList<Core.Services.NarrationSegment> window, List<NarrationClipDto> clips,
+        Dictionary<string, (int Slot, string OriginalKey)> wireMeta,
+        int askedCount,
+        List<NarrationClipDto> clips,
         string? spoke, (int From, int Engines, int Segments) totals)
     {
-        var order = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var at = 0; at < window.Count; at++)
-            order.TryAdd(window[at].Key, at);
-
         // Clips outlive a reading now, so the folder has to be bounded. What
         // this window is about to play is named as worth keeping however old it
         // is: a writer listening to one chapter all afternoon is playing clips
@@ -135,12 +152,16 @@ public sealed partial class VoiceEngineRpc
         _clips.Trim(MaxCacheBytes, [.. clips.Select(c => c.Clip).OfType<string>()]);
 
         Log.Info(
-            $"narration/render from={totals.From} asked={window.Count} clips={clips.Count} " +
+            $"narration/render from={totals.From} asked={askedCount} clips={clips.Count} " +
             $"engines={totals.Engines} failed={clips.Count(c => c.Error != null)} " +
             $"cacheBytes={_clips.Size()}.");
         return new NarrationRenderDto(
             spoke ?? await AnyEngineAsync(),
-            [.. clips.OrderBy(c => order.GetValueOrDefault(c.Key, int.MaxValue))],
+            [.. clips
+                .OrderBy(c => wireMeta.TryGetValue(c.Key, out var meta) ? meta.Slot : int.MaxValue)
+                .Select(c => wireMeta.TryGetValue(c.Key, out var meta) && meta.OriginalKey != c.Key
+                    ? c with { Key = meta.OriginalKey }
+                    : c)],
             totals.Segments);
     }
 
@@ -234,7 +255,7 @@ public sealed partial class VoiceEngineRpc
         if (wanted.Length == 0)
             return new NarrationClipDto(string.Empty, null, 0, "empty");
 
-        var segments = await SegmentsForAsync(chapterGuid, sceneId);
+        var (segments, where) = await SegmentsForAsync(chapterGuid, sceneId);
         // The segment the selection sits inside, rather than one equal to it: a
         // writer selects a phrase far more often than a whole line, and the line
         // is what has a voice and a direction.
@@ -244,10 +265,9 @@ public sealed partial class VoiceEngineRpc
             return new NarrationClipDto(string.Empty, null, 0, "not-in-scene");
 
         var sheet = await _cast.ReadAsync();
-        // The engine that made this speaker's voice, not whichever one answered
-        // first. A line auditioned in another engine's idea of the character is
-        // answering a different question from the one the writer asked.
-        var voiceId = VoiceCast.Resolve(sheet, segment.SpeakerId);
+        // The engine that made this speaker's voice, respecting per-stretch
+        // voice scopes for this act, chapter, or scene.
+        var voiceId = VoiceCast.Resolve(sheet, segment.SpeakerId, where);
         if (voiceId == null)
             return new NarrationClipDto(segment.Key, null, 0, "no-voice");
         if (await ReadyAsync((await OwnersAsync()).GetValueOrDefault(voiceId)) is not { } engine)
@@ -263,7 +283,8 @@ public sealed partial class VoiceEngineRpc
             {
                 Clips = references,
                 VoiceReferenceTexts = referenceTexts
-            });
+            },
+            placeAt: _ => where);
         if (request.Segments.Count == 0)
             return new NarrationClipDto(segment.Key, null, 0, "no-voice");
 
@@ -290,9 +311,9 @@ public sealed partial class VoiceEngineRpc
         return new NarrationClipDto(segment.Key, null, 0, "sidecar-exited");
     }
 
-    /// <summary>One scene's segments, cast and directed the same way the whole
-    /// book's are.</summary>
-    private async Task<IReadOnlyList<Core.Services.NarrationSegment>> SegmentsForAsync(
+    /// <summary>One scene's segments and placement, cast and directed the same way
+    /// the whole book's are.</summary>
+    private async Task<(IReadOnlyList<Core.Services.NarrationSegment> Segments, NarrationPlacement? Where)> SegmentsForAsync(
         string chapterGuid, string sceneId)
     {
         ChapterData chapter;
@@ -305,14 +326,15 @@ public sealed partial class VoiceEngineRpc
         {
             // The editor asked about a scene that has been moved or deleted
             // since. Nothing to speak, rather than a fault reaching the writer.
-            return [];
+            return ([], null);
         }
 
         var characters = await _entities.LoadCharactersAsync();
         var lexicon = SceneAnalysisLexicon.For(WritingLanguage());
         var html = await _workspace.Projects.ReadSceneContentAsync(chapter, scene);
+        var where = new NarrationPlacement(chapter.Act, chapter.Guid, chapter.Title, scene.Title);
 
-        return NarrationScript.Build(
+        var segments = NarrationScript.Build(
             html,
             DialogueAttributor.BuildCandidates(characters, lexicon?.WordBoundaries ?? true),
             new NarrationLanguageContext(
@@ -321,11 +343,13 @@ public sealed partial class VoiceEngineRpc
                 UtteranceLanguage.From(lexicon)),
             new SceneNarrationSettings()
             {
+                SceneId = scene.Id,
                 SpeakerOverrides = scene.DialogueSpeakers,
                 DirectionOverrides = scene.DialogueDirections,
                 Emotion = scene.AnalysisOverrides?.Emotion,
                 Intensity = scene.AnalysisOverrides?.Intensity
             });
+        return (segments, where);
     }
 
     /// <summary>Prose as it can be compared: the editor hands back a selection
@@ -334,6 +358,14 @@ public sealed partial class VoiceEngineRpc
         => string.IsNullOrWhiteSpace(text)
             ? string.Empty
             : System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+
+    private void CancelRendering()
+    {
+        lock (_gate)
+        {
+            _rendering?.Cancel();
+        }
+    }
 
     /// <summary>
     /// Stops a render and empties the cache.
@@ -345,7 +377,7 @@ public sealed partial class VoiceEngineRpc
     [JsonRpcMethod("narration/renderStop")]
     public bool RenderStop()
     {
-        _rendering?.Cancel();
+        CancelRendering();
         // The clips stay. Emptying the cache here was why listening to a
         // paragraph twice cost twice, and why correcting one line in a scene
         // paid for the whole scene again - the writer stops, fixes a word, and
@@ -367,7 +399,7 @@ public sealed partial class VoiceEngineRpc
     [JsonRpcMethod("narration/renderAgain")]
     public bool RenderAgain()
     {
-        _rendering?.Cancel();
+        CancelRendering();
         _clips.Clear();
         Log.Info("narration/renderAgain.");
         return true;

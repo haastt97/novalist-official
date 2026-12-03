@@ -137,9 +137,13 @@ public sealed partial class EntitiesRpc
         return WithResolvedImages(character);
     }
 
-    private async Task<CharacterData> LoadCharacterAsync(string characterId) =>
-        await _entities.LoadCharacterAsync(characterId)
+    private async Task<CharacterData> LoadCharacterAsync(string characterId)
+    {
+        var character = await _entities.LoadCharacterAsync(characterId)
             ?? throw Unknown(characterId);
+        RefuseIfLocked(character);
+        return character;
+    }
 
     /// <summary>Finds the chapter/scene override matching the scope, creating and
     /// appending an empty one when absent. Scene is matched exactly (null == "").</summary>

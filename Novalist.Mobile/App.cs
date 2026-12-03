@@ -8,10 +8,10 @@ public class App : Application
     {
         var page = new RendererHostPage();
         var window = new Window(page) { Title = "Novalist" };
-#if ANDROID
         window.Deactivated += (_, _) => (window.Page as RendererHostPage)?.SetBridgeForeground(false);
+        window.Stopped += (_, _) => (window.Page as RendererHostPage)?.SetBridgeForeground(false);
         window.Activated += (_, _) => (window.Page as RendererHostPage)?.SetBridgeForeground(true);
-#endif
+        window.Resumed += (_, _) => (window.Page as RendererHostPage)?.SetBridgeForeground(true);
         window.Deactivated += (_, _) => (window.Page as RendererHostPage)?.RequestBackgroundSave();
         window.Stopped += (_, _) => (window.Page as RendererHostPage)?.RequestBackgroundSave();
         window.Destroying += (_, _) => (window.Page as RendererHostPage)?.Dispose();

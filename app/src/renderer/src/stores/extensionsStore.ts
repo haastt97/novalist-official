@@ -163,6 +163,11 @@ let inlineDisposers: Array<() => void> = []
  */
 let inFlightLoad: Promise<ExtensionInfo[]> | null = null
 
+async function reloadPlugins(): Promise<void> {
+  const { reloadRendererPlugins } = await import('../shell/pluginHost')
+  await reloadRendererPlugins()
+}
+
 export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
   extensions: [],
   views: [],
@@ -189,8 +194,7 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     // Scripts an extension runs inside the interface. Loaded here rather than
     // at startup only: an extension installed now should work now, and being
     // told to restart is what makes an extension system feel like a build step.
-    const { reloadRendererPlugins } = await import('../shell/pluginHost')
-    await reloadRendererPlugins()
+    await reloadPlugins()
   },
 
   refreshViews: async () => {
@@ -288,6 +292,7 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     set({ extensions })
     await get().refreshViews()
     await get().refreshContributions()
+    await reloadPlugins()
   },
 
   install: async (sourceFolder) => {
@@ -295,6 +300,7 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     set({ extensions })
     await get().refreshViews()
     await get().refreshContributions()
+    await reloadPlugins()
   },
 
   uninstall: async (id) => {
@@ -302,6 +308,7 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     set({ extensions })
     await get().refreshViews()
     await get().refreshContributions()
+    await reloadPlugins()
   },
 
   // ── Remote gallery / store ──
@@ -349,5 +356,6 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     set({ extensions })
     await get().refreshViews()
     await get().refreshContributions()
+    await reloadPlugins()
   }
 }))

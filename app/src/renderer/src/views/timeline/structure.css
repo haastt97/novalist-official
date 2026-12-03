@@ -9,17 +9,17 @@
 }
 
 .structure-beat {
-  border-left: 2px solid var(--nl-accent);
+  border-inline-start: 2px solid var(--nl-accent);
   display: flex;
   flex-direction: column;
   gap: var(--nl-space-tightest);
-  padding-left: var(--nl-space-sm);
+  padding-inline-start: var(--nl-space-sm);
 }
 
 /* A beat nothing fulfils is a hole in the structure, which is the thing worth
    noticing at a glance. */
 .structure-beat.unfilled {
-  border-left-color: var(--nl-text-subtle);
+  border-inline-start-color: var(--nl-text-subtle);
 }
 
 .structure-beat-head {

@@ -124,15 +124,23 @@ public sealed class PlotlineService : IPlotlineService
         var list = EnsureList();
         list.RemoveAll(p => p.Id == plotlineId);
 
-        // Drop dangling scene assignments.
+        // Drop dangling scene assignments and cell notes.
         foreach (var chapter in _projectService.GetChaptersOrdered())
         {
             foreach (var scene in _projectService.GetScenesForChapter(chapter.Guid))
             {
-                if (scene.PlotlineIds == null) continue;
-                if (scene.PlotlineIds.RemoveAll(id => id == plotlineId) > 0)
+                if (scene.PlotlineIds != null
+                    && scene.PlotlineIds.RemoveAll(id => id == plotlineId) > 0
+                    && scene.PlotlineIds.Count == 0)
                 {
-                    if (scene.PlotlineIds.Count == 0) scene.PlotlineIds = null;
+                    scene.PlotlineIds = null;
+                }
+
+                if (scene.PlotlineNotes != null
+                    && scene.PlotlineNotes.Remove(plotlineId)
+                    && scene.PlotlineNotes.Count == 0)
+                {
+                    scene.PlotlineNotes = null;
                 }
             }
         }

@@ -698,10 +698,11 @@ public sealed class TimelineRpcTests : IDisposable
             e => e.Title == "The founding");
     }
 
-    [Fact]
-    public async Task TimelineCsvRoundTripsQuotedFields()
+    [Theory]
+    [InlineData("First line\nSecond, line")]
+    [InlineData("First line\r\nSecond, line")]
+    public async Task TimelineCsvRoundTripsQuotedFields(string description)
     {
-        const string description = "First line\nSecond, line";
         var chapter = await _workspace.Projects.CreateChapterAsync("Chapter, One");
         var view = await _rpc.AddTimelineAsync("Backstory");
         var backstory = view.Timelines[1].Id;

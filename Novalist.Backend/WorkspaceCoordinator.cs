@@ -28,6 +28,7 @@ internal sealed class WorkspaceCoordinator(Workspace workspace, SemaphoreSlim ga
         or "sceneBulk/moveToChapter" or "project/deleteScene" or "project/deleteChapter"
         or "project/moveScenes" or "sceneSplit/split" or "sceneSplit/merge"
         or "snapshots/restore" or "search/replaceAll" or "review/applyComments"
+        or "git/switchBranch" or "git/pull" or "git/discard"
         or "writing/structure" or "writing/undoStructure" or "writing/redoStructure"
         or "collaboration/create" or "collaboration/join" or "collaboration/end" or "collaboration/resume" or "collaboration/copy"
         or "collaboration/deleteSharedProject" or "collaboration/removeMember"

@@ -2,6 +2,7 @@ import { keys, sceneState } from './scene-state.js';
 import { skyState } from './sky-state.js';
 import { waterNormalsTex, waterState } from './water-state.js';
 import { treeState } from './tree-state.js';
+import { disposeTreeLoaders } from './tree-assets.js';
 
 export function disposeTree(obj) {
     obj.traverse(function (o) {
@@ -65,6 +66,8 @@ export function tearDown() {
     // flag said otherwise, so the next enter() skipped the load and built
     // its forest out of released GPU resources. Which is why leaving 3D
     // and coming back was the way to get a view that never finished.
+    // Terminate any Draco / KTX2 worker pools before clearing asset state.
+    disposeTreeLoaders();
     treeState.treeAssetsLoaded = false;
     treeState.treeAssetsPromise = null;
     treeState.treeBarkGeo = null;

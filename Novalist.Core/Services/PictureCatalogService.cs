@@ -135,8 +135,12 @@ public class PictureCatalogService(IProjectService projectService, IFileService 
     {
         var normalised = imagePath.Replace('\\', '/');
         var existing = catalog.Entries.FirstOrDefault(
-            e => string.Equals(e.Path, normalised, StringComparison.OrdinalIgnoreCase));
-        if (existing != null) return existing;
+            e => string.Equals(e.Path.Replace('\\', '/'), normalised, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            existing.Path = normalised;
+            return existing;
+        }
 
         var created = new PictureEntry { Path = normalised };
         catalog.Entries.Add(created);

@@ -322,14 +322,19 @@ public sealed class ProjectRpc
     public async Task<SceneEditDto> SetSceneDateRangeAsync(
         string chapterGuid, string sceneId, string start, string end, string note)
     {
-        var range = new Novalist.Core.Models.StoryDateRange
+        var (_, scene) = _workspace.ResolveScene(chapterGuid, sceneId);
+        var trimmedStart = start.Trim();
+        var trimmedEnd = end.Trim();
+        var trimmedNote = note.Trim();
+        var cleared = trimmedStart.Length == 0 && trimmedEnd.Length == 0 && trimmedNote.Length == 0;
+        var range = cleared ? null : (scene.DateRange?.Clone() ?? new Novalist.Core.Models.StoryDateRange());
+        if (range != null)
         {
-            Start = start.Trim(),
-            End = end.Trim(),
-            Note = note.Trim(),
-        };
-        await _workspace.Projects.SetSceneDateRangeAsync(
-            chapterGuid, sceneId, range.HasValue ? range : null);
+            range.Start = trimmedStart;
+            range.End = trimmedEnd;
+            range.Note = trimmedNote;
+        }
+        await _workspace.Projects.SetSceneDateRangeAsync(chapterGuid, sceneId, range);
         return GetSceneEdit(chapterGuid, sceneId);
     }
 }

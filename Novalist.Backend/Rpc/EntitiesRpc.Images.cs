@@ -81,6 +81,7 @@ public sealed partial class EntitiesRpc
         string type, string id, Action<IEntityData> mutate)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
         mutate(entity);
         await SaveEntityAsync(entity);
         return WithResolvedImages(entity);

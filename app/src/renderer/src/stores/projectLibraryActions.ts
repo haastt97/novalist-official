@@ -11,6 +11,12 @@ let recentRefreshRequested = false
 
 let recentRefreshVersion = 0
 
+let projectOpenInFlightCount = 0
+
+export function isProjectOpenInFlight(): boolean {
+  return projectOpenInFlightCount > 0
+}
+
 /** Start a fresh read rather than joining a pre-transition request held behind the resume barrier. */
 export async function prepareProjectLibrary(mode: 'blocking' | 'background' = 'blocking'): Promise<void> {
   const version = ++recentRefreshVersion
@@ -71,21 +77,24 @@ export const createProjectLibraryActions: ProjectSlice<'loadRecents' | 'openProj
   },
 
   openProject: (path, bookId) => runSceneContext(async () => {
-    // On the sandboxed Mac App Store build, a project reopened from a stored path
-    // (e.g. a recent-project card) needs its security-scoped bookmark resolved
-    // before the backend can touch the files. beginProjectAccess returns true
-    // immediately on every non-MAS build, so this is a no-op there. If it fails
-    // (no usable bookmark), re-prompt for the folder to regrant access.
-    let target = path
-    if (!(await window.novalist.beginProjectAccess(target))) {
-      const repicked = await window.novalist.pickFolder('Novalist')
-      if (!repicked) return
-      target = repicked
-    }
-    await flushPendingWrites()
-    await get().flushPendingSave()
-    const state = await rpc.request<ProjectStateDto>('project/open', [target, bookId ?? null])
-    get().applyState(state)
+    projectOpenInFlightCount++
+    try {
+      // On the sandboxed Mac App Store build, a project reopened from a stored path
+      // (e.g. a recent-project card) needs its security-scoped bookmark resolved
+      // before the backend can touch the files. beginProjectAccess returns true
+      // immediately on every non-MAS build, so this is a no-op there. If it fails
+      // (no usable bookmark), re-prompt for the folder to regrant access.
+      let target = path
+      if (!(await window.novalist.beginProjectAccess(target))) {
+        const repicked = await window.novalist.pickFolder('Novalist')
+        if (!repicked) return
+        target = repicked
+      }
+      await flushPendingWrites()
+      await get().flushPendingSave()
+      const state = await rpc.request<ProjectStateDto>('project/open', [target, bookId ?? null])
+      get().applyState(state)
+    } finally { projectOpenInFlightCount-- }
   }),
 
   closeProject: () => runSceneContext(async () => {
@@ -101,11 +110,18 @@ export const createProjectLibraryActions: ProjectSlice<'loadRecents' | 'openProj
       await flushPendingWrites()
       await get().flushPendingSave()
       closed = await rpc.request<ProjectStateDto>('project/close')
-      // Keep the project inert until the library and global appearance are
-      // ready. Publishing unloaded state first flashes menu-only entries in
-      // the project's language and then rebuilds the visible bookshelf.
-      await prepareProjectLibrary()
-      get().applyState(closed, false, true)
+      if (typeof window !== 'undefined' && window.novalist?.isMobile) {
+        // On mobile, SAF/iCloud shelf scans can take seconds; publish the closed
+        // state immediately so "Closing project..." never freezes behind them.
+        get().applyState(closed, false, true)
+        void prepareProjectLibrary('background')
+      } else {
+        // Keep the project inert until the library and global appearance are
+        // ready. Publishing unloaded state first flashes menu-only entries in
+        // the project's language and then rebuilds the visible bookshelf.
+        await prepareProjectLibrary()
+        get().applyState(closed, false, true)
+      }
     } catch (error) {
       // The backend may already be closed: never leave an editable stale
       // project behind if preparing the library fails.
@@ -115,7 +131,10 @@ export const createProjectLibraryActions: ProjectSlice<'loadRecents' | 'openProj
   }),
 
   pickAndOpenProject: async () => {
-    const path = await window.novalist.pickFolder('Novalist')
-    if (path) await get().openProject(path)
+    projectOpenInFlightCount++
+    try {
+      const path = await window.novalist.pickFolder('Novalist')
+      if (path) await get().openProject(path)
+    } finally { projectOpenInFlightCount-- }
   }
 })

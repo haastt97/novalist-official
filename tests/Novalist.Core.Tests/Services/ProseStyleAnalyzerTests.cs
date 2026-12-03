@@ -178,15 +178,15 @@ public class ProseStyleAnalyzerTests
     }
 
     [Fact]
-    public void DialogueOnly_DoesNotFlagWeakVerbsOrPassiveVoice()
+    public void DialogueOnly_FlagsWeakVerbsAndPassiveVoiceInDialogue()
     {
         var report = ProseStyleAnalyzer.Analyze(
             "“You're going to get yourself killed, Kay. Mark was mixed up in a lot.”",
             "en",
             scope: ProseScope.DialogueOnly);
 
-        Assert.Equal(0, Find(report, "weakVerbs").Count);
-        Assert.Equal(0, Find(report, "passiveVoice").Count);
+        Assert.True(Find(report, "weakVerbs").Count > 0);
+        Assert.True(Find(report, "passiveVoice").Count > 0);
     }
 
     [Fact]

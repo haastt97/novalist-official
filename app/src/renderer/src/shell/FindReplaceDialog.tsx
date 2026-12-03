@@ -122,7 +122,8 @@ function MatchList({ matches, state }: { matches: FindMatchDto[], state: FindSta
       <button key={`${match.sceneId}-${match.field}-${index}`} className="findreplace-result" aria-current={index === state.current || undefined}
         disabled={!match.chapterGuid || state.busy} onClick={() => state.openMatch(index)}>
         <span className="codex-row-detail">
-          {match.bookTitle ? `${match.bookTitle} / ` : ''}{match.chapterTitle} - {match.sceneTitle}
+          {match.bookTitle ? `${match.bookTitle} / ` : ''}
+          {match.field === 'codex' ? (match.sceneTitle || match.chapterTitle) : `${match.chapterTitle} - ${match.sceneTitle}`}
           {match.field !== 'prose' && <span className="findreplace-field">{t(`findReplace.field_${match.field}`)}</span>}
         </span>
         <span className="findreplace-snippet">{match.before}<mark>{match.matchedText}</mark>{match.after}</span>

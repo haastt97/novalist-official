@@ -267,75 +267,85 @@ export function tick(t) {
     }
 }
 
+let entering3D = false;
+
 window.Map3D = {
     isActive: function () { return sceneState.active; },
     enter: async function () {
-        const ok = await ensureRenderer();
-        if (!ok) {
-            // WebGPU unavailable — still swap to the (fallback-covered) 3D
-            // canvas so the message shows, but don't start a render loop.
-            if (sceneState.canvas) sceneState.canvas.style.display = 'block';
+        if (entering3D || sceneState.active) return;
+        entering3D = true;
+        try {
+            const ok = await ensureRenderer();
+            if (!ok) {
+                // WebGPU unavailable — still swap to the (fallback-covered) 3D
+                // canvas so the message shows, but don't start a render loop.
+                if (sceneState.canvas) sceneState.canvas.style.display = 'block';
+                if (typeof mapHost.stage !== 'undefined') mapHost.stage.style.display = 'none';
+                if (typeof mapHost.hud !== 'undefined' && mapHost.hud) mapHost.hud.style.display = 'none';
+                try { mapHost.sendMessage({ type: 'map3dEntered' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                return;
+            }
+            hideFallbackMessage();
+            sceneState.active = true;
+            sceneState.canvas.style.display = 'block';
             if (typeof mapHost.stage !== 'undefined') mapHost.stage.style.display = 'none';
             if (typeof mapHost.hud !== 'undefined' && mapHost.hud) mapHost.hud.style.display = 'none';
-            try { mapHost.sendMessage({ type: 'map3dEntered' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            return;
-        }
-        hideFallbackMessage();
-        sceneState.active = true;
-        sceneState.canvas.style.display = 'block';
-        if (typeof mapHost.stage !== 'undefined') mapHost.stage.style.display = 'none';
-        if (typeof mapHost.hud !== 'undefined' && mapHost.hud) mapHost.hud.style.display = 'none';
-        if (!sceneState.hud3dEl) sceneState.hud3dEl = document.getElementById('hud3d');
-        if (sceneState.hud3dEl) sceneState.hud3dEl.style.display = 'block';
-        resize();
-        // Wrap the whole entry sequence so any thrown error surfaces in
-        // the host C# console instead of leaving a black canvas.
-        try {
-            mapHost.log('[Map3D.enter] start');
-            try { mapHost.sendMessage({ type: 'map3dStep', step: 'before-build' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            mapHost.log('[Map3D.enter] loading tree assets...');
-            // Trees are optional - the scene builds without them - so a
-            // load that stalls must cost the writer its trees rather than
-            // the whole view. Left unbounded it was a spinner that said
-            // "Loading tree assets" and never said anything else again.
-            const treesOk = await Promise.race([
-                loadTreeAssets(),
-                new Promise(function (resolve) {
-                    setTimeout(function () {
-                        mapHost.log('[tree] assets took too long; continuing without them');
-                        resolve(false);
-                    }, TREE_ASSET_TIMEOUT_MS);
-                })
-            ]);
-            mapHost.log('[Map3D.enter] tree assets loaded: ' + treesOk);
-            try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-tree-assets' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            mapHost.log('[Map3D.enter] buildScene()...');
-            buildScene();
-            mapHost.log('[Map3D.enter] buildScene done');
-            try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-build' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            frameCamera();
-            try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-frame' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            sceneState.lastT = performance.now();
-            sceneState.rafId = requestAnimationFrame(tick);
-            mapHost.log('[Map3D.enter] tick scheduled');
-            // The bottom bar builds itself from state and nothing else
-            // tells it the state just changed, so it went on offering the
-            // 2D editor's advice to somebody standing in a field. Guarded
-            // on its own: a label failing to redraw must never be able to
-            // reach the catch below and turn a working scene into a
-            // failed entry.
+            if (!sceneState.hud3dEl) sceneState.hud3dEl = document.getElementById('hud3d');
+            if (sceneState.hud3dEl) sceneState.hud3dEl.style.display = 'block';
+            resize();
+            // Wrap the whole entry sequence so any thrown error surfaces in
+            // the host C# console instead of leaving a black canvas.
             try {
-                if (typeof mapHost.renderBottomBar === 'function') mapHost.renderBottomBar();
-            } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-            try { mapHost.sendMessage({ type: 'map3dEntered' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
-        } catch (err) {
-            const msg = err && err.message ? err.message : String(err);
-            mapHost.log('[Map3D.enter] EXCEPTION: ' + (err && err.stack ? err.stack : err));
-            sceneState.active = false;
-            try { mapHost.sendMessage({ type: 'map3dError', message: msg }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                mapHost.log('[Map3D.enter] start');
+                try { mapHost.sendMessage({ type: 'map3dStep', step: 'before-build' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                mapHost.log('[Map3D.enter] loading tree assets...');
+                // Trees are optional - the scene builds without them - so a
+                // load that stalls must cost the writer its trees rather than
+                // the whole view. Left unbounded it was a spinner that said
+                // "Loading tree assets" and never said anything else again.
+                const treesOk = await Promise.race([
+                    loadTreeAssets(),
+                    new Promise(function (resolve) {
+                        setTimeout(function () {
+                            mapHost.log('[tree] assets took too long; continuing without them');
+                            resolve(false);
+                        }, TREE_ASSET_TIMEOUT_MS);
+                    })
+                ]);
+                if (!sceneState.active) return;
+                mapHost.log('[Map3D.enter] tree assets loaded: ' + treesOk);
+                try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-tree-assets' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                mapHost.log('[Map3D.enter] buildScene()...');
+                buildScene();
+                mapHost.log('[Map3D.enter] buildScene done');
+                try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-build' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                frameCamera();
+                try { mapHost.sendMessage({ type: 'map3dStep', step: 'after-frame' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                sceneState.lastT = performance.now();
+                sceneState.rafId = requestAnimationFrame(tick);
+                mapHost.log('[Map3D.enter] tick scheduled');
+                // The bottom bar builds itself from state and nothing else
+                // tells it the state just changed, so it went on offering the
+                // 2D editor's advice to somebody standing in a field. Guarded
+                // on its own: a label failing to redraw must never be able to
+                // reach the catch below and turn a working scene into a
+                // failed entry.
+                try {
+                    if (typeof mapHost.renderBottomBar === 'function') mapHost.renderBottomBar();
+                } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+                try { mapHost.sendMessage({ type: 'map3dEntered' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+            } catch (err) {
+                const msg = err && err.message ? err.message : String(err);
+                mapHost.log('[Map3D.enter] EXCEPTION: ' + (err && err.stack ? err.stack : err));
+                sceneState.active = false;
+                try { mapHost.sendMessage({ type: 'map3dError', message: msg }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
+            }
+        } finally {
+            entering3D = false;
         }
     },
     exit: function () {
+        entering3D = false;
         sceneState.active = false;
         if (sceneState.canvas) sceneState.canvas.style.display = 'none';
         if (typeof mapHost.stage !== 'undefined') mapHost.stage.style.display = '';
@@ -351,10 +361,11 @@ window.Map3D = {
         } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
         try { mapHost.sendMessage({ type: 'map3dExited' }); } catch (error) { console.warn("map3d: operation failed", error instanceof Error ? error.name : typeof error); }
     },
-    // Full rebuild — called by the host / map.html on mapChanged while 3D
-    // is active. Phase 1 only rebuilds the ground plane.
-    rebuild: function () {
+    // Full rebuild — called by the host / map.html on mapChanged or map switch
+    // while 3D is active.
+    rebuild: function (reframe) {
         if (!sceneState.active || !sceneState.renderer) return;
         buildScene();
+        if (reframe) frameCamera();
     },
 };

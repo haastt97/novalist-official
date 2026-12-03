@@ -9,12 +9,17 @@ public partial class ExportService
 {
     public async Task<List<ChapterExportContent>> CompileChaptersAsync(ExportOptions options)
     {
-        var chapters = await CompileChaptersAsync(options, ActiveSource());
-
-        // A box set: the open book first, then each further volume the writer
-        // asked for, each announced by a heading of its own so the contents
-        // nests rather than running eighty chapters together.
+        var active = ActiveSource();
         var volumes = await OtherVolumesAsync(options);
+
+        // Compute aggregate word count across all included volumes (honoring
+        // stage filters) once before resolving book-level tokens and matter so
+        // box-set front/back matter never reflects only the final volume.
+        var totalWords = CountWordsFor(active, options)
+            + volumes.Sum(v => CountWordsFor(v.Source, options));
+        var tokens = PrepareCompileContext(options, totalWords);
+
+        var chapters = await CompileVolumeAsync(options, active, tokens);
         if (volumes.Count == 0) return chapters;
 
         foreach (var (book, volume) in volumes)
@@ -31,7 +36,7 @@ public partial class ExportService
                 Subtitle = AuthorLine(book, options),
                 Scenes = []
             });
-            chapters.AddRange(await CompileChaptersAsync(options, volume));
+            chapters.AddRange(await CompileVolumeAsync(options, volume, tokens));
         }
 
         // Each book numbers its chapters from its own start, so appending one
@@ -43,6 +48,30 @@ public partial class ExportService
 
         return chapters;
     }
+
+    private static List<ChapterData> IncludedChapters(VolumeSource source, ExportOptions options)
+        => source.Chapters
+            .Where(c => source.SelectAll || options.SelectedChapterGuids.Contains(c.Guid))
+            .OrderBy(c => c.Order)
+            .ToList();
+
+    private static List<SceneData> IncludedScenes(
+        VolumeSource source, ChapterData chapter, ExportOptions options)
+        => source.ScenesFor(chapter.Guid)
+            // Three ways a scene stays out of the book: it is not in the
+            // book at all, the writer held it back from exports, or it is
+            // not at a stage this export asked for.
+            .Where(s => !s.Inactive)
+            .Where(s => !s.ExcludeFromExport)
+            .Where(s => options.IncludedStages == null
+                || options.IncludedStages.Count == 0
+                || options.IncludedStages.Contains(s.Stage ?? string.Empty))
+            .ToList();
+
+    private static int CountWordsFor(VolumeSource source, ExportOptions options)
+        => IncludedChapters(source, options)
+            .SelectMany(c => IncludedScenes(source, c, options))
+            .Sum(sc => sc.WordCount);
 
     /// <summary>
     /// The further books this export was asked for, in the project's own order,
@@ -67,6 +96,7 @@ public partial class ExportService
 
             sources.Add((book, new VolumeSource(
                 book,
+                _projectService.BookRootFor(book),
                 [.. chapters.OrderBy(c => c.Order)],
                 guid => manifest.Chapters.TryGetValue(guid, out var scenes)
                     ? [.. scenes.Where(s => s.ArchivedAt == null).OrderBy(s => s.Order)]
@@ -77,15 +107,10 @@ public partial class ExportService
         return sources;
     }
 
-    private async Task<List<ChapterExportContent>> CompileChaptersAsync(
-        ExportOptions options, VolumeSource source)
+    private async Task<List<ChapterExportContent>> CompileVolumeAsync(
+        ExportOptions options, VolumeSource source, TokenContext tokens)
     {
-        var chapters = source.Chapters
-            .Where(c => source.SelectAll || options.SelectedChapterGuids.Contains(c.Guid))
-            .OrderBy(c => c.Order)
-            .ToList();
-
-        var tokens = PrepareCompileContext(options, source, chapters);
+        var chapters = IncludedChapters(source, options);
 
         var result = new List<ChapterExportContent>();
         var preset = options.ResolvePreset();
@@ -103,16 +128,7 @@ public partial class ExportService
                 chapter.SectionTypeKey, source.Book?.SectionTypes);
             if (sectionType.Numbered) numbered++;
 
-            var scenes = source.ScenesFor(chapter.Guid)
-                // Three ways a scene stays out of the book: it is not in the
-                // book at all, the writer held it back from exports, or it is
-                // not at a stage this export asked for.
-                .Where(s => !s.Inactive)
-                .Where(s => !s.ExcludeFromExport)
-                .Where(s => options.IncludedStages == null
-                    || options.IncludedStages.Count == 0
-                    || options.IncludedStages.Contains(s.Stage ?? string.Empty))
-                .ToList();
+            var scenes = IncludedScenes(source, chapter, options);
             var sceneContents = new List<SceneExportContent>();
 
             await CompileSceneContentsAsync(options, source, chapter, scenes, sceneContents, tokens with { ChapterNumber = numbered });
@@ -138,10 +154,6 @@ public partial class ExportService
                 Scenes = sceneContents
             });
         }
-
-        // The layout's own lines, resolved once against the finished book.
-        options.ResolvedSeparator = ExportTokens.Resolve(preset.SceneSeparator, tokens);
-        options.ResolvedRunningHead = ExportTokens.Resolve(preset.RunningHead, tokens);
 
         return result;
     }
@@ -175,7 +187,7 @@ public partial class ExportService
         return builder.ToString();
     }
 
-    private TokenContext PrepareCompileContext(ExportOptions options, VolumeSource source, List<ChapterData> chapters)
+    private TokenContext PrepareCompileContext(ExportOptions options, int totalWords)
     {
         // Publishing metadata belongs to the book, so the caller never has to
         // assemble it - every export path gets it by opening the project.
@@ -201,40 +213,38 @@ public partial class ExportService
             // the shop they bought it in rather than at a competitor.
             StoreName = store?.Name ?? string.Empty,
             StoreLink = store?.Url ?? string.Empty,
-            // Both were in the token table and in the manual and neither was
-            // ever set, so a title page saying "<$wordcount> words" printed a
-            // zero at whoever it was sent to.
-            WordCount = chapters
-                // The pass's own book, so a volume counts its own words rather
-                // than the open book's.
-                .SelectMany(c => source.ScenesFor(c.Guid))
-                .Where(sc => !sc.Inactive && !sc.ExcludeFromExport)
-                .Sum(sc => sc.WordCount),
-            PageCount = 0
-        };
-        // Normseiten when the layout is on that grid, and the usual 250 words
-        // to a page otherwise. An estimate either way, and saying so.
-        tokens = tokens with
-        {
-            PageCount = (int)Math.Ceiling(tokens.WordCount / 250.0)
+            // Aggregate across all included volumes and stages.
+            WordCount = totalWords,
+            PageCount = (int)Math.Ceiling(totalWords / 250.0)
         };
 
         options.Matter = (_projectService.ActiveBook?.Matter ?? [])
             .Where(m => m.Included && !string.IsNullOrWhiteSpace(m.Content))
             .OrderBy(m => m.Placement)
             .ThenBy(m => m.Order)
-            .Select(m => new MatterExportContent
+            .Select(m =>
             {
-                Id = m.Id,
-                Kind = m.Kind.ToString(),
-                Placement = m.Placement.ToString(),
-                Title = ExportTokens.Resolve(ResolveMatterTitle(m), tokens),
-                HtmlContent = ExportProse.MatterContentToHtml(Models.ExportReplacements.Apply(
-                    ExportTokens.Resolve(m.Content, tokens), options.Replacements)),
-                Order = m.Order,
-                InTableOfContents = m.InTableOfContents
+                var resolved = ExportTokens.Resolve(m.Content, tokens);
+                var replaced = ExportProse.IsHtmlContent(resolved)
+                    ? Models.ExportReplacements.ApplyToHtml(resolved, options.Replacements)
+                    : Models.ExportReplacements.Apply(resolved, options.Replacements);
+                return new MatterExportContent
+                {
+                    Id = m.Id,
+                    Kind = m.Kind.ToString(),
+                    Placement = m.Placement.ToString(),
+                    Title = ExportTokens.Resolve(ResolveMatterTitle(m), tokens),
+                    HtmlContent = ExportProse.MatterContentToHtml(replaced),
+                    Order = m.Order,
+                    InTableOfContents = m.InTableOfContents
+                };
             })
             .ToList();
+
+        // The layout's own lines, resolved once against the compiled book.
+        var preset = options.ResolvePreset();
+        options.ResolvedSeparator = ExportTokens.Resolve(preset.SceneSeparator, tokens);
+        options.ResolvedRunningHead = ExportTokens.Resolve(preset.RunningHead, tokens);
 
         return tokens;
     }
@@ -243,19 +253,15 @@ public partial class ExportService
     {
         foreach (var scene in scenes)
         {
-            // Suggested edits resolve here, once, so no writer downstream
-            // has to know they exist. An export is a finished book: an
-            // insertion nobody rejected is in it, a deletion nobody
-            // accepted is not, and the markup itself never reaches a page.
-            // Suggested edits resolve, then the book's compile-time rules
-            // run - on the way out only. Replace All writes to the source
-            // scenes; these never do, which is what makes "the submission
-            // copy spells it out and the ebook uses the glyph" possible
-            // without keeping two drafts.
-            var html = Models.ExportReplacements.Apply(
-                TrackedChanges.Final(ResolveImagePaths(
-                    await source.ReadScene(chapter, scene))),
-                options.Replacements);
+            // Suggested edits resolve first, then compile-time rules run on
+            // HTML text nodes only BEFORE resolving relative image paths so
+            // replacement rules can never corrupt tag markup or image src paths.
+            var rawHtml = await source.ReadScene(chapter, scene);
+            var html = ResolveImagePaths(
+                Models.ExportReplacements.ApplyToHtml(
+                    TrackedChanges.Final(rawHtml),
+                    options.Replacements),
+                source.BookRoot);
             // The chapter and scene the writer is in, so <$chaptertitle>
             // in the prose means this chapter rather than nothing. These
             // were documented, in the token table, and populated nowhere.

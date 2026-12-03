@@ -33,7 +33,9 @@ public sealed class CommandVoices : ISystemVoices
 
     private readonly string _executable;
     private readonly bool _isSay;
+    private readonly object _gate = new();
     private Process? _speaking;
+    private bool _waiting;
     private IReadOnlyList<SystemVoice>? _listed;
 
     private CommandVoices(string executable, bool isSay)
@@ -109,14 +111,23 @@ public sealed class CommandVoices : ISystemVoices
         // rather than a command.
         args.Add(text);
 
-        _speaking = Start(_executable, args);
+        var started = Start(_executable, args);
+        lock (_gate)
+        {
+            _speaking = started;
+        }
     }
 
     public bool WaitUntilDone()
     {
-        var process = _speaking;
-        if (process == null)
-            return false;
+        Process? process;
+        lock (_gate)
+        {
+            process = _speaking;
+            if (process == null)
+                return false;
+            _waiting = true;
+        }
 
         try
         {
@@ -135,16 +146,26 @@ public sealed class CommandVoices : ISystemVoices
         }
         finally
         {
-            if (ReferenceEquals(_speaking, process))
-                _speaking = null;
+            lock (_gate)
+            {
+                if (ReferenceEquals(_speaking, process))
+                    _speaking = null;
+                _waiting = false;
+            }
             process.Dispose();
         }
     }
 
     public void Stop()
     {
-        var process = _speaking;
-        _speaking = null;
+        Process? process;
+        bool disposeHere;
+        lock (_gate)
+        {
+            process = _speaking;
+            _speaking = null;
+            disposeHere = !_waiting;
+        }
         if (process == null)
             return;
 
@@ -156,6 +177,11 @@ public sealed class CommandVoices : ISystemVoices
         catch (Exception ex) when (ex is InvalidOperationException or SystemException)
         {
             // Already gone, which is what was wanted.
+        }
+        finally
+        {
+            if (disposeHere)
+                process.Dispose();
         }
     }
 
@@ -171,7 +197,8 @@ public sealed class CommandVoices : ISystemVoices
             if (process == null)
                 return null;
             var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10_000);
+            if (!process.WaitForExit(10_000) || process.ExitCode != 0)
+                return null;
             return output;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException

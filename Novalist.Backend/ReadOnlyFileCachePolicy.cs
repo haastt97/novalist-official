@@ -6,6 +6,7 @@ internal static class ReadOnlyFileCachePolicy
     // extension callbacks must explicitly enter UseFreshReads before running.
     private static readonly HashSet<string> Methods = new(StringComparer.Ordinal)
     {
+        "project/recent",
         "scenes/read",
         "scenes/getAnnotations",
         "spell/dictionary",
@@ -18,6 +19,7 @@ internal static class ReadOnlyFileCachePolicy
         "entities/getAiPolicy",
         "entities/getReaderPolicy",
         "entities/relationshipSuggestions",
+        "entities/relationshipInverses",
         "entities/getStateOverrides",
         "entities/resolveState",
         "attachments/list",

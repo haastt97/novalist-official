@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { buildArabicDetails, buildArabicInterface } from './fixtures/arabicInterface'
+import { buildArabicDetails, buildArabicInterface, buildArabicTrees } from './fixtures/arabicInterface'
 
 let url: string
 let detailsUrl: string
-test.beforeAll(async () => { url = await buildArabicInterface(); detailsUrl = await buildArabicDetails() })
+let treesUrl: string
+test.beforeAll(async () => { url = await buildArabicInterface(); detailsUrl = await buildArabicDetails(); treesUrl = await buildArabicTrees() })
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', error => { throw error })
   await page.goto(url)
@@ -135,6 +136,37 @@ test('rows in the reported lists follow the interface direction', async ({ page 
   for (const selector of ['.dashboard-activity-chapter', '.wiki-entry-subtitle', '.binder-scene-title'])
     await expect(page.locator(selector)).toHaveCSS('text-align', 'start')
   expect(await textEdge('.dashboard-activity-chapter')).toBeLessThan(sceneRight)
+})
+
+// A row inside another is indented on the side rows start at. Written against
+// the left, the indent lands on the far end of a right-to-left row and the tree
+// reads as a flat list, which is how nested Codex places looked in Arabic (#106).
+const nested = ['layers', 'structure', 'import', 'overview', 'drafts', 'history']
+
+test('nested rows are indented from the side their row starts at in both directions', async ({ page }) => {
+  await page.goto(treesUrl)
+  // How far each level's text sits from the edge its list starts at, outermost first.
+  const insets = (tree: string): Promise<number[]> => page.locator(`#${tree}`).evaluate(root => {
+    const rtl = getComputedStyle(root).direction === 'rtl'
+    const frame = root.getBoundingClientRect()
+    return [...root.querySelectorAll('[data-level], .map-layer-name')].map(node => {
+      const text = document.createRange()
+      text.selectNodeContents(node)
+      const box = text.getBoundingClientRect()
+      return rtl ? frame.right - box.right : box.left - frame.left
+    })
+  })
+  for (const [language, dir] of [['en', 'ltr'], ['ar', 'rtl']]) {
+    await setLanguage(page, language)
+    await expect(page.locator('html')).toHaveAttribute('dir', dir)
+    await page.locator('.fixture-trees').screenshot({ path: `out/issue106/nested-rows-${dir}.png` })
+    for (const tree of nested) {
+      const levels = await insets(tree)
+      expect(levels.length, `${tree} has nested rows to compare`).toBeGreaterThan(1)
+      for (let depth = 1; depth < levels.length; depth++)
+        expect.soft(levels[depth], `${dir} ${tree}: level ${depth} sits further in than level ${depth - 1}`).toBeGreaterThan(levels[depth - 1] + 2)
+    }
+  }
 })
 
 test('the library cover opens on its spine in both directions, and under reduced motion opens at once', async ({ page }) => {

@@ -14,7 +14,7 @@ function setDialogueCorrectionConfig(configJson) {
 }
 
 function tryDialogueCorrection() {
-    if (!window.NovalistEditorState.dialogueCorrectionConfig || window.NovalistEditorState.isComposing) return;
+    if (!window.NovalistEditorState.dialogueCorrectionConfig || window.NovalistEditorState.isComposing || window.NovalistEditorState.suggestionMode) return;
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
@@ -80,11 +80,14 @@ function applyParagraphCorrection(paraEl, oldText, newText) {
     }
 
     // 4. Apply change to DOM text nodes
-    replaceInTextNodes(paraEl, oldText, diffStart, oldEnd, newText.slice(diffStart, newEnd));
+    const changed = replaceInTextNodes(paraEl, oldText, diffStart, oldEnd, newText.slice(diffStart, newEnd));
 
     // 5. Restore caret at adjusted position
     const finalLen = (paraEl.innerText || '').length;
     restoreCaretInElement(paraEl, Math.max(0, Math.min(newCaretOffset, finalLen)));
+
+    // 6. Notify the editor so the correction is saved and recorded in Undo.
+    if (changed) window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
 }
 
 function replaceInTextNodes(element, oldText, diffStart, diffEnd, replacement) {
@@ -96,7 +99,7 @@ function replaceInTextNodes(element, oldText, diffStart, diffEnd, replacement) {
         nodes.push({ node: nd, start: total, end: total + nd.textContent.length });
         total += nd.textContent.length;
     }
-    if (total !== oldText.length) return;
+    if (total !== oldText.length) return false;
 
     const isInsertion = diffStart === diffEnd;
     let applied = false;
@@ -120,6 +123,7 @@ function replaceInTextNodes(element, oldText, diffStart, diffEnd, replacement) {
             tn.textContent = tn.textContent.slice(0, localStart) + tn.textContent.slice(localEnd);
         }
     }
+    return applied;
 }
 
 function placeCaret(node, offset) {

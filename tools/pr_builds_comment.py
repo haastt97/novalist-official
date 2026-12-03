@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 MARKER = "<!-- novalist-test-builds -->"
 AUTHOR = "github-actions[bot]"
-PREVIEWS = ".github/workflows/writing-feasibility.yml"
+PREVIEWS = ".github/workflows/desktop-preview.yml"
 ANDROID = ".github/workflows/android.yml"
 
 

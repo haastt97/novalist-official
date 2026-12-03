@@ -81,6 +81,7 @@ public sealed partial class EntitiesRpc
     [JsonRpcMethod("entities/delete")]
     public async Task DeleteAsync(string type, string id, bool isWorldBible)
     {
+        RefuseIfLocked(await FindAnyAsync(type, id));
         if (IsCustomType(type))
         {
             await _entities.DeleteCustomEntityAsync(type, id, isWorldBible);

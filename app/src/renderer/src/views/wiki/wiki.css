@@ -244,7 +244,7 @@
   float: inline-start;
   font-family: var(--nl-font-display-face);
   font-weight: var(--nl-weight-title);
-  color: var(--nv-gold-light);
+  color: var(--nl-accent);
   font-size: 3.1em;
   line-height: 0.86;
   padding-inline-end: var(--nl-space-sm);
@@ -294,7 +294,7 @@
   padding: var(--nl-space-md) var(--nl-space-lg);
   margin-bottom: var(--nl-space-lg);
   border: 1px solid var(--nl-border-subtle);
-  border-left: 3px solid var(--nl-accent);
+  border-inline-start: 3px solid var(--nl-accent);
   border-radius: var(--nl-radius-lg);
   background: var(--nl-surface-card);
 }
@@ -425,7 +425,7 @@
 
 .wiki-toc ol {
   margin: 0;
-  padding-left: var(--nl-space-xl);
+  padding-inline-start: var(--nl-space-xl);
   font-size: var(--nl-font-body);
 }
 
@@ -526,8 +526,9 @@
 }
 
 .wiki-override {
-  padding: var(--nl-space-sm) 0 var(--nl-space-sm) var(--nl-space-md);
-  border-left: 2px solid var(--nl-border);
+  padding-block: var(--nl-space-sm);
+  padding-inline: var(--nl-space-md) 0;
+  border-inline-start: 2px solid var(--nl-border);
   margin-bottom: var(--nl-space-sm);
 }
 
@@ -787,8 +788,8 @@
 }
 
 .wiki-appearance {
-  border-left: 2px solid var(--nl-border);
-  padding-left: var(--nl-space-md);
+  border-inline-start: 2px solid var(--nl-border);
+  padding-inline-start: var(--nl-space-md);
 }
 
 .wiki-appearance-btn {

@@ -129,8 +129,9 @@ function confirmSlashAt(index) {
     closeSlashMenu();
 
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
+    if (!sel || sel.rangeCount === 0 || !node.isConnected) return;
     const caret = sel.getRangeAt(0);
+    if (caret.startContainer !== node || caret.startOffset < atOffset) return;
     const range = document.createRange();
     range.setStart(node, atOffset);
     range.setEnd(caret.startContainer, caret.startOffset);

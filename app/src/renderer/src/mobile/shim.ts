@@ -64,7 +64,10 @@ function base64ToBytes(base64: string): Uint8Array {
 let backendPort: MessagePort | null = null
 let bridgeFailed = false
 let ready: Promise<void> | null = null
-const backend = new MobileBackend(frame => sendRaw(bytesToBase64(frame)), () => window.__novalistBridgeFailed?.())
+const backend = new MobileBackend(
+  frame => sendRaw(bytesToBase64(frame)),
+  () => console.error('Mobile workspace coordination paused for recovery.')
+)
 
 window.__novalistRecv = (base64: string) => {
   if (!backendPort || bridgeFailed) return 'unavailable'
@@ -131,8 +134,18 @@ function hostCall<T>(method: string, args: unknown[]): Promise<T> {
   return hostCalls.request<T>(method, args)
 }
 
+function isBridgeTransportError(error: unknown): boolean {
+  if (bridgeFailed) return true
+  if (!(error instanceof Error)) return false
+  if (error.name === 'NotAllowedError') return false
+  return /bridge is unavailable|did not acknowledge|connection stopped/i.test(error.message)
+}
+
 function notifyHost(method: string, args: unknown[]): void {
-  void hostCall(method, args).catch(() => window.__novalistBridgeFailed?.())
+  void hostCall(method, args).catch((error: unknown) => {
+    if (isBridgeTransportError(error)) window.__novalistBridgeFailed?.()
+    else console.error(`Mobile host notification failed (${method}):`, error instanceof Error ? error.name : 'Error')
+  })
 }
 
 function manuscriptExtensions(options?: { extensions?: string[] }): string[] {
@@ -150,6 +163,10 @@ function manuscriptExtensions(options?: { extensions?: string[] }): string[] {
 
 const novalist: Window['novalist'] = {
   workspaceSnapshot: () => backend.snapshot(),
+  retryWorkspaceRecovery: async () => {
+    if (bridgeFailed) throw new Error('The mobile connection stopped. Reopen Novalist to recover your work.')
+    await backend.retryRecovery()
+  },
   onWorkspaceEvent: handler => backend.subscribe(handler),
   onBackgroundSave: (handler) => {
     backgroundSaves.add(handler)

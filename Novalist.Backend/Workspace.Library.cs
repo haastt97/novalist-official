@@ -34,71 +34,93 @@ public sealed partial class Workspace
     public async Task<RecentProjectDto[]> GetRecentProjectsAsync(bool includeLibraryDetails = true)
     {
         await Settings.LoadAsync();
+        var recentSnapshot = Settings.Settings.RecentProjects.ToList();
         var results = new List<RecentProjectDto>();
-        var changed = false;
+        var relocations = new List<(string OldPath, string NewPath)>();
+        var removals = new List<string>();
 
-        // Over a copy: the loop removes from the list it is walking.
-        foreach (var r in Settings.Settings.RecentProjects.ToList())
+        // Yield the workspace gate during potentially slow mobile SAF / iCloud
+        // probing so project/open and system/barrier are never starved behind a
+        // bookshelf refresh. Reacquire before mutating Settings.
+        var lease = WorkspaceRequestContext.Lease;
+        lease?.Yield();
+        try
         {
-            string? resolvedAccess = null;
-            try
+            foreach (var r in recentSnapshot)
             {
-                var path = r.Path;
-                // On Android each existence check resolves the document and queries its grant.
-                // A readable manifest already proves presence and supplies the book details.
-                var library = _storedPaths as IDocumentProjectLibrary;
-                var documentProject = includeLibraryDetails && library?.IsExternalPath(path) == true;
-                var manifest = documentProject
-                    ? await TryReadLibraryManifestAsync(path) : null;
-                var presence = manifest != null ? ProjectPresence.Present : await Projects.ProbeProjectAsync(path);
-
-                if (presence != ProjectPresence.Present && _storedPaths != null)
+                string? resolvedAccess = null;
+                try
                 {
-                    var resolved = resolvedAccess = _storedPaths.Resolve(path);
-                    if (!string.IsNullOrEmpty(resolved))
+                    var path = r.Path;
+                    // On Android each existence check resolves the document and queries its grant.
+                    // A readable manifest already proves presence and supplies the book details.
+                    var library = _storedPaths as IDocumentProjectLibrary;
+                    var documentProject = includeLibraryDetails && library?.IsExternalPath(path) == true;
+                    var manifest = documentProject
+                        ? await TryReadLibraryManifestAsync(path) : null;
+                    var presence = manifest != null ? ProjectPresence.Present : await Projects.ProbeProjectAsync(path);
+
+                    if (presence != ProjectPresence.Present && _storedPaths != null)
                     {
-                        var after = await Projects.ProbeProjectAsync(resolved);
-                        if (after == ProjectPresence.Present && await MatchesRecentIdentityAsync(r, resolved))
+                        var resolved = resolvedAccess = _storedPaths.Resolve(path);
+                        if (!string.IsNullOrEmpty(resolved))
                         {
-                            if (!string.Equals(resolved, path, StringComparison.Ordinal))
+                            var after = await Projects.ProbeProjectAsync(resolved);
+                            if (after == ProjectPresence.Present && await MatchesRecentIdentityAsync(r, resolved))
                             {
-                                // Mutates the entry in place, so r.CoverImagePath below
-                                // is the moved one.
-                                Settings.RelocateRecentProject(path, resolved);
-                                changed = true;
+                                if (!string.Equals(resolved, path, StringComparison.Ordinal))
+                                    relocations.Add((path, resolved));
+                                path = resolved;
+                                presence = after;
                             }
-                            path = resolved;
-                            presence = after;
+                            else if (after == ProjectPresence.Present)
+                                presence = ProjectPresence.Unknown;
                         }
-                        else if (after == ProjectPresence.Present)
-                            presence = ProjectPresence.Unknown;
                     }
-                }
 
-                if (presence == ProjectPresence.Absent)
+                    if (presence == ProjectPresence.Absent)
+                    {
+                        removals.Add(r.Path);
+                        continue;
+                    }
+
+                    // The File menu needs names and paths, never megabytes of covers
+                    // or manifests from every other project while the writer works.
+                    // Unknown means the volume/grant is unavailable. Keep its entry,
+                    // without opening manifests or covers the presence probe could
+                    // not reach. These reads used to incur retry delays per project.
+                    var readDetails = includeLibraryDetails && presence == ProjectPresence.Present
+                        && (!documentProject || manifest != null || resolvedAccess != null);
+                    var entry = new RecentProjectDto(r.Name, path, null);
+                    results.Add(readDetails ? await ReadLibrarySummaryAsync(entry, manifest, documentProject ? library : null) : entry);
+                }
+                finally
                 {
-                    Settings.RemoveRecentProject(r.Path);
-                    changed = true;
-                    continue;
+                    if (!string.IsNullOrEmpty(resolvedAccess)) _storedPaths?.Release(resolvedAccess);
                 }
-
-                // The File menu needs names and paths, never megabytes of covers
-                // or manifests from every other project while the writer works.
-                // Unknown means the volume/grant is unavailable. Keep its entry,
-                // without opening manifests or covers the presence probe could
-                // not reach. These reads used to incur retry delays per project.
-                var readDetails = includeLibraryDetails && presence == ProjectPresence.Present
-                    && (!documentProject || manifest != null || resolvedAccess != null);
-                var entry = new RecentProjectDto(r.Name, path, null);
-                results.Add(readDetails ? await ReadLibrarySummaryAsync(entry, manifest, documentProject ? library : null) : entry);
-            }
-            finally
-            {
-                if (!string.IsNullOrEmpty(resolvedAccess)) _storedPaths?.Release(resolvedAccess);
             }
         }
+        finally
+        {
+            if (lease != null) await lease.ReacquireAsync().ConfigureAwait(false);
+        }
 
-        if (changed) await Settings.SaveAsync();
+        var changed = false;
+        foreach (var (oldPath, newPath) in relocations)
+        {
+            Settings.RelocateRecentProject(oldPath, newPath);
+            changed = true;
+        }
+        foreach (var removedPath in removals)
+        {
+            Settings.RemoveRecentProject(removedPath);
+            changed = true;
+        }
+        if (changed)
+        {
+            using var fresh = (FileService as IFileReadCache)?.UseFreshReads();
+            await Settings.SaveAsync();
+        }
         return results.ToArray();
     }
 

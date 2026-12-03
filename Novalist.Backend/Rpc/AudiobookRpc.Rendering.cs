@@ -51,9 +51,34 @@ public sealed partial class AudiobookRpc
                 cancellation.Token);
 
             // Only a finished render says anything about how fast this machine
-            // is. A stopped one is a partial measurement of an unknown fraction.
-            if (outcome.Completed)
-                _speed.Record(outcome.AudioMs, outcome.ElapsedMs);
+            // is. A stopped or failed render keeps completed chapters on disk
+            // for resume without running packaging over the output path.
+            if (!outcome.Completed)
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_running, cancellation))
+                    {
+                        _state = _state with
+                        {
+                            Phase = "stopped",
+                            AudioMs = outcome.AudioMs,
+                            ElapsedMs = outcome.ElapsedMs,
+                            Missing = outcome.Chapters.Sum(c => c.Missing),
+                            Error = outcome.Error
+                        };
+                        _running = null;
+                    }
+                }
+
+                Log.Info(
+                    $"audiobook stopped chapters={outcome.Chapters.Count} " +
+                    $"reused={outcome.Chapters.Count(c => c.Reused)} " +
+                    $"missing={outcome.Chapters.Sum(c => c.Missing)}.");
+                return;
+            }
+
+            _speed.Record(outcome.AudioMs, outcome.ElapsedMs);
 
             lock (_gate)
             {
@@ -67,7 +92,7 @@ public sealed partial class AudiobookRpc
             }
 
             var result = await _packager.PackageAsync(
-                job.Folder, outcome.Chapters, format, outputPath, metadata, CancellationToken.None);
+                job.Folder, outcome.Chapters, format, outputPath, metadata, cancellation.Token);
 
             lock (_gate)
             {
@@ -75,7 +100,7 @@ public sealed partial class AudiobookRpc
                 {
                     _state = _state with
                     {
-                        Phase = outcome.Completed ? "done" : "stopped",
+                        Phase = "done",
                         Files = [.. result.Files],
                         DeliveredFormat = result.Format.ToString(),
                         Note = result.Note,
@@ -90,6 +115,18 @@ public sealed partial class AudiobookRpc
                 $"reused={outcome.Chapters.Count(c => c.Reused)} " +
                 $"missing={outcome.Chapters.Sum(c => c.Missing)} " +
                 $"completed={outcome.Completed} delivered={result.Format} note={result.Note ?? "-"}.");
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_running, cancellation))
+                {
+                    _state = _state with { Phase = "stopped" };
+                    _running = null;
+                }
+            }
+            Log.Info("audiobook packaging stopped.");
         }
         catch (Exception ex)
         {
@@ -168,6 +205,7 @@ public sealed partial class AudiobookRpc
                         new NarrationLanguageContext(dialogueLanguage, directionLanguage, utteranceLanguage),
                         new SceneNarrationSettings()
                         {
+                            SceneId = scene.Id,
                             SpeakerOverrides = source?.DialogueSpeakers,
                             DirectionOverrides = source?.DialogueDirections,
                             Emotion = source?.AnalysisOverrides?.Emotion,
@@ -265,12 +303,20 @@ public sealed partial class AudiobookRpc
         };
     }
 
-    /// <summary>Where chapter audio goes, or null with no project open.</summary>
-    private string? RenderRoot()
+    /// <summary>Where chapter audio goes for the active book, or null with no
+    /// project open. Scoped per book so multi-book projects never collide.</summary>
+    internal string? RenderRoot()
     {
         var root = _workspace.Projects.ProjectRoot;
-        return root == null
-            ? null
-            : Path.Combine(root, ".novalist", "narration", RenderFolder);
+        if (root == null)
+            return null;
+
+        var baseDir = Path.Combine(root, ".novalist", "narration", RenderFolder);
+        var bookId = _workspace.Projects.ActiveBook?.Id;
+        if (string.IsNullOrWhiteSpace(bookId))
+            return baseDir;
+
+        var safeId = new string([.. bookId.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_')]);
+        return safeId.Length > 0 ? Path.Combine(baseDir, safeId) : baseDir;
     }
 }

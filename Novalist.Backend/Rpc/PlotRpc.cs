@@ -197,15 +197,25 @@ public sealed class PlotRpc
 
         if (steps != null)
         {
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
             plotline.Steps = [.. steps
                 .Where(step => !string.IsNullOrWhiteSpace(step.Text))
-                .Select((step, index) => new Core.Models.PlotlineStep
+                .Select((step, index) =>
                 {
-                    Id = string.IsNullOrWhiteSpace(step.Id) ? Guid.NewGuid().ToString() : step.Id,
-                    Text = step.Text.Trim(),
-                    SceneId = step.SceneId ?? string.Empty,
-                    Resolved = step.Resolved,
-                    Order = index
+                    var id = step.Id?.Trim();
+                    if (string.IsNullOrEmpty(id) || !seenIds.Add(id))
+                    {
+                        id = Guid.NewGuid().ToString();
+                        seenIds.Add(id);
+                    }
+                    return new Core.Models.PlotlineStep
+                    {
+                        Id = id,
+                        Text = step.Text.Trim(),
+                        SceneId = step.SceneId ?? string.Empty,
+                        Resolved = step.Resolved,
+                        Order = index
+                    };
                 })];
         }
 

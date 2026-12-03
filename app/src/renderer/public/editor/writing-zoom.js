@@ -209,5 +209,11 @@
         if (scale !== 1 && !document.body.classList.contains('unified-writing-canvas')) scheduleRefresh();
     });
     new ResizeObserver(resizeSurface).observe(content);
+    // The page zoom cap follows the view's width, which can change without the
+    // window resizing, as while a rebuilt editor lays itself out.
+    new ResizeObserver(() => {
+        if (document.body.matches('.unified-writing-canvas.page-view') &&
+            Math.min(requestedScale, pageZoomLimit()) !== scale) scheduleRefresh();
+    }).observe(wrapper);
     window.addEventListener('resize', scheduleRefresh);
 })();

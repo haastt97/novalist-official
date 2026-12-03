@@ -168,8 +168,18 @@ function useNativeTabs(layout: MobileLayout, setPlanningDrawerOpen: React.Dispat
     }
     w.__novalistTab = (key: string) => {
       if (useProjectStore.getState().closingProject) return
-      if (window.novalist.platform === 'android') useShellStore.getState().guardLeave(() => navigate(key))
-      else navigate(key)
+      if (layout !== 'tablet' && key === 'planning') {
+        setPlanningDrawerOpen((open) => !open)
+        return
+      }
+      useShellStore.getState().guardLeave(() => navigate(key))
+      // If guardLeave held navigation for an unsaved-edits prompt, restore the
+      // native tab bar / sidebar highlight so it matches what is still shown.
+      const shell = useShellStore.getState()
+      if (shell.pendingLeave) {
+        if (layout === 'tablet') window.novalist.setSidebarSelection?.(shell.mainView)
+        else window.novalist.setSelectedTab?.(NATIVE_TAB_ORDER.indexOf(shell.mobileTab === 'export' ? 'manuscript' : shell.mobileTab))
+      }
     }
     return () => {
       delete w.__novalistTab
@@ -259,9 +269,11 @@ export function MobileShell(): React.JSX.Element {
       setFindReplaceOpen(true)
       return
     }
-    // Only now switch to the Plan tab and show the chosen mode.
-    setPlanningView(target)
-    setTab('planning')
+    useShellStore.getState().guardLeave(() => {
+      // Only now switch to the Plan tab and show the chosen mode.
+      setPlanningView(target)
+      setTab('planning')
+    })
   }
 
   // The Plan menu is rendered natively (same Liquid Glass as the tab bar, anchored

@@ -59,7 +59,7 @@ export function ExtensionWebView({ view }: { view: WebViewInfo }): React.JSX.Ele
         })
     }
 
-    rpc.onNotification('extensions/webviewPosted', (params) => {
+    const stopNotifications = rpc.onNotification('extensions/webviewPosted', (params) => {
       const [extensionId, viewKey, json] = params as [string, string, string]
       if (extensionId === view.extensionId && viewKey === view.key) postToFrame(json)
     })
@@ -68,6 +68,7 @@ export function ExtensionWebView({ view }: { view: WebViewInfo }): React.JSX.Ele
     window.addEventListener('message', onMessage)
     return () => {
       window.removeEventListener('message', onMessage)
+      stopNotifications()
       stopWatchingTheme()
     }
   }, [view.extensionId, view.key])

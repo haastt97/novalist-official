@@ -309,7 +309,7 @@ test('one canonical UTF16 mapping covers empty paragraphs, BR, headings, surroga
   const root = f.environment.document.createElement('div')
   root.innerHTML = html
   const text = writingTextMapping.parts(root).map(part => part.text).join('')
-  assert.equal(text, 'Heading\n\n\nA\uD835\uDC001B\n')
+  assert.equal(text, 'Heading\n\n\n\nA\uD835\uDC001B\n')
   for (let offset = 0; offset <= text.length; offset++) {
     for (const affinity of ['before', 'after']) {
       const point = writingTextMapping.domPoint(root, offset, affinity)

@@ -12,6 +12,8 @@ internal sealed class Loc
     {
         "de" => "Deutsch",
         "zh-CN" => "简体中文",
+        "ar" => "العربية",
+        "ru" => "Русский",
         _ => "English"
     };
 }

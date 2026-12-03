@@ -241,11 +241,11 @@
 }
 
 .settings-help-disclosure {
-  border-left: 1px solid var(--nl-border-subtle);
+  border-inline-start: 1px solid var(--nl-border-subtle);
   color: var(--nl-text-subtle);
   font-size: var(--nl-font-ui);
   margin: var(--nl-space-sm) var(--nl-space-none);
-  padding-left: var(--nl-space-md);
+  padding-inline-start: var(--nl-space-md);
 }
 
 .settings-help-disclosure > summary {
@@ -349,8 +349,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--nl-space-sm);
-  border-left: 2px solid var(--nl-border-subtle);
-  padding-left: var(--nl-space-md);
+  border-inline-start: 2px solid var(--nl-border-subtle);
+  padding-inline-start: var(--nl-space-md);
   margin-top: var(--nl-space-sm);
 }
 
@@ -855,7 +855,7 @@
 
 .rule-help ul {
   margin: var(--nl-space-tighter) 0;
-  padding-left: var(--nl-space-lg);
+  padding-inline-start: var(--nl-space-lg);
   color: var(--nl-text-dim);
   font-size: var(--nl-font-caption);
 }

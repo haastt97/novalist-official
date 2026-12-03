@@ -171,8 +171,12 @@ public sealed partial class NarrationRenderJob
             format ??= read.Format;
             if (read.Format != format)
             {
-                Missed(stands, spoke);
-                return;
+                read = ConvertWaveClip(read, format.Value);
+                if (read == null)
+                {
+                    Missed(stands, spoke);
+                    return;
+                }
             }
 
             if (samples.Length > 0)
@@ -183,6 +187,63 @@ public sealed partial class NarrationRenderJob
             gapMs = settings.SegmentGapMs;
             for (var i = 0; i < stands; i++) spoke(read.DurationMs / stands);
         }
+
+        private static WaveClip? ConvertWaveClip(WaveClip clip, WaveFormat target)
+        {
+            if (clip.Format.BitsPerSample != 16 || target.BitsPerSample != 16
+                || clip.Format.Channels is < 1 or > 2 || target.Channels is < 1 or > 2)
+            {
+                return null;
+            }
+
+            var srcChannels = clip.Format.Channels;
+            var dstChannels = target.Channels;
+            var srcFrames = clip.Samples.Length / clip.Format.BlockAlign;
+            var dstFrames = Math.Max(1, (int)Math.Round(
+                srcFrames * (double)target.SampleRate / clip.Format.SampleRate));
+            var dst = new byte[dstFrames * target.BlockAlign];
+            var srcSpan = clip.Samples.AsSpan();
+            var dstSpan = dst.AsSpan();
+            var ratio = (double)clip.Format.SampleRate / target.SampleRate;
+
+            for (var i = 0; i < dstFrames; i++)
+            {
+                var pos = Math.Min(i * ratio, srcFrames - 1);
+                var idx0 = (int)pos;
+                var idx1 = Math.Min(idx0 + 1, srcFrames - 1);
+                var frac = pos - idx0;
+
+                for (var ch = 0; ch < dstChannels; ch++)
+                {
+                    double sample;
+                    if (srcChannels == 2 && dstChannels == 1)
+                    {
+                        var l0 = ReadSample16(srcSpan, idx0, 0, 2);
+                        var r0 = ReadSample16(srcSpan, idx0, 1, 2);
+                        var l1 = ReadSample16(srcSpan, idx1, 0, 2);
+                        var r1 = ReadSample16(srcSpan, idx1, 1, 2);
+                        sample = ((l0 + r0) * 0.5) * (1.0 - frac) + ((l1 + r1) * 0.5) * frac;
+                    }
+                    else
+                    {
+                        var srcCh = Math.Min(ch, srcChannels - 1);
+                        var s0 = ReadSample16(srcSpan, idx0, srcCh, srcChannels);
+                        var s1 = ReadSample16(srcSpan, idx1, srcCh, srcChannels);
+                        sample = s0 * (1.0 - frac) + s1 * frac;
+                    }
+
+                    var value = (short)Math.Clamp(Math.Round(sample), short.MinValue, short.MaxValue);
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(
+                        dstSpan.Slice((i * dstChannels + ch) * 2, 2), value);
+                }
+            }
+
+            return new WaveClip(target, dst);
+        }
+
+        private static double ReadSample16(ReadOnlySpan<byte> samples, int frame, int channel, int channels)
+            => System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(
+                samples.Slice((frame * channels + channel) * 2, 2));
 
         public async Task<NarrationChapterAudio> SaveAsync(
             string folder, string name, NarrationRenderChapter chapter, CancellationToken cancellationToken)

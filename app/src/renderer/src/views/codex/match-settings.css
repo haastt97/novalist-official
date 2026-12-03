@@ -58,12 +58,12 @@
 }
 
 .state-override {
-  border-left: 2px solid var(--nl-border);
+  border-inline-start: 2px solid var(--nl-border);
   display: flex;
   flex-direction: column;
   gap: var(--nl-space-tightest);
   margin-bottom: var(--nl-space-sm);
-  padding-left: var(--nl-space-sm);
+  padding-inline-start: var(--nl-space-sm);
 }
 
 .state-override textarea {

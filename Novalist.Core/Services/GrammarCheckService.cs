@@ -353,6 +353,7 @@ public sealed class GrammarCheckService
             "ja" => "ja-JP",
             "zh" or "zh-cn" => "zh-CN",
             "ko" => "ko",
+            "ar" => "ar",
             _ => "en-US"
         };
     }

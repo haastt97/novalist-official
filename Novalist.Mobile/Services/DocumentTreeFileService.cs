@@ -24,26 +24,24 @@ public sealed class DocumentTreeFileService : IFileService, IFileMetadataCache, 
 
     private IDisposable SetReadMode(bool cached)
     {
-        var scope = new ReadScope(_readScope, _readScope.Value, cached, mounts);
+        var scope = new ReadScope(_readScope, _readScope.Value, cached);
         _readScope.Value = scope;
         return scope;
     }
 
-    private sealed class ReadScope(AsyncLocal<ReadScope?> mode, ReadScope? previous, bool cached,
-        DocumentTreeMounts mounts) : IDisposable
+    private sealed class ReadScope(AsyncLocal<ReadScope?> mode, ReadScope? previous, bool cached) : IDisposable
     {
         private bool _disposed;
-        private bool _refreshed;
+        private readonly HashSet<IDocumentTree> _refreshed = [];
         private readonly object _gate = new();
         public bool Cached => cached;
-        public void EnsureFreshMetadata()
+        public void EnsureFreshMetadata(IDocumentTree tree)
         {
-            if (cached) return;
+            if (cached || tree is not CachedDocumentTree cachedTree) return;
             lock (_gate)
             {
-                if (_refreshed) return;
-                mounts.InvalidateAll();
-                _refreshed = true;
+                if (!_refreshed.Add(tree)) return;
+                cachedTree.Invalidate();
             }
         }
         public void Dispose()
@@ -79,7 +77,7 @@ public sealed class DocumentTreeFileService : IFileService, IFileMetadataCache, 
     private DocumentTreePath? ResolveForOperation(string path, bool mutation = false)
     {
         var external = mounts.Resolve(path);
-        if (external != null) _readScope.Value?.EnsureFreshMetadata();
+        if (external != null) _readScope.Value?.EnsureFreshMetadata(external.Tree);
         if (mutation)
         {
             _readCache.Invalidate(path);
@@ -140,6 +138,14 @@ public sealed class DocumentTreeFileService : IFileService, IFileMetadataCache, 
     }
     internal Task<string?> ReadDocumentPreviewAsync(string path, Func<DocumentTreeEntry, string?> read)
         => Route(path, () => Task.FromResult<string?>(null), external => read(RequireFile(external)));
+
+    internal Task<byte[]> ReadBoundedBytesAsync(string path, int maxBytes, Func<DocumentTreeEntry, int, byte[]> readExternal)
+        => Route(path, () => Task.Run(() => MobileAssetReader.ReadBytes(path, maxBytes)), external =>
+        {
+            var entry = RequireFile(external);
+            if (entry.Size > maxBytes) throw MobileAssetReader.TooLarge();
+            return readExternal(entry, maxBytes);
+        });
 
     public Task<byte[]> ReadBytesAsync(string path) => Route(path, () => local.ReadBytesAsync(path), external =>
     {

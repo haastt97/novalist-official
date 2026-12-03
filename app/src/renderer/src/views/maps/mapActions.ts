@@ -6,23 +6,23 @@ import { useMapPersistence } from './mapPersistence'
 import { useMapLoading } from './mapLoading'
 
 type MapListActionsContext = Pick<ReturnType<typeof useMapPersistence>, 'getWin'> &
-  Pick<MapViewState, 'is3D' | 'setLoading3D' | 't' | 'setCreating' | 'setMaps' | 'setActiveId' | 'setRenaming' | 'activeId' | 'setConfirmingDelete'>
+  Pick<MapViewState, 'is3D' | 'loading3D' | 'setLoading3D' | 't' | 'setCreating' | 'setMaps' | 'setActiveId' | 'setRenaming' | 'activeId' | 'setConfirmingDelete'>
 
 export function useMapListActions(context: MapListActionsContext) {
   const {
-    getWin, is3D, setLoading3D, t, setCreating, setMaps, setActiveId, setRenaming, activeId,
+    getWin, is3D, loading3D, setLoading3D, t, setCreating, setMaps, setActiveId, setRenaming, activeId,
     setConfirmingDelete
   } = context
   const toggle3D = useCallback((): void => {
     const win = getWin()
-    if (!win?.Map3D) return
+    if (!win?.Map3D || loading3D) return
     if (is3D) {
       win.Map3D.exit()
     } else {
       setLoading3D({ status: t('map.loading3DInitialising'), progress: 0.02 })
       win.Map3D.enter()
     }
-  }, [getWin, is3D, t])
+  }, [getWin, is3D, loading3D, t])
 
   const onCreateMap = useCallback((name: string): void => {
     setCreating(false)

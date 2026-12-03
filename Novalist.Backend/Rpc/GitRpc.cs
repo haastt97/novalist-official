@@ -165,18 +165,12 @@ public sealed class GitRpc
     }
 
     [JsonRpcMethod("git/pull")]
-    public async Task<string?> PullAsync()
-    {
-        await EnsureInitializedAsync();
-        return await _git.PullAsync();
-    }
+    public Task<string?> PullAsync() =>
+        RunWorkspaceMutationAsync("git/pull", _git.PullAsync);
 
     [JsonRpcMethod("git/discard")]
-    public async Task<string?> DiscardAsync(string[] relativePaths)
-    {
-        await EnsureInitializedAsync();
-        return await _git.DiscardChangesAsync(relativePaths);
-    }
+    public Task<string?> DiscardAsync(string[] relativePaths) =>
+        RunWorkspaceMutationAsync("git/discard", () => _git.DiscardChangesAsync(relativePaths));
 
     /// <summary>The most recent commits, newest first.</summary>
     [JsonRpcMethod("git/log")]
@@ -220,10 +214,31 @@ public sealed class GitRpc
     }
 
     [JsonRpcMethod("git/switchBranch")]
-    public async Task<string?> SwitchBranchAsync(string name)
+    public Task<string?> SwitchBranchAsync(string name) =>
+        RunWorkspaceMutationAsync("git/switchBranch", () => _git.SwitchBranchAsync(name));
+
+    /// <summary>
+    /// Coordinates a git mutation that changes project files on disk: refuses
+    /// during a shared session, flushes open windows through the workspace
+    /// coordinator, and reopens the project so in-memory models match disk.
+    /// </summary>
+    private Task<string?> RunWorkspaceMutationAsync(string reason, Func<Task<string?>> action)
     {
-        await EnsureInitializedAsync();
-        return await _git.SwitchBranchAsync(name);
+#if NOVALIST_COLLABORATION
+        _workspace.RequireNoSharedSession();
+#endif
+        async Task<string?> ExecuteAsync()
+        {
+            var root = await EnsureInitializedAsync();
+            var error = await action();
+            if (error == null)
+                await _workspace.OpenProjectAsync(root);
+            return error;
+        }
+
+        return _workspace.Coordinator is { } coordinator
+            ? coordinator.RunAsync(reason, ExecuteAsync)
+            : ExecuteAsync();
     }
 
     /// <summary>

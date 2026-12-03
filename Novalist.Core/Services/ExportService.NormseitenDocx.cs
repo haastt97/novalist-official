@@ -90,7 +90,7 @@ public partial class ExportService
 
     private static async Task WriteNormseitenStylesAsync(ZipArchive zip, ExportPreset preset)
     {
-        var font = preset.BodyFontFamily;
+        var font = EscapeXml(preset.BodyFontFamily);
         var halfPoints = (int)Math.Round(preset.BodyFontSizePt * 2);
         // Word measures exact line spacing in twentieths of a point.
         var exactLine = (int)Math.Round((preset.LineHeightPt > 0 ? preset.LineHeightPt : preset.BodyFontSizePt * 2) * 20);

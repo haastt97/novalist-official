@@ -18,6 +18,7 @@ import { applyWritingAnnotations, handleWritingAnnotationMessage, pushWritingAnn
 import { resolveWritingAnnotationTransfers } from './writingAnnotationTransfers'
 import type { WritingFrameAdapter } from './writingFrameAdapter'
 import type { EditorMessage, EditorWindow } from './editorBridge'
+import { receiveWritingHistoryReturn, returnToWritingHistoryPosition, takeWritingHistoryReturn } from './writingHistoryReturn'
 import type { SceneRef, SceneSnapshot, WritingAnnotations, WritingPoint, WritingSelection, WritingTransaction } from './writingTypes'
 
 export interface WritingStructureRequest {
@@ -57,8 +58,9 @@ export class WritingPaneController implements WritingFrameAdapter {
   private projection: SceneSnapshot[] = []
   private projectionApplied = false
   private focusRequest: { registry: WritingDocumentRegistry; ref: SceneRef; selection: WritingSelection;
-    scope?: { refs: readonly SceneRef[] | null; viewportOffset: number } } | null = null
+    scope?: { refs: readonly SceneRef[] | null; viewportOffset?: number } } | null = null
   private unregisterNavigation: (() => void) | null = null
+  private unreceiveHistory: (() => void) | null = null
   private unobserveAnnotations: (() => void) | null = null
   private unsubscribeAnnotations: (() => void) | null = null
   private annotationRefresh: WritingAnnotationRefresh | null = null
@@ -96,7 +98,10 @@ export class WritingPaneController implements WritingFrameAdapter {
     this.editor = editor
     this.unregisterNavigation?.()
     this.unregisterNavigation = registerWritingNavigation(this.paneId, this)
+    this.unreceiveHistory?.()
+    this.unreceiveHistory = receiveWritingHistoryReturn(this.paneId, this.takeHistoryReturn)
     this.callbacks.ready(editor)
+    this.takeHistoryReturn()
   }
   message = (message: EditorMessage): boolean => {
     try {
@@ -164,7 +169,18 @@ export class WritingPaneController implements WritingFrameAdapter {
     this.focusRequest = { registry, ref, selection, scope: { refs: null, viewportOffset: bounds.top - viewport.top } }
     return ref
   }
+  private takeHistoryReturn = (): void => {
+    const registry = this.registry
+    const position = registry && takeWritingHistoryReturn(this.paneId, registry.context)
+    if (!position) return
+    // Until the projection holds the scene, the scope effect supplies the refs it settles on.
+    const shown = this.references.has(position.ref.sceneId)
+    this.focusRequest = { registry, ref: position.ref, selection: position.selection,
+      scope: { refs: shown ? [...this.references.values()] : null, viewportOffset: position.viewportOffset } }
+    this.applySceneFocus()
+  }
   restoreScopePosition(refs: readonly SceneRef[]): void {
+    this.takeHistoryReturn()
     if (!this.focusRequest?.scope) return
     this.focusRequest.scope.refs = refs
     this.applySceneFocus()
@@ -248,9 +264,25 @@ export class WritingPaneController implements WritingFrameAdapter {
     this.capture()
     const owner = this.registry, editor = this.editor
     if (!owner || !editor) return
+    const viewportOffset = this.caretViewportOffset()
     const result = await getWritingHistory(owner)[redo ? 'redo' : 'undo']()
     if (result.status === 'blocked') this.callbacks.error(result.reason ?? 'writing.historyBlocked')
-    else if (this.editor === editor && this.registry === owner && result.selection) editor.restoreWritingSelection(result.selection)
+    else if (!result.selection) return
+    else if (this.editor === editor && this.registry === owner &&
+        this.references.has(result.selection.focus.sceneId) &&
+        editor.getWritingSceneRoot(result.selection.focus.sceneId)?.isConnected) {
+      editor.restoreWritingSelection(result.selection)
+    }
+    // A structural step replaced the workspace, or the undone/redone scene is outside the mounted scope; navigate to it.
+    else returnToWritingHistoryPosition(this.paneId, { selection: result.selection, viewportOffset })
+  }
+  /** How far below the top of the view the caret stands, while the view shows it. */
+  private caretViewportOffset(): number | undefined {
+    const selection = this.editor?.getWritingSelection()
+    const viewport = this.editor?.document.getElementById('editor-wrapper')?.getBoundingClientRect()
+    const caret = selection && this.pointBounds(selection.focus)
+    if (!viewport || !caret?.height || caret.bottom <= viewport.top || caret.top >= viewport.bottom) return undefined
+    return caret.top - viewport.top
   }
   requestStructure(command: unknown): void {
     if (command !== 'sceneBreak' && command !== 'chapterHeading' && command !== 'insertChapter') return
@@ -411,6 +443,8 @@ export class WritingPaneController implements WritingFrameAdapter {
     this.annotationRefresh = null
     this.unregisterNavigation?.()
     this.unregisterNavigation = null
+    this.unreceiveHistory?.()
+    this.unreceiveHistory = null
     this.editor = null
     this.activation++
   }

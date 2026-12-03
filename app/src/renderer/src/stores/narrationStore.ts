@@ -3,6 +3,9 @@ import { rpc } from '../rpc/client'
 import { type NarrationBook, type NarrationCast, type VoiceScope, type SystemVoice, type VoiceEngine, type VoiceBrief, type DesignedVoice, type AuditionClip, NARRATOR, type SegmentRef, type NarrationState } from './narrationTypes'
 import { flatten, performedReading, spokenReading, beginNarrationPlayback, isNarrationPlaybackCurrent, invalidateNarrationPlayback, stopNarrationAudio } from './narrationPlayback'
 
+/** Monotonic generation guarding play() against rapid double-click and play-vs-stop races. */
+let playIntent = 0
+
 export const useNarrationStore = create<NarrationState>((set, get) => ({
   narratorVoiceId: null,
   members: [],
@@ -343,10 +346,21 @@ export const useNarrationStore = create<NarrationState>((set, get) => ({
     const reading = get().reading
     if (reading.length === 0) return
 
+    const intent = ++playIntent
     // Awaited. narration/renderStop deliberately skips the request queue so
     // that Stop is immediate, and a Play that fires it and moved on would be
     // racing its own stop.
-    await get().stopAsync()
+    invalidateNarrationPlayback()
+    set({ speaking: null, preparing: false })
+    stopNarrationAudio()
+    await Promise.allSettled([
+      rpc.request('voices/stop'),
+      rpc.request('narration/renderStop')
+    ])
+    set({ rendering: [] })
+    // Another Play or Stop arrived while awaiting the previous stop.
+    if (intent !== playIntent) return
+
     const token = beginNarrationPlayback()
     const performed = get().engines.some((e) => e.isReady)
 
@@ -365,6 +379,7 @@ export const useNarrationStore = create<NarrationState>((set, get) => ({
   },
 
   stopAsync: async () => {
+    playIntent++
     invalidateNarrationPlayback()
     set({ speaking: null })
     stopNarrationAudio()
@@ -389,6 +404,7 @@ export const useNarrationStore = create<NarrationState>((set, get) => ({
   },
 
   reset: () => {
+    playIntent++
     invalidateNarrationPlayback()
     stopNarrationAudio()
     set({

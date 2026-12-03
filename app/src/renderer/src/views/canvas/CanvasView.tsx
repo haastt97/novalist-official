@@ -3,12 +3,23 @@ import { FileUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { InputDialog } from '../../shell/InputDialog'
 import './canvas.css'
 import { useCanvasView, type CanvasViewState } from './canvasModel'
+import type { CanvasOwnerScope } from './canvasState'
 import { CanvasLines, CanvasConnectorLabels, CanvasCards } from './CanvasSurface'
 import { useContentTransition } from '../../shell/useContentTransition'
 import { MotionPresence } from '../../shell/MotionPresence'
+import { useProjectStore } from '../../stores/projectStore'
 
 export function CanvasView(): React.JSX.Element {
-  const model = useCanvasView()
+  const projectPath = useProjectStore((s) => s.projectPath)
+  const bookId = useProjectStore((s) => s.activeBookId)
+  const draftId = useProjectStore((s) => s.activeDraftId)
+  const epoch = useProjectStore((s) => s.workspaceEpoch)
+  const scopeKey = `${projectPath ?? ''}|${bookId ?? ''}|${draftId ?? ''}|${epoch}`
+  return <BookCanvasView key={scopeKey} scope={{ projectPath, bookId, draftId, epoch }} />
+}
+
+function BookCanvasView({ scope }: { scope: CanvasOwnerScope }): React.JSX.Element {
+  const model = useCanvasView(scope)
   const {
     canvas,
     t,

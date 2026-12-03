@@ -3,32 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parseExpression } from '@babel/parser'
 import { createInstance } from 'i18next'
+import { assertUniqueKeys, flatten, localeUrl, placeholders, readLocale } from './locale-test-support.mjs'
 import { loadRendererSource } from './renderer-source-loader.mjs'
-
-const localeUrl = language => new URL(`../src/renderer/src/locales/${language}.json`, import.meta.url)
-const readLocale = language => JSON.parse(readFileSync(localeUrl(language), 'utf8'))
-
-function flatten(value, prefix = '') {
-  return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => {
-    const path = prefix ? `${prefix}.${key}` : key
-    return child && typeof child === 'object' && !Array.isArray(child)
-      ? Object.entries(flatten(child, path))
-      : [[path, child]]
-  }))
-}
-
-function assertUniqueKeys(node, path = '') {
-  if (node.type !== 'ObjectExpression') return
-  const keys = new Set()
-  for (const property of node.properties) {
-    const key = property.key.value
-    assert.equal(keys.has(key), false, `Duplicate locale key: ${path}.${key}`)
-    keys.add(key)
-    assertUniqueKeys(property.value, `${path}.${key}`)
-  }
-}
-
-const placeholders = text => [...new Set(text.match(/\{\{\w+\}\}|\{\d+\}/g) ?? [])].sort()
 
 test('Arabic is valid UTF-8 JSON without duplicate keys or damaged text', () => {
   const source = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(localeUrl('ar')))

@@ -12,7 +12,7 @@ namespace Novalist.Core.Services;
 /// </summary>
 public sealed class ArchiveService : IArchiveService
 {
-    public Task<int> CreateFromDirectoryAsync(
+    public async Task<int> CreateFromDirectoryAsync(
         string sourceDirectory,
         string destinationZipPath,
         IReadOnlyCollection<string> excludedDirectoryNames)
@@ -34,7 +34,15 @@ public sealed class ArchiveService : IArchiveService
                 foreach (var file in EnumerateFiles(sourceDirectory, excluded))
                 {
                     var relative = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
-                    zip.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
+                    await FileService.RunWithFileGateAsync(file, async () =>
+                    {
+                        await using var source = new FileStream(
+                            file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        var entry = zip.CreateEntry(relative, CompressionLevel.Optimal);
+                        await using var destination = entry.Open();
+                        await source.CopyToAsync(destination);
+                        return true;
+                    });
                     written++;
                 }
             }
@@ -42,7 +50,7 @@ public sealed class ArchiveService : IArchiveService
         }
         finally { File.Delete(temporary); }
 
-        return Task.FromResult(written);
+        return written;
     }
 
     public Task<int> ExtractToDirectoryAsync(string zipPath, string destinationDirectory)
@@ -65,10 +73,12 @@ public sealed class ArchiveService : IArchiveService
                 var target = Path.GetFullPath(Path.Combine(destinationDirectory, name));
                 var root = Path.GetFullPath(destinationDirectory);
 
-                // Refuse entries that would escape the destination (zip slip).
+                // Refuse entries that would escape the destination (zip slip),
+                // or target .git even via Windows trailing-dot/space normalization.
                 if (!target.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar,
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
-                    name.Split('/').Any(p => p == ".." || p.Equals(".git", StringComparison.OrdinalIgnoreCase)) ||
+                    HasUnsafeSegment(name) ||
+                    HasUnsafeSegment(Path.GetRelativePath(root, target).Replace('\\', '/')) ||
                     name.Contains(':') || (entry.ExternalAttributes >> 16 & 0xf000) == 0xa000)
                 {
                     if (strict) throw new InvalidDataException("The backup contains an unsafe file path.");
@@ -86,6 +96,10 @@ public sealed class ArchiveService : IArchiveService
 
         return restored;
     }
+
+    private static bool HasUnsafeSegment(string slashPath) =>
+        slashPath.Split('/').Any(p =>
+            p == ".." || p.TrimEnd('.', ' ').Equals(".git", StringComparison.OrdinalIgnoreCase));
 
     public async Task RestoreProjectAsync(string zipPath, string destinationDirectory, bool replaceExisting)
     {
@@ -128,12 +142,23 @@ public sealed class ArchiveService : IArchiveService
                 var target = Path.Combine(destination, relative);
                 // aislop-ignore-next-line ai-slop/csharp-null-forgiving -- target is an extracted child path underneath the destination directory, so its parent exists as a path.
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                FileService.ClearReadOnly(target);
                 await FileService.CopyFileAsync(Path.Combine(staging, relative), target);
             }
             // Reconciliation treats surviving scene files as new external edits.
             // Remove them only once every archived file has been written successfully.
             foreach (var file in existing)
-                if (!restored.Contains(Path.GetRelativePath(destination, file))) File.Delete(file);
+            {
+                if (!restored.Contains(Path.GetRelativePath(destination, file)))
+                {
+                    await FileService.RunWithFileGateAsync(file, () =>
+                    {
+                        FileService.ClearReadOnly(file);
+                        File.Delete(file);
+                        return Task.FromResult(true);
+                    });
+                }
+            }
             foreach (var directory in directories.OrderByDescending(d => d.Length))
                 if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
         }
@@ -169,6 +194,8 @@ public sealed class ArchiveService : IArchiveService
             throw new IOException("Cannot back up linked project folders.");
         foreach (var file in Directory.EnumerateFiles(current))
         {
+            if (IsTemporarySaveFile(file))
+                continue;
             if (new FileInfo(file).LinkTarget != null)
                 throw new IOException("Cannot back up linked project files.");
             yield return file;
@@ -183,5 +210,12 @@ public sealed class ArchiveService : IArchiveService
             foreach (var file in EnumerateFiles(dir, excluded))
                 yield return file;
         }
+    }
+
+    private static bool IsTemporarySaveFile(string file)
+    {
+        var name = Path.GetFileName(file);
+        return name.StartsWith(".novalist-save-", StringComparison.OrdinalIgnoreCase) &&
+            name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
     }
 }

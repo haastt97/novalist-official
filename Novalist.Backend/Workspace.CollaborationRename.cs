@@ -51,7 +51,8 @@ public sealed partial class Workspace
             var field = RequireSharedField(sharedSession, binding.ItemId, Guid.NewGuid());
             if (RenamedReferenceValue(binding, await field.Fields.ReadAsync(binding.ItemId, ct), rename) is null) continue;
             await RequireEditableSharedFieldAsync(sharedSession, binding.ItemId, field.Lease.LeaseId);
-            var focused = await field.Fields.AcquireAsync(field.Lease, ct);
+            var lease = field.Lease with { AcquireBefore = (await field.Session.CreateFieldRequestAsync(binding.ItemId, ct)).AcquireBefore };
+            var focused = await field.Fields.AcquireAsync(lease, ct);
             if (!focused.Lease.Acquired)
             {
                 var participants = CollaborationParticipants(sharedSession);
@@ -59,7 +60,7 @@ public sealed partial class Workspace
                 throw new InvalidOperationException(writer is null ? "A reference to this entry is being edited. Retry the rename after the field is released."
                     : $"{writer} is editing a reference to this entry. Retry the rename after the field is released.");
             }
-            acquired.Add(new(field.Lease, RenamedReferenceValue(binding, focused.Value, rename) ?? focused.Value));
+            acquired.Add(new(lease, RenamedReferenceValue(binding, focused.Value, rename) ?? focused.Value));
         }
     }
 
@@ -77,11 +78,28 @@ public sealed partial class Workspace
         var changed = false;
         foreach (var relationship in relationships.OfType<JsonObject>())
         {
-            if (relationship["target"]?.GetValue<string>() != rename.Previous) continue;
-            relationship["target"] = rename.Next;
+            if (RenamedRelationshipTarget(relationship["target"]?.GetValue<string>(), rename.Previous, rename.Next) is not { } updated) continue;
+            relationship["target"] = updated;
             changed = true;
         }
         return changed ? relationships.ToJsonString() : null;
+    }
+
+    private static string? RenamedRelationshipTarget(string? target, string previous, string next)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return null;
+        var trimmed = target.Trim();
+        if (string.Equals(trimmed, previous, StringComparison.OrdinalIgnoreCase)) return next;
+        if (!trimmed.Contains(',', StringComparison.Ordinal)) return null;
+        var parts = trimmed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var changed = false;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!string.Equals(parts[i], previous, StringComparison.OrdinalIgnoreCase)) continue;
+            parts[i] = next;
+            changed = true;
+        }
+        return changed ? string.Join(", ", parts) : null;
     }
 
     private async Task<SharedRename?> SharedRenameAsync(SharedFieldBinding binding, string value)

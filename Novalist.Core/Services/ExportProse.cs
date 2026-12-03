@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Novalist.Core.Utilities;
 
@@ -7,6 +8,17 @@ namespace Novalist.Core.Services;
 /// <summary>Parses stored prose into the shared blocks consumed by document writers.</summary>
 internal static partial class ExportProse
 {
+    private static readonly ConditionalWeakTable<ExportBlock, string> BlockDirections = new();
+
+    /// <summary>Per-paragraph text direction ("rtl" or "ltr") when explicitly set on the block.</summary>
+    internal static string? GetDirection(this ExportBlock block)
+        => BlockDirections.TryGetValue(block, out var dir) ? dir : null;
+
+    internal static string? ExtractDirection(string attrs)
+    {
+        var dir = HtmlAttribute(attrs, "dir").Trim().ToLowerInvariant();
+        return dir is "rtl" or "ltr" ? dir : null;
+    }
     // ─── HTML Processing ─────────────────────────────────────────────
 
     /// <summary>
@@ -86,11 +98,15 @@ internal static partial class ExportProse
                 || segments.All(s => string.IsNullOrWhiteSpace(s.Text) && s.FootnoteText == null))
                 continue;
 
-            blocks.Add(tag == "li"
+            var blockAttrs = match.Groups["attrs"].Value;
+            var block = tag == "li"
                 // A stray li outside any list still reads as a bullet rather
                 // than silently becoming body text.
                 ? new ExportBlock(segments, null, listKind == ListKind.None ? ListKind.Bullet : listKind)
-                : new ExportBlock(segments, ExtractStyleClass(match.Groups["attrs"].Value), ListKind.None));
+                : new ExportBlock(segments, ExtractStyleClass(blockAttrs), ListKind.None);
+            if (ExtractDirection(blockAttrs) is { } direction)
+                BlockDirections.Add(block, direction);
+            blocks.Add(block);
         }
 
         return blocks;
@@ -185,14 +201,40 @@ internal static partial class ExportProse
                 continue;
             }
 
+            var style = HtmlAttribute(tag, "style");
+            var (styleBold, styleItalic, styleStrike) = style.Length > 0
+                ? ParseInlineStyle(style)
+                : (false, false, false);
+
             ParseInlineRecursive(
                 innerContent,
-                bold || tagName is "b" or "strong",
-                italic || tagName is "i" or "em",
+                bold || styleBold || tagName is "b" or "strong",
+                italic || styleItalic || tagName is "i" or "em",
                 segments,
                 footnotes,
-                strike || tagName is "s" or "strike" or "del");
+                strike || styleStrike || tagName is "s" or "strike" or "del");
         }
+    }
+
+    private static (bool Bold, bool Italic, bool Strike) ParseInlineStyle(string style)
+    {
+        bool bold = false, italic = false, strike = false;
+        foreach (var part in style.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var colon = part.IndexOf(':');
+            if (colon <= 0) continue;
+            var prop = part[..colon].Trim();
+            var val = part[(colon + 1)..].Trim();
+            if (prop == "font-weight" && (val is "bold" or "bolder"
+                || (int.TryParse(val, out var weight) && weight >= 600)))
+                bold = true;
+            else if (prop == "font-style" && val is "italic" or "oblique")
+                italic = true;
+            else if (prop is "text-decoration" or "text-decoration-line"
+                && val.Contains("line-through", StringComparison.Ordinal))
+                strike = true;
+        }
+        return (bold, italic, strike);
     }
 
     // The trailing `return -1` after the loop is compiler-required but
@@ -288,6 +330,9 @@ internal static partial class ExportProse
     [GeneratedRegex(@"^\s*<(?:p|div|figure|blockquote|ul|ol|h[1-6])\b", RegexOptions.IgnoreCase)]
     private static partial Regex LeadingBlockTagRegex();
 
+    internal static bool IsHtmlContent(string content)
+        => LeadingBlockTagRegex().IsMatch(content);
+
     /// <summary>
     /// Strip all HTML tags and decode entities.
     /// </summary>
@@ -297,6 +342,26 @@ internal static partial class ExportProse
         var text = Regex.Replace(html, "<[^>]+>", string.Empty);
         return WebUtility.HtmlDecode(text);
     }
+
+    /// <summary>
+    /// Converts section HTML into clean plain text with line breaks where
+    /// block boundaries sat, without leaving raw HTML tags behind.
+    /// </summary>
+    internal static string StripSectionHtml(string html)
+    {
+        if (string.IsNullOrEmpty(html)) return string.Empty;
+        var broken = SectionBreakTagRegex().Replace(html, "\n");
+        var stripped = StripHtml(broken)
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n');
+        return ExcessNewlinesRegex().Replace(stripped, "\n\n").Trim();
+    }
+
+    [GeneratedRegex(@"<br\s*/?>|</(?:p|div|li|tr|h[1-6])\s*>", RegexOptions.IgnoreCase)]
+    private static partial Regex SectionBreakTagRegex();
+
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex ExcessNewlinesRegex();
 
     // ─── Normseiten (German standard pages) ──────────────────────────
 

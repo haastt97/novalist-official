@@ -30,7 +30,8 @@ export class WorkspaceWindows {
   constructor(
     private readonly router: BackendRouter,
     private readonly timeout = 15_000,
-    private readonly onFailure?: (error: string) => void
+    private readonly onFailure?: (error: string) => void,
+    private readonly resumeTimeout = timeout
   ) {}
 
   register(owner: number, window: WorkspaceWindow): void {
@@ -117,9 +118,9 @@ export class WorkspaceWindows {
     return true
   }
 
-  private wait(owner: number, event: WorkspaceEvent, token: string): Promise<void> {
+  private wait(owner: number, event: WorkspaceEvent, token: string, timeout = this.timeout): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => finish(new Error('A workspace window did not respond.')), this.timeout)
+      const timer = setTimeout(() => finish(new Error('A workspace window did not respond.')), timeout)
       const finish = (error?: Error): void => {
         clearTimeout(timer)
         if (this.acknowledgements.get(owner)?.token === token) this.acknowledgements.delete(owner)
@@ -181,7 +182,7 @@ export class WorkspaceWindows {
       await this.router.request('workspace/applied', [snapshot.token])
       if (this.transition !== snapshot.token || revision !== this.revision) return
       await Promise.all([...this.windows.keys()].map((owner) => this.wait(owner,
-        { phase: 'resumed', token: snapshot.token, epoch: snapshot.epoch }, snapshot.token)))
+        { phase: 'resumed', token: snapshot.token, epoch: snapshot.epoch }, snapshot.token, this.resumeTimeout)))
       if (this.transition !== snapshot.token || revision !== this.revision) return
       this.router.releaseClientReplies()
     } catch {

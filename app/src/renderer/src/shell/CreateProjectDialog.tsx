@@ -8,6 +8,14 @@ import { SnowflakeSetup } from './SnowflakeSetup'
 import { useDialogAutoFocus } from './useDialogKeyboard'
 import { dismissOnAndroidBack } from '../mobile/backEvents'
 
+const BUILTIN_TEMPLATE_KEYS: Record<string, { name: string; description: string }> = {
+  blank: { name: 'welcome.templates.blank.name', description: 'welcome.templates.blank.description' },
+  'three-act': { name: 'welcome.templates.threeAct.name', description: 'welcome.templates.threeAct.description' },
+  'save-the-cat': { name: 'welcome.templates.saveTheCat.name', description: 'welcome.templates.saveTheCat.description' },
+  'hero-journey': { name: 'welcome.templates.heroJourney.name', description: 'welcome.templates.heroJourney.description' },
+  'non-fiction': { name: 'welcome.templates.nonFiction.name', description: 'welcome.templates.nonFiction.description' }
+}
+
 /**
  * New-project dialog on the start screen: name, first book, parent folder,
  * and an optional project structure template (Blank, Three-Act, ...).
@@ -130,11 +138,14 @@ export function CreateProjectDialog({ onClose }: { onClose: () => void }): React
               value={templateId}
               onChange={(e) => setTemplateId(e.target.value)}
             >
-              {templates.map((tpl) => (
-                <option key={tpl.id} value={tpl.id} title={tpl.description}>
-                  {tpl.name}
-                </option>
-              ))}
+              {templates.map((tpl) => {
+                const keys = BUILTIN_TEMPLATE_KEYS[tpl.id]
+                return (
+                  <option key={tpl.id} value={tpl.id} title={keys ? t(keys.description) : tpl.description}>
+                    {keys ? t(keys.name) : tpl.name}
+                  </option>
+                )
+              })}
             </select>
           </>
         )}

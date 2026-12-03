@@ -7,6 +7,8 @@ export type PendingWriteFlusher = () => void | Promise<void>
 export type PendingWriteKey = string
 
 const flushers = new Set<PendingWriteFlusher>()
+/** The key prefix a flusher writes under, for the surfaces that declared one. */
+const flusherScopes = new Map<PendingWriteFlusher, PendingWriteKey>()
 const captures = new Set<() => void>()
 type RetainedWrite = {
   key: PendingWriteKey
@@ -23,10 +25,23 @@ const writeVersions = new Map<PendingWriteKey, number>()
  */
 const writeTails = new Map<PendingWriteKey, Promise<void>>()
 
-export function registerPendingWrite(flusher: PendingWriteFlusher, capture?: () => void): () => void {
+/**
+ * `scope` is the prefix of the keys this surface writes under. Naming it lets
+ * a reader that depends on those writes wait for them alone.
+ */
+export function registerPendingWrite(
+  flusher: PendingWriteFlusher,
+  capture?: () => void,
+  scope?: PendingWriteKey
+): () => void {
   flushers.add(flusher)
   if (capture) captures.add(capture)
-  return () => { flushers.delete(flusher); if (capture) captures.delete(capture) }
+  if (scope) flusherScopes.set(flusher, scope)
+  return () => {
+    flushers.delete(flusher)
+    flusherScopes.delete(flusher)
+    if (capture) captures.delete(capture)
+  }
 }
 
 /** Copies live prose into its existing dirty buffer while transport is paused.
@@ -103,17 +118,30 @@ export function persistPendingWrite(
   return runRetainedWrite(replaceRetainedWrite(key, flusher))
 }
 
-export async function flushPendingWrites(): Promise<void> {
+/**
+ * Writes everything the renderer still holds, or, given a scope, only what the
+ * surfaces registered under that key prefix hold. A scoped flush is for a
+ * reader: whatever it is about to ask the backend for was changed by those
+ * writes and by no others, so it has no business forcing the rest to save.
+ */
+export async function flushPendingWrites(scope?: PendingWriteKey): Promise<void> {
   // A snapshot lets a flusher trigger a render/unmount without changing which
   // callbacks this pass owes an acknowledgement from.
+  const owed = [...flushers].filter(
+    (flush) => scope === undefined || flusherScopes.get(flush) === scope
+  )
   const results = await Promise.allSettled(
-    [...flushers].map((flush) => Promise.resolve().then(() => flush()))
+    owed.map((flush) => Promise.resolve().then(() => flush()))
   )
   // A registered flusher can unmount a child and create a retained write. Keep
   // draining snapshots until every such write has acknowledged persistence.
-  while (retainedWrites.size > 0) {
+  for (;;) {
+    const retained = [...retainedWrites.values()].filter(
+      (write) => scope === undefined || write.key.startsWith(scope)
+    )
+    if (retained.length === 0) break
     const retainedResults = await Promise.allSettled(
-      [...retainedWrites.values()].map((write) => runRetainedWrite(write))
+      retained.map((write) => runRetainedWrite(write))
     )
     results.push(...retainedResults)
     if (retainedResults.some((result) => result.status === 'rejected')) break

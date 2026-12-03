@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Download, Pencil, Plus, Trash2, Upload, Wand2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
-import { useProjectStore, type ProjectStateDto } from '../../stores/projectStore'
+import { useBookScope, useProjectStore, type ProjectStateDto } from '../../stores/projectStore'
 import { StructureEditor } from './StructureEditor'
 import './structure.css'
 
@@ -34,6 +34,13 @@ interface StructureTemplate {
  *  precise instruments, and flagging a four-point drift would cry wolf. */
 const DRIFT_TOLERANCE = 8
 
+const BUILTIN_STRUCTURE_KEYS: Record<string, { name: string; description: string }> = {
+  'three-act': { name: 'structure.templates.threeAct.name', description: 'structure.templates.threeAct.description' },
+  'save-the-cat': { name: 'structure.templates.saveTheCat.name', description: 'structure.templates.saveTheCat.description' },
+  'hero-journey': { name: 'structure.templates.heroJourney.name', description: 'structure.templates.heroJourney.description' },
+  'seven-point': { name: 'structure.templates.sevenPoint.name', description: 'structure.templates.sevenPoint.description' }
+}
+
 /**
  * The story structure the book is written against, beat by beat.
  *
@@ -52,6 +59,9 @@ export function StructurePanel({ onTemplatesChanged }: {
   const [beats, setBeats] = useState<StructureBeat[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const chapters = useProjectStore((s) => s.chapters)
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
 
   const load = useCallback(async () => {
     const available = await rpc.request<StructureTemplate[]>('structure/templates')
@@ -62,13 +72,14 @@ export function StructurePanel({ onTemplatesChanged }: {
   }, [onTemplatesChanged])
 
   useEffect(() => {
+    setEditing(null)
     void load()
-  }, [load])
+  }, [load, scope])
 
   // Word counts move as the writer works, so the positions follow the binder.
   useEffect(() => {
     void rpc.request<StructureBeat[]>('structure/beats').then(setBeats)
-  }, [chapters])
+  }, [chapters, scope])
 
   const choose = async (id: string): Promise<void> => {
     setTemplateId(id)
@@ -141,11 +152,18 @@ export function StructurePanel({ onTemplatesChanged }: {
           onChange={(e) => void choose(e.target.value)}
         >
           <option value="">{t('structure.none')}</option>
-          {templates.map((template) => (
-            <option key={template.id} value={template.id}>
-              {template.displayName} ({template.beatCount})
-            </option>
-          ))}
+          {templates.map((template) => {
+            const keys = !template.isCustom ? BUILTIN_STRUCTURE_KEYS[template.id] : undefined
+            return (
+              <option
+                key={template.id}
+                value={template.id}
+                title={keys ? t(keys.description) : template.description}
+              >
+                {keys ? t(keys.name) : template.displayName} ({template.beatCount})
+              </option>
+            )
+          })}
         </select>
         {beats.length > 0 && unfilled > 0 && (
           <button className="dialog-button" onClick={() => void fillGaps()}>
@@ -201,8 +219,8 @@ export function StructurePanel({ onTemplatesChanged }: {
 
       {beats.length === 0 && <p className="settings-hint">{t('structure.pickOne')}</p>}
 
-      {beats.map((beat) => (
-        <div key={beat.key} className={`structure-beat${beat.isFilled ? '' : ' unfilled'}`}>
+      {beats.map((beat, index) => (
+        <div key={`${beat.key}-${index}`} className={`structure-beat${beat.isFilled ? '' : ' unfilled'}`}>
           <div className="structure-beat-head">
             <span className="structure-beat-title">{beat.title}</span>
             {beat.targetPercent > 0 && (

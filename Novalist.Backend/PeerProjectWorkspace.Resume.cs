@@ -8,7 +8,7 @@ namespace Novalist.Backend;
 
 internal sealed partial class PeerProjectWorkspace
 {
-    private sealed record SavedConnection(string ProjectIdentity, string Link, string? Name = null, DateTimeOffset LastUsed = default);
+    private sealed record SavedConnection(string ProjectIdentity, string Link, string? Name = null, DateTimeOffset LastUsed = default, string? Root = null);
 
     internal async Task<SavedHostedProjectDto?> SavedAsync()
     {
@@ -29,23 +29,44 @@ internal sealed partial class PeerProjectWorkspace
         return await JoinAsync(invitation.Server, saved.Link, root, ct, name ?? saved.Name);
     }
 
-    private Task RememberAsync(RelayPeerInvitation invitation, string root, string name, CancellationToken ct) =>
-        credentials.WriteAsync(ConnectionKey(root), JsonSerializer.Serialize(new SavedConnection(ProjectIdentity(root), invitation.ToLink(), name, DateTimeOffset.UtcNow)), ct);
+    private async Task RememberAsync(RelayPeerInvitation invitation, string root, string name, CancellationToken ct)
+    {
+        var projectId = await ProjectIdentityAsync(root);
+        var payload = JsonSerializer.Serialize(new SavedConnection(projectId, invitation.ToLink(), name, DateTimeOffset.UtcNow, root));
+        await credentials.WriteAsync(ConnectionKey(root), payload, ct);
+        await credentials.WriteAsync(ProjectConnectionKey(projectId), payload, ct);
+    }
 
     private async Task<SavedConnection?> SavedConnectionAsync(string root, CancellationToken ct)
     {
+        var projectId = await ProjectIdentityAsync(root);
         var json = await credentials.ReadAsync(ConnectionKey(root), ct);
-        if (json is null) return null;
-        var saved = JsonSerializer.Deserialize<SavedConnection>(json)
-            ?? throw new InvalidDataException("The saved live host connection is incomplete.");
-        if (saved.ProjectIdentity != ProjectIdentity(root))
-            throw new InvalidDataException("The saved connection belongs to a different local project.");
-        return saved;
+        if (json is not null)
+        {
+            var saved = JsonSerializer.Deserialize<SavedConnection>(json)
+                ?? throw new InvalidDataException("The saved live host connection is incomplete.");
+            if (saved.ProjectIdentity != projectId)
+                throw new InvalidDataException("The saved connection belongs to a different local project.");
+            return saved;
+        }
+        var relocatedJson = await credentials.ReadAsync(ProjectConnectionKey(projectId), ct);
+        if (relocatedJson is null) return null;
+        var relocated = JsonSerializer.Deserialize<SavedConnection>(relocatedJson);
+        if (relocated is null || relocated.ProjectIdentity != projectId
+            || (!string.IsNullOrEmpty(relocated.Root) && await workspace.FileService.DirectoryExistsAsync(relocated.Root)))
+            return null;
+        var migrated = relocated with { Root = root };
+        var migratedJson = JsonSerializer.Serialize(migrated);
+        await credentials.WriteAsync(ConnectionKey(root), migratedJson, ct);
+        await credentials.WriteAsync(ProjectConnectionKey(projectId), migratedJson, ct);
+        if (!string.IsNullOrEmpty(relocated.Root))
+            await credentials.RemoveAsync(ConnectionKey(relocated.Root), ct);
+        return migrated;
     }
 
-    private static string ProjectIdentity(string root)
+    private async Task<string> ProjectIdentityAsync(string root)
     {
-        using var metadata = JsonDocument.Parse(File.ReadAllBytes(SharedProjectPath.Resolve(root, ".novalist/project.json")));
+        using var metadata = JsonDocument.Parse(await workspace.FileService.ReadBytesAsync(SharedProjectPath.Resolve(root, ".novalist/project.json")));
         return metadata.RootElement.GetProperty("id").GetString() ?? throw new InvalidDataException("The project identity is missing.");
     }
 
@@ -55,5 +76,8 @@ internal sealed partial class PeerProjectWorkspace
         if (OperatingSystem.IsWindows()) canonical = canonical.ToUpperInvariant();
         return "relay-session:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
+
+    private static string ProjectConnectionKey(string projectId) =>
+        "relay-session-id:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(projectId)));
 }
 #endif

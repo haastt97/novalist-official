@@ -102,6 +102,7 @@ While browsing **Your bookshelf**, press `/` to focus search. This shortcut leav
 
 ## Notes
 
+- With the caret in scene prose, `Tab` inserts a manual indent. When a completion, mention, or slash menu is open, `Tab` accepts its highlighted item.
 - **Reopen the main window** is in the Window menu, named after the app, and carries no gesture. On macOS, closing the last window leaves Novalist running; use the menu item, or click the dock icon, to bring the project back.
 - Shortcuts shown beside a menu item are **displayed, not registered by the menu**: the app itself listens for every gesture, including inside the editor, so a shortcut you rebind takes effect everywhere at once.
 - In text fields, gestures with `Ctrl` (or `Cmd`) and function keys such as `F11` remain available. Plain typing and `Alt` combinations stay with the field. The scene editor also forwards application shortcuts while preserving its normal text-editing keys.

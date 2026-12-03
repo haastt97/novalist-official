@@ -19,11 +19,14 @@ public sealed partial class Workspace
         foreach (var target in result.Changed)
         {
             var path = SharedEntityPath(target);
-            var counterpart = ActiveFieldBindings.Single(other => other.Metadata?.Kind == "codex" && other.Path == path && other.Key == "relationships");
+            var counterpart = ActiveFieldBindings.FirstOrDefault(other => other.Metadata?.Kind == "codex" && other.Path == path && other.Key == "relationships");
+            if (counterpart is null) continue;
             await AcquireMetadataWriteAsync(counterpart, acquired, current =>
             {
                 target.Relationships = current?.Deserialize<List<EntityRelationship>>(options) ?? [];
-                RelationshipWriter.Apply(subject, subject.DisplayName, rows, [target]);
+                // Against every entry again, not this one alone: which entries
+                // a name means depends on who else is called that.
+                RelationshipWriter.Apply(subject, subject.DisplayName, rows, entities);
                 return JsonSerializer.SerializeToNode(target.Relationships);
             }, ct);
         }

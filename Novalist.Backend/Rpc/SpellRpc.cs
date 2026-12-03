@@ -37,7 +37,7 @@ public sealed class SpellRpc
         if (clean.Length == 0) return [.. Words];
         if (Words.Contains(clean, StringComparer.Ordinal)) return [.. Words];
 
-        Words.Add(clean);
+        _workspace.Settings.Settings.SpellCheckCustomWords = [.. Words, clean];
         await _workspace.Settings.SaveAsync();
         return [.. Words];
     }
@@ -93,9 +93,11 @@ public sealed class SpellRpc
     [JsonRpcMethod("spell/removeWord")]
     public async Task<string[]> RemoveWordAsync(string word)
     {
-        if (Words.RemoveAll(w => string.Equals(w, word, StringComparison.Ordinal)) == 0)
+        var next = Words.Where(w => !string.Equals(w, word, StringComparison.Ordinal)).ToList();
+        if (next.Count == Words.Count)
             return [.. Words];
 
+        _workspace.Settings.Settings.SpellCheckCustomWords = next;
         await _workspace.Settings.SaveAsync();
         return [.. Words];
     }

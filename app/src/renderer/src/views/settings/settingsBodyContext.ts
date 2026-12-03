@@ -21,6 +21,7 @@ export interface SettingsBodyContext {
   resetUiScale(): void
   assetDirs: ReturnType<typeof assetDirectories>
   fontDatalist: ReactNode
+  fontHint: ReactNode
   systemVoices: { id: string; name: string; language: string }[]
   voices: SpeechSynthesisVoice[]
   writingLanguage: string

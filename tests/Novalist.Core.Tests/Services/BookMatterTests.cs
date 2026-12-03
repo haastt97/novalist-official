@@ -174,8 +174,8 @@ public class BookMatterTests : IDisposable
     [InlineData(BookMatterKind.Epilogue, "epilogue")]
     [InlineData(BookMatterKind.Afterword, "afterword")]
     [InlineData(BookMatterKind.Acknowledgments, "acknowledgments")]
-    [InlineData(BookMatterKind.AboutTheAuthor, "frontmatter")]
-    [InlineData(BookMatterKind.AlsoBy, "frontmatter")]
+    [InlineData(BookMatterKind.AboutTheAuthor, "backmatter")]
+    [InlineData(BookMatterKind.AlsoBy, "backmatter")]
     [InlineData(BookMatterKind.Custom, "frontmatter")]
     public async Task Epub_EveryKindMapsToAValidEpubType(BookMatterKind kind, string expected)
     {

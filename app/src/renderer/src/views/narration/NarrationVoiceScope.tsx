@@ -169,10 +169,11 @@ function placesIn(book: NarrationBook | null): Place[] {
       at: { act: null, chapter: chapter.guid, scene: null }
     })
     for (const scene of chapter.scenes) {
+      const displayTitle = scene.sceneTitle.trim().length > 0 ? scene.sceneTitle : scene.sceneId
       places.push({
-        id: `scene:${chapter.guid}:${scene.sceneTitle}`,
-        label: `${chapter.title} — ${scene.sceneTitle}`,
-        at: { act: null, chapter: chapter.guid, scene: scene.sceneTitle }
+        id: `scene:${chapter.guid}:${scene.sceneId}`,
+        label: `${chapter.title} — ${displayTitle}`,
+        at: { act: null, chapter: chapter.guid, scene: displayTitle }
       })
     }
   }

@@ -48,7 +48,7 @@ window.setSpellingSuggestions = function (word, suggestions) {
         + window.escapeAttr(word) + '"><span>'
         + window.escapeHtml(window.NovalistEditorState.contextMenuLabels.addToDictionary || 'Add to Dictionary')
         + '</span></div>');
-    rows.push('<div class="cm-separator"></div>');
+    rows.push('<div class="cm-separator cm-spelling"></div>');
 
     window.NovalistEditorState.contextMenu.insertAdjacentHTML('afterbegin', rows.join(''));
 };

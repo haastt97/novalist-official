@@ -58,7 +58,7 @@ public partial class EntityService
             results.AddRange((await _files.GetFilesAsync(wbImageDir, recursive: true).ConfigureAwait(false))
                 .Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
                 .Select(f => Path.Combine(Project.WorldBibleFolder,
-                    Path.GetRelativePath(WorldBibleRoot, f).Replace('\\', '/'))));
+                    Path.GetRelativePath(WorldBibleRoot, f)).Replace('\\', '/')));
         }
 
         return results.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();

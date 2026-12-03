@@ -9,22 +9,23 @@ export function matchesAny(role: string, keywords: Set<string>): boolean {
   return false
 }
 
-export function characterNames(characters: GraphCharacter[]): Map<string, GraphCharacter> {
-  const byName = new Map<string, GraphCharacter>()
-  for (const c of characters) {
-    byName.set(c.displayName.toLowerCase(), c)
-    if (!byName.has(c.name.toLowerCase())) byName.set(c.name.toLowerCase(), c)
-  }
-  return byName
-}
-
-function resolveGraphEdges(characters: GraphCharacter[]): Edge[] {
-  const byName = characterNames(characters)
+/**
+ * Every tie between two of the given entries, as the backend resolved it.
+ *
+ * This used to match the row's text against the names on screen: first names
+ * counted, a comma made a list, and a name two entries shared went to
+ * whichever came first. The write-back read the same text as one whole name,
+ * so the canvas drew lines to entries the Codex had written nothing on. The
+ * rule now lives in one place and the row arrives with its targets named by
+ * id; a target that is not among the entries shown simply has no line.
+ */
+export function relationshipEdges(characters: GraphCharacter[]): Edge[] {
+  const shown = new Map(characters.map((c) => [c.id, c]))
   const edges: Edge[] = []
   for (const c of characters) {
     for (const rel of c.relationships) {
-      for (const targetName of rel.target.split(',')) {
-        const target = byName.get(targetName.trim().toLowerCase())
+      for (const id of rel.targetIds) {
+        const target = shown.get(id)
         if (target && target.id !== c.id)
           edges.push({ from: c, to: target, role: rel.role, category: rel.category ?? '' })
       }
@@ -58,14 +59,15 @@ function classifyFamilyEdges(edges: Edge[], byId: Map<string, GraphCharacter>, w
     const isChild = matchesAny(e.role, childWords)
     const isPartner = !isParent && !isChild && matchesAny(e.role, partnerWords)
     const isSibling = !isParent && !isChild && !isPartner && matchesAny(e.role, siblingWords)
-    // "role" reads as from's role toward to: from is to's <role>.
+    // A row names what the target is to this entry: on Liam, "mother -> Amy"
+    // means Amy (e.to) is Liam's (e.from) parent, matching layout.ts:parentMap.
     if (isParent) {
-      link(parentOf, e.to.id, e.from.id)
-      link(childrenOf, e.from.id, e.to.id)
-    }
-    if (isChild) {
       link(parentOf, e.from.id, e.to.id)
       link(childrenOf, e.to.id, e.from.id)
+    }
+    if (isChild) {
+      link(parentOf, e.to.id, e.from.id)
+      link(childrenOf, e.from.id, e.to.id)
     }
     if (isPartner) addPartner(e.from.id, e.to.id)
     if (isParent || isChild || isPartner || isSibling) {
@@ -132,7 +134,7 @@ export function graphTopology(characters: GraphCharacter[]): GraphTopology {
     matchesAny(role, childWords) ||
     matchesAny(role, partnerWords) ||
     matchesAny(role, siblingWords)
-  const edges = resolveGraphEdges(characters)
+  const edges = relationshipEdges(characters)
   const connectedIds = new Set<string>()
   for (const e of edges) {
     connectedIds.add(e.from.id)

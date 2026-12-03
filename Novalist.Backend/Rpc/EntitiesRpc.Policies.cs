@@ -35,6 +35,7 @@ public sealed partial class EntitiesRpc
     public async Task<AiPolicyDto> SetAiPolicyAsync(string type, string id, string inclusion, int[] hiddenSections)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
 
         entity.Ai = Enum.TryParse<Core.Models.AiInclusion>(inclusion, ignoreCase: true, out var parsed)
             ? parsed
@@ -79,6 +80,7 @@ public sealed partial class EntitiesRpc
         string type, string id, bool hidden, int[] hiddenSections)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
 
         entity.ReaderHidden = hidden;
         var withheld = (hiddenSections ?? []).ToHashSet();
@@ -120,6 +122,7 @@ public sealed partial class EntitiesRpc
         string type, string id, StateOverrideDto[] overrides)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
 
         entity.StateOverrides = [.. (overrides ?? [])
             .Select(o => new Core.Models.EntityStateOverride
@@ -202,6 +205,7 @@ public sealed partial class EntitiesRpc
         string[] exclusions, string[] ignoredSceneIds)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
 
         entity.Match = new Core.Models.EntityMatchSettings
         {

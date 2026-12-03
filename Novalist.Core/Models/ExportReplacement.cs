@@ -89,4 +89,42 @@ public static class ExportReplacements
         }
         return text;
     }
+
+    /// <summary>
+    /// Runs every enabled rule over HTML text nodes only, leaving tag names and
+    /// attribute values (such as image paths or style classes) untouched.
+    /// </summary>
+    public static string ApplyToHtml(string html, IEnumerable<ExportReplacement>? rules)
+    {
+        if (rules == null || string.IsNullOrEmpty(html)) return html;
+
+        var active = rules.Where(r => r.Enabled && !string.IsNullOrEmpty(r.Find))
+            .OrderBy(r => r.Order)
+            .ToList();
+        if (active.Count == 0) return html;
+
+        var sb = new System.Text.StringBuilder(html.Length);
+        var pos = 0;
+        while (pos < html.Length)
+        {
+            var tagStart = html.IndexOf('<', pos);
+            if (tagStart < 0)
+            {
+                sb.Append(Apply(html[pos..], active));
+                break;
+            }
+            if (tagStart > pos)
+                sb.Append(Apply(html[pos..tagStart], active));
+
+            var tagEnd = html.IndexOf('>', tagStart);
+            if (tagEnd < 0)
+            {
+                sb.Append(Apply(html[tagStart..], active));
+                break;
+            }
+            sb.Append(html, tagStart, tagEnd - tagStart + 1);
+            pos = tagEnd + 1;
+        }
+        return sb.ToString();
+    }
 }

@@ -155,9 +155,9 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  border-left: 2px solid var(--nl-border);
-  margin-left: var(--nl-space-sm);
-  padding-left: var(--nl-space-sm);
+  border-inline-start: var(--nl-space-hairline) solid var(--nl-border);
+  margin-inline-start: var(--nl-space-sm);
+  padding-inline-start: var(--nl-space-sm);
 }
 
 .git-commit-file {

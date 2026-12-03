@@ -30,6 +30,19 @@ public sealed partial class HostedProjectAccessStore
         return await ReadAsync(server, project, device, StorageKey(server, project, device.Id), ct);
     }
 
+    public async Task RemoveAsync(Uri server, Guid project, Guid deviceId, CancellationToken ct)
+    {
+        server = HostedProjectAccess.CanonicalServer(server);
+        var key = StorageKey(server, project, deviceId);
+        await gate.WaitAsync(ct);
+        try
+        {
+            await credentials.RemoveAsync(key, ct);
+            await credentials.RemoveAsync("project-anchor:" + key, ct);
+        }
+        finally { gate.Release(); }
+    }
+
     private async Task<HostedProjectAccess?> ReadAsync(Uri server, Guid project, DeviceIdentity device, string key, CancellationToken ct)
     {
         var json = await credentials.ReadAsync(key, ct);

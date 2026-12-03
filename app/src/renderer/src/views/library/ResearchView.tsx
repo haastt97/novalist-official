@@ -18,7 +18,7 @@ import './library.css'
 
 export function ResearchView(): React.JSX.Element {
   const model = useResearchModel()
-  const { saveError } = model
+  const { saveError, discardDraft } = model
   const { t, researchTab, setResearchTab, setItems, dragging, setDragging, handleDrop, create, importFile, setVaultOpen, search, setSearch, inboxCount, inboxOnly, setInboxOnly, filtered, selectedId, setSelectedId, isInbox, selected, fetchingTitle, fetchLinkTitle, setConfirmDelete, setFiling, markFiled, patchSelected, save, setLifecycle, removeTag, newTag, setNewTag, addTag, entityNames, unlinkEntity, linkEntity, allEntities, items, toggleRelated, confirmDelete, filing, fileAsNewEntity, fileIntoEntity, vaultOpen } = model
   const contentRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
@@ -135,9 +135,11 @@ export function ResearchView(): React.JSX.Element {
           message={selected.title}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
+            const id = selected.id
             setConfirmDelete(false)
+            discardDraft(id)
             void rpc
-              .request<ResearchItemDto[]>('research/delete', [selected.id])
+              .request<ResearchItemDto[]>('research/delete', [id])
               .then((updated) => {
                 setItems(updated)
                 setSelectedId(null)

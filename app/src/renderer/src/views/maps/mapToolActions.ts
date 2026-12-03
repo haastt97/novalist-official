@@ -79,9 +79,11 @@ export function useMapImages(context: MapImagesContext) {
       setImagePicker(
         imgs.map((img) => ({
           ...img,
+          path: img.path.replace(/\\/g, '/'),
           // The RPC's url is project-relative. Both the preview and the size
-          // probe need the project protocol; path stays book-relative for saving.
-          url: IMAGE_BASE_URL + img.url.split('/').map(encodeURIComponent).join('/')
+          // probe need the project protocol; path stays book-relative for book
+          // images and project-relative (WorldBible/ or ./) for shared images.
+          url: IMAGE_BASE_URL + img.url.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')
         }))
       )
     )
@@ -92,9 +94,10 @@ export function useMapImages(context: MapImagesContext) {
       const win = getWin()
       setImagePicker(null)
       if (!win) return
+      const normalizedPath = path.replace(/\\/g, '/')
       const probe = new Image()
-      probe.onload = () => win.addImageToMap(path, probe.naturalWidth, probe.naturalHeight)
-      probe.onerror = () => win.addImageToMap(path, 0, 0)
+      probe.onload = () => win.addImageToMap(normalizedPath, probe.naturalWidth, probe.naturalHeight)
+      probe.onerror = () => win.addImageToMap(normalizedPath, 0, 0)
       void resolveProjectAssetUrl(url).then((resolved) => {
         if (resolved && getWin() === win) probe.src = resolved
       }).catch((error: unknown) => {

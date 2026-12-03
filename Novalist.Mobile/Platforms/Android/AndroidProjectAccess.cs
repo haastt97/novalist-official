@@ -43,7 +43,9 @@ public sealed class AndroidProjectAccess : MobileProjectAccess, Backend.IDocumen
     public override async Task<string> ReadAssetAsync(string path, string mimeType)
     {
         if (Resolve(path) == null) throw new UnauthorizedAccessException("Project access is required.");
-        return $"data:{mimeType};base64,{Convert.ToBase64String(await Files.ReadBytesAsync(path).ConfigureAwait(false))}";
+        var bytes = await _files.ReadBoundedBytesAsync(path, MobileAssetReader.MaximumBytes,
+            (entry, maxBytes) => AndroidDocumentTree.ReadBounded(entry.Id, maxBytes)).ConfigureAwait(false);
+        return $"data:{mimeType};base64,{Convert.ToBase64String(bytes)}";
     }
 
     public override async Task<string?> PickFolderAsync()

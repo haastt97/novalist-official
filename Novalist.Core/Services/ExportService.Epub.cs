@@ -22,7 +22,8 @@ public partial class ExportService
         await using (var w = new StreamWriter(mimetypeEntry.Open(), Encoding.ASCII))
             await w.WriteAsync("application/epub+zip");
 
-        var bookId = $"urn:uuid:{GenerateUuid()}";
+        var isbn = options.Publishing.NormalizedIsbn();
+        var bookId = isbn.Length > 0 ? $"urn:isbn:{isbn}" : $"urn:uuid:{GenerateUuid()}";
         var modifiedDate = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
         // META-INF/container.xml
@@ -88,6 +89,10 @@ public partial class ExportService
     private static string EpubLanguage(ExportOptions options) =>
         string.IsNullOrWhiteSpace(options.Language) ? "en" : options.Language.Trim();
 
+    /// <summary>True when the language is written right-to-left.</summary>
+    internal static bool IsRtlLanguage(string? language)
+        => NormalizeLanguageTag(language) is "ar" or "he" or "fa" or "ur";
+
     /// <summary>
     /// The opening <c>html</c> tag of every XHTML document in the book. Both
     /// <c>lang</c> and <c>xml:lang</c>, with the same value: the first is what
@@ -96,8 +101,9 @@ public partial class ExportService
     private static string XhtmlRoot(ExportOptions options)
     {
         var language = EscapeXml(EpubLanguage(options));
+        var dir = IsRtlLanguage(options.Language) ? " dir=\"rtl\"" : string.Empty;
         return "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\""
-            + $" lang=\"{language}\" xml:lang=\"{language}\">";
+            + $" lang=\"{language}\" xml:lang=\"{language}\"{dir}>";
     }
 
     /// <summary>
@@ -113,6 +119,26 @@ public partial class ExportService
 
         var primary = language.Trim().Split('-')[0].ToLowerInvariant();
         return primary.Length is >= 2 and <= 3 && primary.All(char.IsAsciiLetter) ? primary : "en";
+    }
+
+    /// <summary>
+    /// Extension-based image media type for archive-relative hrefs and paths,
+    /// without touching the filesystem.
+    /// </summary>
+    internal static string? MediaTypeForPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".svg" => "image/svg+xml",
+            _ => null
+        };
     }
 
     /// <summary>

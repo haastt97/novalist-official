@@ -70,10 +70,10 @@ floatingToolbar.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn || !restoreQuickEditSelection()) return;
     const id = btn.id;
-    if (id === 'ft-bold') document.execCommand('bold', false, null);
-    else if (id === 'ft-italic') document.execCommand('italic', false, null);
-    else if (id === 'ft-underline') document.execCommand('underline', false, null);
-    else if (id === 'ft-strike') document.execCommand('strikeThrough', false, null);
+    if (id === 'ft-bold') window.toggleBold();
+    else if (id === 'ft-italic') window.toggleItalic();
+    else if (id === 'ft-underline') window.toggleUnderline();
+    else if (id === 'ft-strike') window.toggleStrikethrough();
     else if (id === 'ft-highlight') window.toggleHighlight();
     // The host owns dialogs, so it asks for the address and calls back.
     else if (id === 'ft-link') window.sendMessage({ type: 'requestLink' });

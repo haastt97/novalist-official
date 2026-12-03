@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus, Trash2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
-import { useProjectStore } from '../../stores/projectStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 
 interface PromiseDto {
   sceneId: string
@@ -29,10 +29,25 @@ export function PromisesPanel(): React.JSX.Element {
   const [promises, setPromises] = useState<PromiseDto[]>([])
   const [sceneId, setSceneId] = useState('')
   const [label, setLabel] = useState('')
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${workspaceEpoch}`
 
   useEffect(() => {
-    void rpc.request<PromiseDto[]>('promises/report').then(setPromises).catch(() => setPromises([]))
-  }, [])
+    let active = true
+    setSceneId('')
+    void rpc
+      .request<PromiseDto[]>('promises/report')
+      .then((next) => {
+        if (active) setPromises(next)
+      })
+      .catch(() => {
+        if (active) setPromises([])
+      })
+    return () => {
+      active = false
+    }
+  }, [scope])
 
   const scenes = chapters.flatMap((chapter) =>
     chapter.scenes.map((scene) => ({

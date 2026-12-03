@@ -168,7 +168,7 @@ export interface MapWindow extends Window {
   setElementZoomRange(kind: string, id: string, minZoom: number, maxZoom: number): void
   updateImageZoomRange(imageId: string, minZoom: number, maxZoom: number): void
   // 3D view.
-  Map3D?: { enter(): void; exit(): void; isActive(): boolean }
+  Map3D?: { enter(): void; exit(): void; isActive(): boolean; rebuild?(reframe?: boolean): void }
 }
 
 /** Depth-first walk over the layer tree. */

@@ -20,37 +20,55 @@ export function CustomPropsEditor(): React.JSX.Element | null {
   const entityType = useCodexStore((s) => s.entityType)
   const selectedId = useCodexStore((s) => s.selectedId)
   const record = useCodexStore(state => state.selectedRecord)
+  const restoredRevision = useCodexStore((s) => s.restoredRevision)
   const [props, setProps] = useState<CustomProp[]>([])
   const [adding, setAdding] = useState(false)
+  const locked = record?.locked === true
 
   useEffect(() => {
-    if (!selectedId) return
+    if (!selectedId) {
+      setProps([])
+      return
+    }
+    let active = true
     void rpc
       .request<CustomProp[]>('entities/customProps', [entityType, selectedId])
-      .then(setProps)
-      .catch(() => setProps([]))
-  }, [entityType, selectedId, record])
+      .then((next) => {
+        if (active) setProps(next)
+      })
+      .catch(() => {
+        if (active) setProps([])
+      })
+    return () => {
+      active = false
+    }
+  }, [entityType, selectedId, record, restoredRevision])
 
   if (!selectedId) return null
 
   const save = (key: string, value: string | null): void => {
+    if (locked) return
     void rpc
       .request<CustomProp[]>('entities/setCustomProp', [entityType, selectedId, key, value])
       .then(setProps)
+      .catch(() => {})
   }
 
   const input = (prop: CustomProp, value: string, editable: boolean, change: (next: string | null) => void): React.JSX.Element => {
-    if (prop.propType === 'Bool') return <input type="checkbox" checked={value === 'true'} aria-disabled={!editable}
+    const disabled = locked || !editable
+    if (prop.propType === 'Bool') return <input type="checkbox" checked={value === 'true'} disabled={locked} aria-disabled={disabled}
       onChange={event => change(event.target.checked ? 'true' : 'false')} />
-    if (prop.propType === 'Enum') return <select className="outliner-input" value={value} aria-disabled={!editable}
+    if (prop.propType === 'Enum') return <select className="outliner-input" value={value} disabled={locked} aria-disabled={disabled}
       onChange={event => change(event.target.value)}>
       {!prop.enumOptions.includes(value) && <option value={value}>{value}</option>}
       {prop.enumOptions.map(option => <option key={option} value={option}>{option}</option>)}
     </select>
     const type = prop.propType === 'Int' ? 'number' : prop.propType === 'Date' ? 'date' : 'text'
-    if (!metadataBinding(record, `customProperties:${prop.key}`)) return <input className="outliner-input" type={type}
-      defaultValue={value} onBlur={event => save(prop.key, event.target.value)} />
-    return <input className="outliner-input" type={type}
+    if (!metadataBinding(record, `customProperties:${prop.key}`)) return <input
+      key={`${selectedId}:${prop.key}:${value}:${restoredRevision}`}
+      className="outliner-input" type={type} disabled={locked}
+      defaultValue={value} onBlur={event => { if (event.target.value !== value) save(prop.key, event.target.value) }} />
+    return <input className="outliner-input" type={type} disabled={locked}
       value={value} readOnly={!editable} onChange={event => change(event.target.value)} />
   }
 
@@ -58,20 +76,20 @@ export function CustomPropsEditor(): React.JSX.Element | null {
     <div className="entity-lists">
       <div className="inspector-label">{t('entityEditor.customProperties')}</div>
       {props.map((prop) => (
-        <div key={prop.key} className="entity-rel-row">
+        <div key={`${selectedId}:${prop.key}`} className="entity-rel-row">
           <span className="codex-row-name">{prop.key}</span>
           <SharedMetadataField<string | null> binding={metadataBinding(record, `customProperties:${prop.key}`)} value={prop.value}
             onChange={next => save(prop.key, next)}>
             {({ value, editable, change }) => <>
               {input(prop, value ?? '', editable, change)}
-              <button className="binder-expand" aria-label={`${t('explorer.contextDelete')} ${prop.key}`} onClick={() => change(null)}>
+              <button className="binder-expand" disabled={locked} aria-label={`${t('explorer.contextDelete')} ${prop.key}`} onClick={() => change(null)}>
                 <X size={12} strokeWidth={2} />
               </button>
             </>}
           </SharedMetadataField>
         </div>
       ))}
-      <button className="binder-rail-item" onClick={() => setAdding(true)}>
+      <button className="binder-rail-item" disabled={locked} onClick={() => setAdding(true)}>
         <Plus size={13} strokeWidth={2} />
         {t('entityEditor.addProperty')}
       </button>

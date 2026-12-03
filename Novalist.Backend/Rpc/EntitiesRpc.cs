@@ -25,11 +25,16 @@ public sealed partial class EntitiesRpc
         cancellationToken.ThrowIfCancellationRequested();
         if (IsCustomType(type))
         {
-            var references = _entities.GetCustomEntityTypes().Single(def => def.TypeKey == type).DefaultFields
+            var typeDef = _entities.GetCustomEntityTypes().Single(def => def.TypeKey == type);
+            var primaryField = typeDef.DefaultFields.FirstOrDefault(field => field.Type != CustomPropertyType.EntityRefList);
+            var references = typeDef.DefaultFields
                 .Where(field => field.Type == CustomPropertyType.EntityRefList).Select(field => field.Key).ToHashSet();
             return (await _entities.LoadCustomEntitiesAsync(type, cancellationToken))
                 .Select(c => Summary(
-                    c, c.Fields.FirstOrDefault(field => !references.Contains(field.Key) && !string.IsNullOrWhiteSpace(field.Value)).Value ?? string.Empty))
+                    c,
+                    primaryField != null
+                        ? c.Fields.GetValueOrDefault(primaryField.Key, string.Empty)
+                        : c.Fields.FirstOrDefault(field => !references.Contains(field.Key) && !string.IsNullOrWhiteSpace(field.Value)).Value ?? string.Empty))
                 .ToArray();
         }
         return type switch
@@ -150,7 +155,7 @@ public sealed partial class EntitiesRpc
     /// rather than a typo. Nothing stopped a stray keystroke in a detail pane
     /// from rewriting canon silently.
     /// </summary>
-    private static void RefuseIfLocked(Core.Models.IEntityData? entity)
+    internal static void RefuseIfLocked(Core.Models.IEntityData? entity)
     {
         if (entity?.Locked == true)
             throw new InvalidOperationException(LockedMessage);
@@ -218,14 +223,22 @@ public sealed partial class EntitiesRpc
             await CascadeRenameAsync(id, previousCustomName, custom.Name);
             return WithResolvedImages(custom);
         }
+        List<LocationData>? locations = null;
         object entity = type switch
         {
             "character" => (await _entities.LoadCharactersAsync()).FirstOrDefault(c => c.Id == id) as object,
-            "location" => (await _entities.LoadLocationsAsync()).FirstOrDefault(l => l.Id == id),
+            "location" => (locations = await _entities.LoadLocationsAsync()).FirstOrDefault(l => l.Id == id),
             "item" => (await _entities.LoadItemsAsync()).FirstOrDefault(i => i.Id == id),
             "lore" => (await _entities.LoadLoreAsync()).FirstOrDefault(l => l.Id == id),
             _ => throw new InvalidOperationException($"Unknown entity type '{type}'.")
         } ?? throw Unknown(id);
+
+        if (entity is LocationData location
+            && fields.FirstOrDefault(kv => string.Equals(kv.Key, "parent", StringComparison.OrdinalIgnoreCase)) is { Key: not null, Value: var newParent }
+            && !PlaceHierarchy.CanReparent(locations!, location, newParent))
+        {
+            throw new InvalidOperationException("Cannot set that parent location.");
+        }
 
         // Captured before the write: most references store the display name, not
         // the id, so the cascade needs the name as it was.

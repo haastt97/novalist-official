@@ -25,6 +25,8 @@ public sealed partial class VoiceEngineRpc
         var book = _workspace.Projects.ActiveBook;
         if (book == null)
             return VoiceDesignDto.Failed("NoProject");
+        var projectPath = _workspace.Projects.ProjectRoot;
+        var bookId = book.Id;
 
         var engine = Find(engineId);
         if (engine == null)
@@ -67,7 +69,7 @@ public sealed partial class VoiceEngineRpc
             designed.AudioFormat, designed.SampleRate, DateTime.UtcNow.ToString("O"),
             designed.Seed, designed.ReferenceText);
 
-        return await OfferAsync(stored, designed, characterId: null);
+        return await OfferAsync(stored, designed, characterId: null, projectPath: projectPath, bookId: bookId);
     }
 
     /// <summary>What the narrator's brief would say, for the dialog to show

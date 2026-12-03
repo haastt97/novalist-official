@@ -23,7 +23,9 @@ public sealed partial class FindReplaceService
         return results.Select(match => new WritingMatch(
             scenes.FirstOrDefault(scene => scene.Ref.BookId == match.BookId && scene.Ref.SceneId == match.SceneId)?.Ref
                 ?? new SceneRef(match.BookId, string.Empty, match.ChapterGuid, match.SceneId),
-            match.Field, match.Index, match.Length, string.Empty, 0, match.Before, match.MatchedText, match.After)).ToArray();
+            match.Field, match.Index, match.Length,
+            match.Field == "codex" ? match.SceneTitle : string.Empty,
+            0, match.Before, match.MatchedText, match.After)).ToArray();
     }
 
     public static WritingMatch[] FindWriting(FindOptions options, IReadOnlyList<WritingSceneSnapshot> snapshots)

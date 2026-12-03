@@ -25,6 +25,7 @@ public sealed class ReadCacheScopeTests
     [InlineData("entities/getAiPolicy")]
     [InlineData("entities/getReaderPolicy")]
     [InlineData("entities/relationshipSuggestions")]
+    [InlineData("entities/relationshipInverses")]
     [InlineData("entities/getStateOverrides")]
     [InlineData("entities/resolveState")]
     [InlineData("attachments/list")]

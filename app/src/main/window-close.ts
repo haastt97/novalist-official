@@ -20,7 +20,8 @@ export class WindowCloseCoordinator {
   private readonly committedOwners = new Set<number>()
 
   constructor(private readonly timeout = 15_000,
-    private readonly reportCompletionFailure = () => console.error('A closing window did not acknowledge completion.')) {}
+    private readonly reportCompletionFailure = () => console.error('A closing window did not acknowledge completion.'),
+    private readonly reportBackupTimeout = () => console.warn('Close backup timed out; continuing window close.')) {}
 
   register(owner: number, window: ClosingWindow): void { this.windows.set(owner, window) }
   has(owner: number): boolean { return this.windows.has(owner) }
@@ -85,7 +86,16 @@ export class WindowCloseCoordinator {
     const window = this.windows.get(owner)
     if (!window) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => finish(new Error('A window did not respond to the close request.')), this.timeout)
+      const timer = setTimeout(() => {
+        if (stage === 'backup') {
+          // Live prose was already flushed in the prior stage; a slow backup
+          // archive must never trap the writer inside the application.
+          this.reportBackupTimeout()
+          finish()
+          return
+        }
+        finish(new Error('A window did not respond to the close request.'))
+      }, this.timeout)
       const finish = (error?: Error): void => {
         clearTimeout(timer)
         this.pending.delete(owner)

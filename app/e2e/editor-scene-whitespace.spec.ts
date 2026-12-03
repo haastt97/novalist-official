@@ -29,6 +29,25 @@ async function savedContent(page: Page, surface: Surface): Promise<string> {
 
 for (const surface of ['scene', 'manuscript'] as const) {
   const selector = surface === 'scene' ? '#editor' : '.scene-editor'
+  test(`${surface}: Tab indents one dialogue line and keeps the caret in the prose`, async ({ page }) => {
+    await page.goto(pathToFileURL(resolve(`src/renderer/public/editor/${surface === 'scene' ? 'editor' : 'manuscript-editor'}.html`)).href)
+    await load(page, surface, '<p>She paused.</p><p>“Hello.”</p>')
+    const editor = page.locator(selector)
+    const dialogue = editor.locator('p').nth(1)
+    await editor.focus()
+    await dialogue.evaluate(p => window.getSelection()!.collapse(p.firstChild, 0))
+    await page.keyboard.press('Tab')
+    await expect(editor).toBeFocused()
+    expect(await dialogue.textContent()).toBe('\t“Hello.”')
+    await page.keyboard.press('Backspace')
+    expect(await dialogue.textContent()).toBe('“Hello.”')
+    await page.keyboard.press('Tab')
+    const saved = await savedContent(page, surface)
+    await load(page, surface, '<p>Other scene.</p>')
+    await load(page, surface, saved)
+    expect(await editor.locator('p').allTextContents()).toEqual(['She paused.', '\t“Hello.”'])
+  })
+
   test(`${surface}: formatted scene files do not gain blank lines on reload`, async ({ page }) => {
     await page.goto(pathToFileURL(resolve(`src/renderer/public/editor/${surface === 'scene' ? 'editor' : 'manuscript-editor'}.html`)).href)
     // Saved scene revisions can have a source-formatting newline after each
@@ -79,7 +98,10 @@ for (const surface of ['scene', 'manuscript'] as const) {
         '<table><tbody><tr><td>First cell</td> <td>Second cell</td></tr></tbody></table>')
       root.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     })
-    await expect(editor).toContainText('First item\nSecond item')
+    // The items stay apart as list items; the line breaks that formatted the
+    // source would paint as a blank line between them under pre-wrap.
+    await expect(editor.locator('li')).toHaveText(['First item', 'Second item'])
+    expect(await editor.locator('ul').evaluate(list => list.textContent)).toBe('First itemSecond item')
     await expect(editor).toContainText('First cell Second cell')
   })
 }

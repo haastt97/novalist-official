@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Headphones, Square } from 'lucide-react'
 import { rpc } from '../../rpc/client'
 import { useAudiobookStore } from '../../stores/audiobookStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 
 /** What a render would cost, before it starts. */
 interface EstimateDto {
@@ -61,21 +62,35 @@ export function AudiobookPanel({
   const [fromScratch, setFromScratch] = useState(false)
   const status = useAudiobookStore((s) => s.status)
   const watch = useAudiobookStore((s) => s.watch)
+  const bookScope = useBookScope()
+  const workspaceEpoch = useProjectStore((s) => s.workspaceEpoch)
   const running = status !== null && (status.phase === 'rendering' || status.phase === 'packaging')
-  const chapterKey = selectedChapterGuids.join(',')
+  const chapterKey = `${bookScope}|${workspaceEpoch}|${selectedChapterGuids.join(',')}`
   const asked = useRef('')
 
   useEffect(() => {
     // Not while a render is running: the estimate compiles the whole book, and
     // asking for it every few seconds would compete with the render for the
-    // machine it is estimating.
-    if (running) return
+    // machine it is estimating. Clearing the cached key ensures the estimate
+    // refreshes as soon as the render finishes or stops.
+    if (running) {
+      asked.current = ''
+      return
+    }
     if (asked.current === chapterKey && estimate !== null) return
     asked.current = chapterKey
+    let current = true
     void rpc
       .request<EstimateDto>('audiobook/estimate', [selectedChapterGuids])
-      .then(setEstimate)
-      .catch(() => setEstimate(null))
+      .then((next) => {
+        if (current) setEstimate(next)
+      })
+      .catch(() => {
+        if (current) setEstimate(null)
+      })
+    return () => {
+      current = false
+    }
   }, [chapterKey, running, selectedChapterGuids, estimate])
 
   const start = useCallback(async (): Promise<void> => {

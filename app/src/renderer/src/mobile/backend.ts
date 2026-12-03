@@ -7,9 +7,17 @@ export class MobileBackend {
   private readonly workspace: WorkspaceWindows
   private readonly listeners = new Set<(event: WorkspaceEvent) => Promise<void> | void>()
 
-  constructor(write: (frame: Uint8Array) => void, fail: (error: string) => void) {
+  constructor(
+    write: (frame: Uint8Array) => void,
+    fail?: (error: string) => void,
+    timeout = 15_000,
+    resumeTimeout = 60_000
+  ) {
     this.router = new BackendRouter(write, message => this.workspace.receive(message))
-    this.workspace = new WorkspaceWindows(this.router, 15_000, fail)
+    this.workspace = new WorkspaceWindows(this.router, timeout, error => {
+      this.router.pauseForResync(error)
+      fail?.(error)
+    }, resumeTimeout)
     this.workspace.register(1, { send: event => { void this.deliver(event) } })
   }
 
@@ -17,6 +25,10 @@ export class MobileBackend {
   send(port: BackendClient, frame: Uint8Array): void { this.router.receive(1, port, frame) }
   receive(frame: Uint8Array): void { this.router.receiveBackend(frame) }
   snapshot(): Promise<WorkspaceSnapshot> { return this.workspace.snapshot(1) }
+  async retryRecovery(): Promise<void> {
+    await this.workspace.resync()
+    this.router.finishRecovery()
+  }
   subscribe(handler: (event: WorkspaceEvent) => Promise<void> | void): () => void {
     this.listeners.add(handler)
     return () => { this.listeners.delete(handler) }

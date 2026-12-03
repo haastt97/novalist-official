@@ -125,7 +125,9 @@ export function useCalendarModel() {
     const selection = useSelectionStore.getState().sceneIds
     // Preserve the date gaps when dragging a selection of scenes together.
     if (selection.length > 1 && selection.includes(dragging.sceneId)) {
-      const days = dates.ordinal(dates.parse(target)!) - dates.ordinal(dates.parse(dragging.date)!)
+      const targetDate = dates.parse(target)
+      const sourceDate = dates.parse(dragging.date)
+      const days = targetDate && sourceDate ? dates.ordinal(targetDate) - dates.ordinal(sourceDate) : 0
       if (days !== 0) await rpc.request('sceneBulk/shiftDates', [selection, days])
     } else {
       await rpc.request('calendar/reschedule', [dragging.chapterGuid, dragging.sceneId, target])

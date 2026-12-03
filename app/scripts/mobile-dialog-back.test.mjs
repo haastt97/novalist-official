@@ -7,7 +7,7 @@ import { loadRendererSource } from './renderer-source-loader.mjs'
 
 const cases = [
   { name: 'project creation', path: 'shell/CreateProjectDialog.tsx', component: 'CreateProjectDialog' },
-  { name: 'map image picker', path: 'views/maps/MapsView.tsx', component: 'MapsView' },
+  { name: 'map image picker', path: 'views/maps/MapsView.tsx', component: 'MapsViewInner', private: true },
   { name: 'plotline custom fields', path: 'views/plotgrid/PlotGridView.tsx', component: 'PlotGridDialogs' },
   { name: 'Codex field arrangement', path: 'views/codex/ArrangeFieldsDialog.tsx', component: 'ArrangeFieldsDialog' },
   { name: 'cleanup', path: 'shell/CleanupDialog.tsx', component: 'CleanupDialog' },

@@ -85,43 +85,36 @@ public sealed partial class HostServices
         var book = _projectService.ActiveBook;
         if (book == null || book.Drafts.All(d => d.Id != draftId)) return null;
 
-        // The read itself has to happen inside the swap: the scene's folder is
-        // resolved from the book's active draft, so looking the scene up in one
-        // draft and then reading it back outside returns the open draft's text
-        // under the other draft's name - the exact wrong answer for the
-        // comparison this call exists to make possible.
-        return await AsDraftAsync(book, draftId, async () =>
-        {
-            var chapter = (await _projectService.LoadChaptersForAsync(book))
-                .FirstOrDefault(c => c.Guid == chapterGuid);
-            if (chapter == null) return null;
+        var scoped = ForDraft(book, draftId);
+        var chapter = (await _projectService.LoadChaptersForAsync(scoped))
+            .FirstOrDefault(c => c.Guid == chapterGuid);
+        if (chapter == null) return null;
 
-            var manifest = await _projectService.LoadScenesManifestForAsync(book);
-            var scene = manifest != null && manifest.Chapters.TryGetValue(chapterGuid, out var scenes)
-                ? scenes.FirstOrDefault(s => s.Id == sceneId)
-                : null;
-            if (scene == null) return null;
+        var manifest = await _projectService.LoadScenesManifestForAsync(scoped);
+        var scene = manifest != null && manifest.Chapters.TryGetValue(chapterGuid, out var scenes)
+            ? scenes.FirstOrDefault(s => s.Id == sceneId)
+            : null;
+        if (scene == null) return null;
 
-            return await _projectService.ReadSceneContentForAsync(book, chapter, scene);
-        });
+        return await _projectService.ReadSceneContentForAsync(scoped, chapter, scene);
     }
 
     /// <summary>
-    /// A draft other than the open one is read by pointing the book at it for
-    /// the length of the read and putting it back. Cheaper and far less
-    /// error-prone than a second set of per-draft path helpers, and the caller
-    /// never sees a project that moved.
+    /// Reads a draft other than the open one via a lightweight projection of
+    /// <see cref="BookData"/> pointing at <paramref name="draftId"/> so the
+    /// shared <see cref="BookData.ActiveDraftId"/> is never mutated across awaits.
     /// </summary>
     private Task<List<ChapterData>> ChaptersOfDraftAsync(BookData book, string draftId)
-        => AsDraftAsync(book, draftId, () => _projectService.LoadChaptersForAsync(book));
+        => _projectService.LoadChaptersForAsync(ForDraft(book, draftId));
 
-    private static async Task<T> AsDraftAsync<T>(BookData book, string draftId, Func<Task<T>> read)
+    private static BookData ForDraft(BookData book, string draftId) => new()
     {
-        var previous = book.ActiveDraftId;
-        book.ActiveDraftId = draftId;
-        try { return await read(); }
-        finally { book.ActiveDraftId = previous; }
-    }
+        Id = book.Id,
+        FolderName = book.FolderName,
+        ChapterFolder = book.ChapterFolder,
+        Drafts = book.Drafts,
+        ActiveDraftId = draftId
+    };
 
     IReadOnlyList<ProjectFileInfo> IExtensionArchiveService.ListProjectFiles()
     {

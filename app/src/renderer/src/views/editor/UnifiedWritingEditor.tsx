@@ -12,6 +12,7 @@ import { writingErrorMessage } from './writingError'
 import { useProjectStore } from '../../stores/projectStore'
 import { PanelLeft, PanelRight, FileText, Layers } from 'lucide-react'
 import { useShellStore } from '../../stores/shellStore'
+import { paneLeaves, panePreferenceKey, readSceneInformationVisible, writeSceneInformationVisible } from '../../stores/shellPanes'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { updateEditorSetting } from '../../shell/commandContext'
 import { PaneUndockButton } from '../../shell/UndockButton'
@@ -29,9 +30,13 @@ export function UnifiedWritingEditor({ paneId }: { paneId: string }): React.JSX.
   const focusScene = useCallback((scene: SceneRef) => writing.setScope('scene', scene), [writing.setScope])
   const { live, registry, snapshots, chapters } = writing
   const [showSynopsis, setShowSynopsis] = useState(true)
-  const railKey = registry && `nl.writing.sceneInformation.${JSON.stringify([registry.context.workspaceId, paneId])}`
+  const workspaceId = registry?.context.workspaceId ?? null
+  const paneKey = panePreferenceKey(paneId)
+  const isDetachedWindow = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('detached')
   const [showRail, setShowRail] = useState(true)
-  useEffect(() => { setShowRail(!railKey || localStorage.getItem(railKey) !== 'false') }, [railKey])
+  useEffect(() => {
+    setShowRail(!workspaceId || readSceneInformationVisible(localStorage, workspaceId, paneId))
+  }, [workspaceId, paneKey])
   useEffect(() => { live?.document.body.classList.toggle('writing-rail-hidden', !showRail) }, [live, showRail])
   const pageView = useSettingsStore(state => state.view?.effective.pageViewEnabled === true)
   const setPageView = useCallback((enabled: boolean) => updateEditorSetting({ pageViewEnabled: enabled }), [])
@@ -64,8 +69,12 @@ export function UnifiedWritingEditor({ paneId }: { paneId: string }): React.JSX.
       <span className="writing-scope-description">{writing.scope === 'scene' ? selectedChapter?.title : t('unifiedWriting.sceneCount', { count: writing.refs.length })}</span>
       <button className="writing-toolbar-icon" type="button" aria-pressed={showRail} title={t('unifiedWriting.sceneInformation')}
         aria-label={t('unifiedWriting.sceneInformation')} onClick={() => {
-        if (railKey) localStorage.setItem(railKey, String(!showRail))
-        setShowRail(!showRail)
+        const next = !showRail
+        const panes = useShellStore.getState?.()?.panes
+        const soleMainPane = !isDetachedWindow && !!panes
+          && paneLeaves(panes).filter(pane => pane.view !== 'sceneNotes').length === 1
+        if (workspaceId) writeSceneInformationVisible(localStorage, workspaceId, paneId, next, soleMainPane)
+        setShowRail(next)
       }}><PanelLeft size={17} className="icon-directional" /></button>
       <button className="writing-toolbar-icon" type="button" disabled={!showRail} aria-pressed={showSynopsis} title={t('sceneNotes.synopsisTitle')}
         aria-label={t('sceneNotes.synopsisTitle')} onClick={() => {

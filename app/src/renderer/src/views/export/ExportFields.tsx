@@ -2,6 +2,14 @@ import { useTranslation } from 'react-i18next'
 import type { ExportModel } from './useExportModel'
 import { CONTENTS, FORMATS, type Content } from './exportTypes'
 
+const BUILTIN_PRESET_KEYS: Record<string, { name: string; description: string }> = {
+  default: { name: 'export.presets.default.name', description: 'export.presets.default.description' },
+  'shunn-manuscript': { name: 'export.presets.shunnManuscript.name', description: 'export.presets.shunnManuscript.description' },
+  'ebook-flow': { name: 'export.presets.ebookFlow.name', description: 'export.presets.ebookFlow.description' },
+  'large-print': { name: 'export.presets.largePrint.name', description: 'export.presets.largePrint.description' },
+  normseiten: { name: 'export.presets.normseiten.name', description: 'export.presets.normseiten.description' }
+}
+
 export function ExportFormatFields({ model }: { model: ExportModel }): React.JSX.Element {
   const { t } = useTranslation()
   const {
@@ -67,15 +75,24 @@ export function ExportFormatFields({ model }: { model: ExportModel }): React.JSX
             value={presetId}
             onChange={(e) => setPresetId(e.target.value)}
           >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.displayName}
-                {p.isCustom ? '' : ` (${t('layout.builtIn')})`}
-              </option>
-            ))}
+            {presets.map((p) => {
+              const keys = !p.isCustom ? BUILTIN_PRESET_KEYS[p.id] : undefined
+              return (
+                <option key={p.id} value={p.id}>
+                  {keys ? t(keys.name) : p.displayName}
+                  {p.isCustom ? '' : ` (${t('layout.builtIn')})`}
+                </option>
+              )
+            })}
           </select>
-          {activePreset?.description && (
-            <span className="export-preset-desc">{activePreset.description}</span>
+          {activePreset && (
+            (!activePreset.isCustom && BUILTIN_PRESET_KEYS[activePreset.id]) || activePreset.description
+          ) && (
+            <span className="export-preset-desc">
+              {!activePreset.isCustom && BUILTIN_PRESET_KEYS[activePreset.id]
+                ? t(BUILTIN_PRESET_KEYS[activePreset.id].description)
+                : activePreset.description}
+            </span>
           )}
         </div>
       )}

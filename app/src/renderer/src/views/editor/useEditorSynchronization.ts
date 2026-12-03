@@ -3,8 +3,25 @@ import { useEditorBridge } from '../../stores/editorBridgeStore'
 import { editorPane, useProjectStore } from '../../stores/projectStore'
 import { useShellStore } from '../../stores/shellStore'
 import { registerPendingWrite } from '../../stores/pendingWrites'
+import { type EditorWindow } from './editorBridge'
 import { type EditorFrameModel } from './useEditorFrameModel'
 import { captureSharedEditor, syncSharedEditor } from '../../collaboration/sharedEditors'
+
+/** Delivers Chromium's spelling suggestions to whichever editor pane currently has its context menu open. */
+export function deliverSpellingContext(word: string, suggestions: string[]): void {
+  let delivered = false
+  for (const frame of document.querySelectorAll<HTMLIFrameElement>('iframe[title="editor"]')) {
+    const win = frame.contentWindow as EditorWindow | null
+    if (!win?.setSpellingSuggestions) continue
+    if (frame.contentDocument?.getElementById('context-menu')?.classList.contains('visible')) {
+      win.setSpellingSuggestions(word, suggestions)
+      delivered = true
+    }
+  }
+  if (!delivered) {
+    useEditorBridge.getState().editor?.setSpellingSuggestions(word, suggestions)
+  }
+}
 
 export function useEditorPersistence({ editorRef, pane, openSceneId, lastReportedHtmlRef }: Pick<EditorFrameModel, 'editorRef' | 'pane' | 'openSceneId' | 'lastReportedHtmlRef'>, enabled = true): void {
 // The iframe normally reports an edit after 50 ms and the project store
@@ -99,7 +116,7 @@ export function useEditorControls({ editorRef, isActiveEditor, openSceneId, sugg
   // them. Handed to the frame so they land in the menu already on screen.
   useEffect(() => {
     window.novalist.onSpellingContext((word, suggestions) => {
-      useEditorBridge.getState().editor?.setSpellingSuggestions(word, suggestions)
+      deliverSpellingContext(word, suggestions)
     })
   }, [])
 

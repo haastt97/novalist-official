@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, Download, X } from 'lucide-react'
 import { rpc } from '../rpc/client'
+import { flushPendingWrites } from '../stores/pendingWrites'
+import { useManuscriptStore } from '../stores/manuscriptStore'
 import { useProjectStore, type ProjectStateDto } from '../stores/projectStore'
+import { refreshWritingOwners } from '../stores/writingExternalRefresh'
 import { dismissOnAndroidBack } from '../mobile/backEvents'
 
 interface DraftChoice {
@@ -101,9 +104,21 @@ function useDraftComparison() {
     if (!window.confirm(t('draftCompare.takeConfirm', { title: scene.title }))) return
     setBusy(true)
     try {
-      await rpc.request<boolean>('draftCompare/take', [leftId, scene.sceneId])
+      await flushPendingWrites()
       await useProjectStore.getState().flushPendingSave()
-      useProjectStore.getState().applyState(await rpc.request<ProjectStateDto>('project/getState'))
+      await useManuscriptStore.getState().flushPendingSave()
+      const taken = await rpc.request<boolean>('draftCompare/take', [leftId, scene.sceneId])
+      if (taken) {
+        const state = useProjectStore.getState()
+        if (!window.novalist.isMobile && state.projectPath) {
+          await refreshWritingOwners({
+            workspaceId: state.projectPath,
+            workspaceEpoch: state.workspaceEpoch
+          })
+        }
+        await state.refreshWorkspaceEditors()
+        state.applyState(await rpc.request<ProjectStateDto>('project/getState'), false, true, true)
+      }
       await compare()
     } finally {
       setBusy(false)
@@ -215,7 +230,7 @@ export function DraftCompareDialog({ onClose }: { onClose(): void }): React.JSX.
                       <span className="snapshot-compare-col">{comparison.leftName}</span>
                       <span className="snapshot-compare-col">{comparison.rightName}</span>
                     </div>
-                    {rightId === activeId && selectedScene.state !== 'same' && (
+                    {rightId === activeId && selectedScene.state !== 'same' && selectedScene.state !== 'added' && (
                       <button
                         className="dialog-button"
                         disabled={busy}

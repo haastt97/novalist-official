@@ -3,7 +3,6 @@ import {
   BrowserWindow,
   MessageChannelMain,
   ipcMain,
-  shell,
   nativeImage,
   screen,
   type WebContents
@@ -75,7 +74,18 @@ const writingSearchLeases = new WritingSearchLeaseBroker(
   (request, details) => writingPublications.publish(request, details),
   () => backend.requireResync('A writing replacement could not finish recovering.'))
 let writingRecoveryPending = false
-backend.onNotification((message) => workspaceWindows.receive(message))
+backend.onNotification((message) => {
+  const handled = workspaceWindows.receive(message)
+  if (message.method === 'workspace/changed') {
+    const payload = (Array.isArray(message.params) ? message.params[0] : message.params) as
+      | { state?: { isLoaded?: boolean } }
+      | undefined
+    if (payload?.state && payload.state.isLoaded === false) {
+      leavePaneSessionForProjectClose()
+    }
+  }
+  return handled
+})
 backend.onRequest((method, params) => collaboration.request(method, params))
 backend.onRestart(async () => {
   writingRecoveryPending = writingSearchLeases.hasLease
@@ -129,6 +139,16 @@ function recordPaneWindows(): void {
 function closingAllWindows(): void {
   recordPaneWindowsNow()
   paneSessions.freeze()
+}
+/**
+ * The open project closed: preserve its remembered undocked windows and detach
+ * the active session so closing any remaining detached window while on the
+ * bookshelf does not erase that project's record. Detached windows stay open
+ * to receive global settings updates and render an unloaded placeholder.
+ */
+function leavePaneSessionForProjectClose(): void {
+  recordPaneWindowsNow()
+  paneSessions.leave()
 }
 const paneWindows = new PaneWindowRegistry<BrowserWindow>((bounds) => screen.getDisplayMatching(bounds).workArea, recordPaneWindows)
 
@@ -223,10 +243,6 @@ function createWindow(): BrowserWindow {
   if (material === 'glass') {
     win.webContents.once('did-finish-load', () => attachLiquidGlass(win))
   }
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
   // Right-clicking a misspelling offers corrections and "add to dictionary".
   // The labels come from the renderer so they follow the UI language; English
   // stands in until the renderer has pushed its own.
@@ -516,18 +532,25 @@ let pendingDeepLink: DeepLink | null = deepLinkFromArgv(process.argv)
 
 function deliverDeepLink(link: DeepLink | null): void {
   if (!link) return
-  const win = BrowserWindow.getAllWindows()[0]
+  const win = mainWindow
   if (!win || win.isDestroyed()) {
+    pendingDeepLink = link
+    if (app.isReady()) showMainWindow()
+    return
+  }
+  if (win.webContents.isLoadingMainFrame()) {
     pendingDeepLink = link
     return
   }
   if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
   win.focus()
   win.webContents.send('novalist:deep-link', link)
 }
 
 // The renderer asks once it is ready, which is how a cold start gets its link.
-ipcMain.handle('novalist:take-deep-link', () => {
+ipcMain.handle('novalist:take-deep-link', (event) => {
+  if (mainWindow && event.sender !== mainWindow.webContents) return null
   const link = pendingDeepLink
   pendingDeepLink = null
   return link

@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   flushPendingWrites,
   persistPendingWrite,
+  registerPendingWrite,
   retainPendingWrite
 } from '../src/renderer/src/stores/pendingWrites.ts'
 
@@ -62,4 +63,36 @@ test('a newer same-key write waits for the older in-flight request', async () =>
   await newer
   await flushPendingWrites()
   assert.deepEqual(order, ['old:start', 'old:end', 'new'])
+})
+
+test('a scoped flush writes what its own surfaces hold and waits for nobody else', { timeout: 5000 }, async () => {
+  const written = []
+  let releaseElsewhere
+  const elsewhereGate = new Promise((resolve) => {
+    releaseElsewhere = resolve
+  })
+  const stopScoped = registerPendingWrite(async () => {
+    written.push('scoped flusher')
+  }, undefined, 'test-scope:')
+  const stopElsewhere = registerPendingWrite(async () => {
+    written.push('other flusher')
+  })
+  retainPendingWrite('test-scope:entry', async () => {
+    await turn()
+    written.push('scoped retained')
+  })
+  retainPendingWrite('test-elsewhere:entry', async () => {
+    await elsewhereGate
+    written.push('other retained')
+  })
+
+  await flushPendingWrites('test-scope:')
+  assert.deepEqual(written, ['scoped flusher', 'scoped retained'])
+
+  stopScoped()
+  releaseElsewhere()
+  await flushPendingWrites()
+  stopElsewhere()
+  // The rest was left alone, not lost: an unscoped flush still owes all of it.
+  assert.deepEqual(written.slice(2).sort(), ['other flusher', 'other retained'])
 })

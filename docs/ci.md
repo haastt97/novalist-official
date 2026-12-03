@@ -29,7 +29,7 @@ the build workflows for the head commit and lists what they uploaded:
 
 | Build | Workflow | Built for |
 | --- | --- | --- |
-| Windows x64, macOS Apple Silicon, macOS Intel, Linux x64 | `writing-feasibility.yml` | pushes to `feat/unified-writing-workspace` |
+| Windows x64, macOS Apple Silicon, macOS Intel, Linux x64 | `desktop-preview.yml` | pull requests that touch desktop sources (`app`, backend, native speech, core/SDK/sync) |
 | Android ARM64, Android x64 development APKs | `android.yml` | pull requests that touch the app, backend or mobile sources |
 
 The job starts with the pull request's other workflows and edits the comment as builds

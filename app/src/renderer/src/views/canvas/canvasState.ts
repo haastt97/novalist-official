@@ -13,8 +13,42 @@ import { type ConnectorSide, type BoardPoint, type Canvas, type CanvasSummary, t
  * writer promotes it, which is what keeps the board usable for half-formed
  * ideas that should not yet count towards a word target.
  */
-export function useCanvasState() {
+export interface CanvasOwnerScope {
+  projectPath: string | null
+  bookId: string | null
+  draftId: string | null
+  epoch: number
+}
+
+export function matchesCanvasScope(
+  owner: CanvasOwnerScope,
+  current: { projectPath: string | null; activeBookId: string | null; activeDraftId: string | null; workspaceEpoch: number }
+): boolean {
+  return (
+    current.projectPath === owner.projectPath &&
+    current.activeBookId === owner.bookId &&
+    current.activeDraftId === owner.draftId &&
+    current.workspaceEpoch === owner.epoch
+  )
+}
+
+export function useCanvasState(ownerScope?: CanvasOwnerScope) {
   const { t } = useTranslation()
+
+  const initialScope = ownerScope ?? (() => {
+    const current = useProjectStore.getState()
+    return {
+      projectPath: current.projectPath,
+      bookId: current.activeBookId,
+      draftId: current.activeDraftId,
+      epoch: current.workspaceEpoch
+    }
+  })()
+  const ownerRef = useRef<CanvasOwnerScope>(initialScope)
+  const ownsScope = useCallback(
+    (): boolean => matchesCanvasScope(ownerRef.current, useProjectStore.getState()),
+    []
+  )
 
   const chapters = useProjectStore((s) => s.chapters)
   const [boards, setBoards] = useState<CanvasSummary[]>([])
@@ -70,25 +104,28 @@ export function useCanvasState() {
   }, [])
 
   const loadBoards = useCallback(async () => {
+    if (!ownsScope()) return
     const list = await rpc.request<CanvasSummary[]>('canvas/list')
+    if (!ownsScope()) return
     setBoards(list)
     if (list.length > 0 && !canvasRef.current) {
-      replaceCanvas(await rpc.request<Canvas | null>('canvas/load', [list[0].id]))
+      const loaded = await rpc.request<Canvas | null>('canvas/load', [list[0].id])
+      if (ownsScope()) replaceCanvas(loaded)
     }
-  }, [replaceCanvas])
+  }, [ownsScope, replaceCanvas])
   return {
     t, chapters, boards, setBoards, canvas, setCanvas, selectedId, setSelectedId,
     selectedConnectorId, setSelectedConnectorId, keyboardConnectFrom, setKeyboardConnectFrom,
     connectorPreview, setConnectorPreview, dragPosition, setDragPosition, naming, setNaming,
     surfaceRef, canvasRef, cardDragRef, connectorDragRef, dragPositionRef, dragFrame,
     saveTimer, pendingSave, pendingTitles, inFlightSave, connectorInputRefs,
-    connectorLabelRefs, cardMoveHandleRefs, editingOriginalLabel, replaceCanvas, loadBoards
+    connectorLabelRefs, cardMoveHandleRefs, editingOriginalLabel, replaceCanvas, loadBoards, ownsScope
   }
 }
 
 export function useCanvasSaving(context: CanvasSavingContext) {
   const {
-    saveTimer, inFlightSave, pendingSave, pendingTitles, replaceCanvas
+    saveTimer, inFlightSave, pendingSave, pendingTitles, replaceCanvas, ownsScope
   } = context
   const flushPendingSave = useCallback(async (): Promise<void> => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current)
@@ -101,14 +138,20 @@ export function useCanvasSaving(context: CanvasSavingContext) {
       }
       const pending = pendingSave.current
       if (!pending) return
+      if (!ownsScope()) {
+        pendingSave.current = null
+        pendingTitles.current.clear()
+        return
+      }
       const titles = Object.fromEntries(pendingTitles.current)
       const request = persistPendingWrite(`canvas:${pending.id}`, async () => {
+        if (!ownsScope()) return
         await rpc.request('canvas/save', [pending, titles])
         if (pendingSave.current === pending) pendingSave.current = null
         for (const [id, title] of Object.entries(titles)) {
           if (pendingTitles.current.get(id) === title) pendingTitles.current.delete(id)
         }
-        if (Object.keys(titles).length > 0) {
+        if (Object.keys(titles).length > 0 && ownsScope()) {
           useProjectStore
             .getState()
             .applyState(await rpc.request<ProjectStateDto>('project/getState'))
@@ -121,7 +164,7 @@ export function useCanvasSaving(context: CanvasSavingContext) {
         if (inFlightSave.current === request) inFlightSave.current = null
       }
     }
-  }, [])
+  }, [ownsScope])
 
   const queueSave = useCallback(
     (next: Canvas) => {
@@ -218,7 +261,7 @@ export function useCanvasLifecycle(context: CanvasLifecycleContext) {
   }, [keyboardConnectFrom])
 }
 
-type CanvasSavingContext = Pick<ReturnType<typeof useCanvasState>, 'saveTimer' | 'inFlightSave' | 'pendingSave' | 'pendingTitles' | 'replaceCanvas'>
+type CanvasSavingContext = Pick<ReturnType<typeof useCanvasState>, 'saveTimer' | 'inFlightSave' | 'pendingSave' | 'pendingTitles' | 'replaceCanvas' | 'ownsScope'>
 
 type CanvasConnectorCommitContext = Pick<ReturnType<typeof useCanvasState>, 'editingOriginalLabel' | 'canvasRef'> &
   Pick<ReturnType<typeof useCanvasSaving>, 'queueSave'>

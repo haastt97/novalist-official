@@ -99,7 +99,7 @@ internal sealed partial class PeerProjectWorkspace : IDisposable
         await runtime.Session.StartAsync(createProject: true, ct);
         archive.Position = 0;
         await workspace.AttachSharedProjectAsync(runtime.Id, runtime.Session.Updates, state, archive, ct);
-        var files = ProjectContentSelection.Read(workspace.Projects.ProjectRoot ?? throw new InvalidOperationException("The project is closed."));
+        var files = ProjectContentSelection.Read(workspace.Projects.ProjectRoot ?? throw new InvalidOperationException("The project is closed."), workspace.SyncFileSystem);
         await workspace.ReportCollaborationProgressAsync(new("complete", files.Count, files.Count, 0, 0));
     }
 
@@ -146,7 +146,30 @@ internal sealed partial class PeerProjectWorkspace : IDisposable
             var id = Guid.NewGuid();
             await using var archive = OpenArchive(id);
             var progress = new CollaborationProgress(workspace);
-            var state = await PeerBootstrapTransfer.DownloadAsync(wire, destination, archive, progress, ct);
+            SharedProjectState state;
+            if (!workspace.UsesCustomFileService)
+                state = await PeerBootstrapTransfer.DownloadAsync(wire, destination, archive, progress, ct);
+            else
+            {
+                var staging = Path.Combine(storage, "sessions", id.ToString("N"), "staging");
+                try
+                {
+                    state = await PeerBootstrapTransfer.DownloadAsync(wire, staging, archive, progress, ct);
+                    if (await workspace.FileService.DirectoryExistsAsync(destination))
+                    {
+                        foreach (var file in Directory.GetFiles(staging, "*", SearchOption.AllDirectories))
+                            await workspace.FileService.WriteBytesAsync(
+                                Path.Combine(destination, Path.GetRelativePath(staging, file)),
+                                await File.ReadAllBytesAsync(file, ct));
+                    }
+                    else
+                    {
+                        archive.Position = 0;
+                        await ProjectCheckpoint.InstallAsync(archive, destination, RetainedProjectCopies.FreeSpace(destination), ct, workspace.SyncFileSystem);
+                    }
+                }
+                finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+            }
             await progress.FlushAsync();
             var session = await PeerProjectSession.OpenAsync(storage, id, wire, device, wire.BootstrapSequence);
             runtime = new(id, device, session, null, address, name) { Steam = steam, Relay = relay, Server = hosted?.Server };

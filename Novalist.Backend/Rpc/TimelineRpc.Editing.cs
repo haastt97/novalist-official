@@ -105,7 +105,8 @@ public sealed partial class TimelineRpc
         // save rather than on read means the dates on disk are the dates the
         // writer would see, so an export or an extension reading the file
         // gets the same chronology the timeline shows.
-        Core.Services.TimelineDependencies.Resolve(timeline.ManualEvents);
+        Core.Services.TimelineDependencies.Resolve(
+            timeline.ManualEvents, _workspace.Projects.ActiveBook?.Calendar);
 
         await _workspace.Projects.SaveProjectSettingsAsync();
         return await Get();
@@ -291,18 +292,49 @@ public sealed partial class TimelineRpc
         if (template == null) return await Get();
 
         var timeline = _workspace.Projects.ProjectSettings.Timeline;
-        if (string.Equals(timeline.StructureTemplateId, template.Id, StringComparison.OrdinalIgnoreCase))
-            return await Get();
+        var sameTemplate = string.Equals(timeline.StructureTemplateId, template.Id, StringComparison.OrdinalIgnoreCase);
+        var untouched = timeline.ManualEvents
+            .Where(e => e.StructureTemplateId != null && !(e.Properties?.Count > 0))
+            .ToList();
 
-        var removedIds = timeline.ManualEvents.Where(e => e.StructureTemplateId != null && !(e.Properties?.Count > 0))
-            .Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        var missingBeats = new List<StoryStructureBeat>();
+        if (sameTemplate)
+        {
+            foreach (var beat in template.Beats)
+            {
+                var match = untouched.FirstOrDefault(e =>
+                    !kept.Contains(e.Id)
+                    && string.Equals(e.Title, beat.Title, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                {
+                    kept.Add(match.Id);
+                    match.Title = beat.Title;
+                    match.Description = beat.Description;
+                    match.CategoryId = beat.CategoryId;
+                }
+                else
+                {
+                    missingBeats.Add(beat);
+                }
+            }
+        }
+        else
+        {
+            missingBeats.AddRange(template.Beats);
+        }
+
+        var removedIds = untouched
+            .Where(e => !kept.Contains(e.Id))
+            .Select(e => e.Id)
+            .ToHashSet(StringComparer.Ordinal);
         timeline.ManualEvents.RemoveAll(e => removedIds.Contains(e.Id));
         foreach (var orphan in timeline.ManualEvents.Where(e => e.DependsOnEventId != null && removedIds.Contains(e.DependsOnEventId)))
             orphan.DependsOnEventId = null;
 
         timeline.StructureTemplateId = template.Id;
         var nextOrder = timeline.ManualEvents.Select(e => e.Order).DefaultIfEmpty(-1).Max() + 1;
-        foreach (var beat in template.Beats)
+        foreach (var beat in missingBeats)
         {
             timeline.ManualEvents.Add(new TimelineManualEvent
             {

@@ -281,7 +281,7 @@ public class BookData
     public List<MapReference> Maps { get; set; } = new();
 
     /// <summary>Planning-board references. Board content is stored in per-board
-    /// JSON under the active draft's Canvases/ folder, the same way maps are.</summary>
+    /// JSON under the book's Canvases/ folder.</summary>
     [JsonPropertyName("canvases")]
     public List<CanvasReference> Canvases { get; set; } = new();
 

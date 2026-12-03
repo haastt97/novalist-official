@@ -2,11 +2,30 @@ using System.Text.Json;
 
 namespace Novalist.Sync.Client;
 
+/// <summary>
+/// Platform-neutral filesystem seam for collaboration capture and install so
+/// mobile SAF and iOS NSFileCoordinator storage never bypass their provider.
+/// </summary>
+public interface ISyncFileSystem
+{
+    bool Exists(string path);
+    bool DirectoryExists(string path);
+    byte[] ReadAllBytes(string path);
+    Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default);
+    Task WriteAllBytesAsync(string path, byte[] bytes, CancellationToken cancellationToken = default);
+    Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default);
+    Task DeleteDirectoryAsync(string path, bool recursive = true, CancellationToken cancellationToken = default);
+    IReadOnlyList<string> EnumerateFiles(string directory);
+    IReadOnlyList<string> EnumerateDirectories(string directory);
+}
+
 public static class ProjectContentSelection
 {
-    public static IReadOnlyList<string> Read(string root)
+    public static IReadOnlyList<string> Read(string root, ISyncFileSystem? fileSystem = null)
     {
-        using var metadata = JsonDocument.Parse(File.ReadAllBytes(SharedProjectPath.Resolve(root, ".novalist/project.json")));
+        var manifestPath = SharedProjectPath.Resolve(root, ".novalist/project.json");
+        var manifestBytes = fileSystem is not null ? fileSystem.ReadAllBytes(manifestPath) : File.ReadAllBytes(manifestPath);
+        using var metadata = JsonDocument.Parse(manifestBytes);
         var project = metadata.RootElement;
         var files = new HashSet<string>(StringComparer.Ordinal);
         if (!project.TryGetProperty("books", out var books) || books.ValueKind != JsonValueKind.Array)
@@ -26,11 +45,11 @@ public static class ProjectContentSelection
             }
         }
         var privateFolders = excluded.ToArray();
-        foreach (var file in SharedProjectPath.MetadataFiles) AddFile(root, ".novalist/" + file, files);
-        foreach (var directory in SharedProjectPath.MetadataDirectories) Walk(root, ".novalist/" + directory, files, privateFolders);
-        foreach (var book in books.EnumerateArray()) Walk(root, ReadFolder(book, "folderName"), files, privateFolders);
-        Walk(root, worldBible, files, privateFolders);
-        Walk(root, "Research", files, privateFolders);
+        foreach (var file in SharedProjectPath.MetadataFiles) AddFile(root, ".novalist/" + file, files, fileSystem);
+        foreach (var directory in SharedProjectPath.MetadataDirectories) Walk(root, ".novalist/" + directory, files, privateFolders, fileSystem);
+        foreach (var book in books.EnumerateArray()) Walk(root, ReadFolder(book, "folderName"), files, privateFolders, fileSystem);
+        Walk(root, worldBible, files, privateFolders, fileSystem);
+        Walk(root, "Research", files, privateFolders, fileSystem);
         return files.Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -43,26 +62,54 @@ public static class ProjectContentSelection
         return folder;
     }
 
-    private static void Walk(string root, string relative, HashSet<string> files, string[] excluded)
+    private static void Walk(string root, string relative, HashSet<string> files, string[] excluded, ISyncFileSystem? fileSystem)
     {
         if (excluded.Any(folder => relative.Equals(folder, StringComparison.OrdinalIgnoreCase) ||
             relative.StartsWith(folder + '/', StringComparison.OrdinalIgnoreCase))) return;
         var full = SharedProjectPath.Resolve(root, relative);
+        if (fileSystem is not null)
+        {
+            if (!fileSystem.DirectoryExists(full)) return;
+            foreach (var directory in fileSystem.EnumerateDirectories(full))
+            {
+                var name = Path.GetFileName(directory);
+                if (IsExcludedEntry(name)) continue;
+                var path = relative + '/' + name;
+                if (excluded.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
+                SharedProjectPath.Resolve(root, path);
+                Walk(root, path, files, excluded, fileSystem);
+            }
+            foreach (var file in fileSystem.EnumerateFiles(full))
+            {
+                var name = Path.GetFileName(file);
+                if (IsExcludedEntry(name)) continue;
+                var path = relative + '/' + name;
+                if (excluded.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
+                SharedProjectPath.Resolve(root, path);
+                files.Add(path);
+            }
+            return;
+        }
         if (!Directory.Exists(full)) return;
         foreach (var entry in Directory.EnumerateFileSystemEntries(full))
         {
             var name = Path.GetFileName(entry);
-            if ((name.StartsWith('.') && name is not ".book" and not ".nvchapter.json") || name.Equals("extensions", StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsExcludedEntry(name)) continue;
             var path = relative + '/' + name;
             if (excluded.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
             var resolved = SharedProjectPath.Resolve(root, path);
-            if (Directory.Exists(resolved)) Walk(root, path, files, excluded);
-            else AddFile(root, path, files);
+            if (Directory.Exists(resolved)) Walk(root, path, files, excluded, fileSystem);
+            else AddFile(root, path, files, fileSystem);
         }
     }
 
-    private static void AddFile(string root, string path, HashSet<string> files)
+    private static bool IsExcludedEntry(string name) =>
+        (name.StartsWith('.') && name is not ".book" and not ".nvchapter.json")
+        || name.Equals("extensions", StringComparison.OrdinalIgnoreCase);
+
+    private static void AddFile(string root, string path, HashSet<string> files, ISyncFileSystem? fileSystem)
     {
-        if (File.Exists(SharedProjectPath.Resolve(root, path))) files.Add(path);
+        var resolved = SharedProjectPath.Resolve(root, path);
+        if (fileSystem is not null ? fileSystem.Exists(resolved) : File.Exists(resolved)) files.Add(path);
     }
 }

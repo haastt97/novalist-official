@@ -145,9 +145,7 @@ internal sealed class SerialDispatchJsonRpc : JsonRpc
         // sentence they had just stopped typing.
         "grammar/",
         // Local model inference must not block scene saves or cancellation.
-        "dictation/",
-        // Estimating a render remains cancellable independently of the queue.
-        "audiobook/estimate"
+        "dictation/"
     ];
 
     private readonly SemaphoreSlim _gate;

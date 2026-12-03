@@ -123,9 +123,45 @@ public sealed partial class EntitiesRpc
         _workspace.Settings.Settings.GetKnownInverseRoles(role).FirstOrDefault() ?? string.Empty;
 
     /// <summary>
-    /// Writes an entry's relationships and, for each row naming an entry that
-    /// exists and carrying an inverse role, authors the reciprocal on that entry
-    /// and learns the role pair.
+    /// What each of the entry's relationship rows shows in its inverse box, in
+    /// the order the rows are stored: the role on the target's own row that
+    /// points back here, or empty.
+    ///
+    /// The inverse of a relationship is stored on the other entry and nowhere
+    /// else, so on coming back to an entry the box was always blank - whatever
+    /// had been typed in it, and however correctly it had been written. It read
+    /// as lost. This is asked for on its own rather than added to the entry, so
+    /// that what is only shown can never be mistaken for part of the record and
+    /// saved, shared or snapshotted with it.
+    ///
+    /// A shared entry answers with nothing. Its rows are edited as one shared
+    /// value that every participant writes, and a role read off another entry
+    /// a moment ago is not something to edit against.
+    /// </summary>
+    [JsonRpcMethod("entities/relationshipInverses")]
+    public async Task<string[]> RelationshipInversesAsync(string type, string id)
+    {
+        var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        if (entity.Relationships.Count == 0 || IsShared(entity)) return [];
+
+        return [.. Core.Services.RelationshipWriter.Inverses(
+            entity, await AllEntitiesAsync(), _workspace.Settings.Settings.GetKnownInverseRoles)];
+    }
+
+    private bool IsShared(IEntityData entity)
+    {
+#if NOVALIST_COLLABORATION
+        return _workspace.SharedEntityFields(entity) is not null;
+#else
+        return false;
+#endif
+    }
+
+    /// <summary>
+    /// Writes an entry's relationships and, for each row carrying an inverse
+    /// role, authors the reciprocal on every entry the row names and learns the
+    /// role pair. An inverse the writer changed since the row was read changes
+    /// the target's row rather than adding a second one beside it.
     ///
     /// <paramref name="type"/> defaults to "character" so a caller written when
     /// this was character-only keeps working. It is not character-only any more:
@@ -138,6 +174,7 @@ public sealed partial class EntitiesRpc
         string id, RelationshipEditRowDto[] rows, string type = "character")
     {
         var subject = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(subject);
 
         // The rule itself lives in core, so an extension writing a relationship
         // gets the same write-back the Codex does rather than a copy of it.
@@ -145,11 +182,11 @@ public sealed partial class EntitiesRpc
             subject,
             subject.DisplayName,
             [.. rows.Select(r => new Core.Services.RelationshipRow(
-                r.Role, r.Target, r.Category, r.InverseRole))],
+                r.Role, r.Target, r.Category, r.InverseRole, r.LoadedInverseRole))],
             await AllEntitiesAsync());
 
         await SaveEntityAsync(subject);
-        foreach (var target in result.Changed)
+        foreach (var target in result.Changed.Where(t => !t.Locked))
             await SaveEntityAsync(target);
 
         var settingsChanged = false;
@@ -193,6 +230,7 @@ public sealed partial class EntitiesRpc
     public async Task<string[]> SetGroupAsync(string type, string id, string? group)
     {
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
+        RefuseIfLocked(entity);
         entity.Group = (group ?? string.Empty).Trim();
         await SaveEntityAsync(entity);
         return await GroupsAsync();
@@ -212,6 +250,7 @@ public sealed partial class EntitiesRpc
     {
         var places = await _entities.LoadLocationsAsync();
         var child = places.FirstOrDefault(l => l.Id == id) ?? throw Unknown(id);
+        RefuseIfLocked(child);
 
         if (!Core.Services.PlaceHierarchy.CanReparent(places, child, parentName)) return false;
 
@@ -230,6 +269,7 @@ public sealed partial class EntitiesRpc
     {
         var place = (await _entities.LoadLocationsAsync()).FirstOrDefault(l => l.Id == id)
             ?? throw Unknown(id);
+        RefuseIfLocked(place);
 
         place.IsWorld = isWorld;
         if (isWorld) place.Parent = string.Empty;

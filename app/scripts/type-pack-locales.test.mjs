@@ -26,7 +26,7 @@ test('a translated starting point retains field IDs, types and stored choices', 
 })
 
 test('bundled locales translate every shipped type pack, field and writing prompt', () => {
-  for (const language of ['en', 'ar', 'de', 'zh-CN']) {
+  for (const language of ['en', 'ar', 'de', 'ru', 'zh-CN']) {
     const data = locale(language)
     for (const [key, count] of Object.entries(packs)) {
       const pack = data.typePacks[key]

@@ -164,7 +164,7 @@ function LayerTreeRow({ state, actions: props, row: { node, depth, visible } }: 
             <MotionPresence key={node.id} collapse>{visible && <div>
             <div
               className={`map-layer-row${node.id === selectedNodeId ? ' active' : ''}${dropHint}`}
-              style={{ paddingLeft: `calc(${depth} * var(--nl-space-md) + var(--nl-space-tightest))` }}
+              style={{ paddingInlineStart: `calc(${depth} * var(--nl-space-md) + var(--nl-space-tightest))` }}
               draggable={renamingId !== node.id}
               onDragStart={(e) => {
                 setDragId(node.id)

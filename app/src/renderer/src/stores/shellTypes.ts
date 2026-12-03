@@ -1,5 +1,6 @@
 import { type Mode } from '../shell/modes'
 import type { WritingScope } from '../views/editor/writingTypes'
+import type { SettingsSectionKey } from '../views/settings/settingsRegistry'
 
 /**
  * Everything the main area can show.
@@ -296,8 +297,18 @@ export interface ShellState {
   navigateToMapPin(mapId: string, pinId: string): void
   /** MapsView clears the pending nav once it has consumed it. */
   clearPendingMapNav(): void
-  /** Navigate to Settings, optionally prefilling the search to reach a section. */
+  /**
+   * Navigate to Settings: to a section, a control route or a search when one is
+   * named. With none it is the Settings button itself, which is a toggle -
+   * pressed while Settings is in front, it leaves the way {@link leaveSettings}
+   * does.
+   */
   openSettings(search?: string): void
+  /**
+   * Back to the view Settings was opened from, remembering the section the
+   * writer was on. Does nothing when Settings was not opened from anywhere.
+   */
+  leaveSettings(section?: SettingsSectionKey): void
   setExtView(view: ActiveExtView | null): void
   setBinderTab(tab: BinderTab): void
   toggleBinder(): void

@@ -24,6 +24,7 @@ import './expose.css'
 const MEASURE_DELAY_MS = 300
 const SAVE_DELAY_MS = 2000
 const EXPOSE_WRITE_KEY = 'expose:document'
+const EXPOSE_LIMITS_WRITE_KEY = 'expose:limits'
 
 interface ExposeState {
   html: string
@@ -91,6 +92,8 @@ function ExposeEditor({ projectPath, bookId }: {
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const loadedRef = useRef(false)
+  const draftLimitsRef = useRef({ charText: '', pageText: '' })
+  const savedLimitsRef = useRef({ charLimit: 0, pageLimit: 0 })
   // Style of the paragraph the caret sits in, reported by the editor.
   const [paragraphStyle, setParagraphStyle] = useState('')
   // The HTML last pushed into (or reported by) the iframe. Guards against
@@ -107,8 +110,31 @@ function ExposeEditor({ projectPath, bookId }: {
     ownsBook() ? rpc.request('expose/save', [html]) : Promise.resolve()
 
   const applyLimits = (next: ExposeState): void => {
-    setCharLimitText(next.charLimit > 0 ? String(next.charLimit) : '')
-    setPageLimitText(next.pageLimit > 0 ? String(next.pageLimit) : '')
+    const charText = next.charLimit > 0 ? String(next.charLimit) : ''
+    const pageText = next.pageLimit > 0 ? String(next.pageLimit) : ''
+    savedLimitsRef.current = { charLimit: next.charLimit, pageLimit: next.pageLimit }
+    draftLimitsRef.current = { charText, pageText }
+    setCharLimitText(charText)
+    setPageLimitText(pageText)
+  }
+
+  const commitLimits = async (): Promise<void> => {
+    if (!loadedRef.current || !ownsBook()) return
+    const chars = Math.max(0, Number.parseInt(draftLimitsRef.current.charText, 10) || 0)
+    const pages = Math.max(0, Number.parseInt(draftLimitsRef.current.pageText, 10) || 0)
+    if (chars === savedLimitsRef.current.charLimit && pages === savedLimitsRef.current.pageLimit) return
+    await persistPendingWrite(EXPOSE_LIMITS_WRITE_KEY, async () => {
+      if (!ownsBook()) return
+      const next = await rpc.request<ExposeState>('expose/setLimits', [chars, pages])
+      savedLimitsRef.current = { charLimit: next.charLimit, pageLimit: next.pageLimit }
+      setState((prev) => ({ ...prev, charLimit: next.charLimit, pageLimit: next.pageLimit }))
+      if (
+        Math.max(0, Number.parseInt(draftLimitsRef.current.charText, 10) || 0) === chars &&
+        Math.max(0, Number.parseInt(draftLimitsRef.current.pageText, 10) || 0) === pages
+      ) {
+        applyLimits(next)
+      }
+    })
   }
 
   // Load once; the iframe picks the content up on its ready handshake, or here
@@ -133,6 +159,15 @@ function ExposeEditor({ projectPath, bookId }: {
   useEffect(() => {
     return () => {
       if (measureTimer.current) clearTimeout(measureTimer.current)
+      if (loadedRef.current && ownsBook()) {
+        const chars = Math.max(0, Number.parseInt(draftLimitsRef.current.charText, 10) || 0)
+        const pages = Math.max(0, Number.parseInt(draftLimitsRef.current.pageText, 10) || 0)
+        if (chars !== savedLimitsRef.current.charLimit || pages !== savedLimitsRef.current.pageLimit) {
+          retainPendingWrite(EXPOSE_LIMITS_WRITE_KEY, () =>
+            ownsBook() ? rpc.request('expose/setLimits', [chars, pages]) : Promise.resolve()
+          )
+        }
+      }
       if (saveTimer.current) {
         clearTimeout(saveTimer.current)
         const html = currentHtmlRef.current
@@ -145,6 +180,7 @@ function ExposeEditor({ projectPath, bookId }: {
     () =>
       registerPendingWrite(async () => {
         if (!loadedRef.current || !ownsBook()) return
+        await commitLimits()
         const live = editorRef.current
         if (!live && !saveTimer.current) return
         live?.flushPendingContentChange()
@@ -253,17 +289,6 @@ function ExposeEditor({ projectPath, bookId }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i18n.language])
 
-  const commitLimits = (): void => {
-    if (!loadedRef.current || !ownsBook()) return
-    const chars = Math.max(0, Number.parseInt(charLimitText, 10) || 0)
-    const pages = Math.max(0, Number.parseInt(pageLimitText, 10) || 0)
-    if (chars === state.charLimit && pages === state.pageLimit) return
-    void rpc.request<ExposeState>('expose/setLimits', [chars, pages]).then((next) => {
-      setState((prev) => ({ ...prev, charLimit: next.charLimit, pageLimit: next.pageLimit }))
-      applyLimits(next)
-    })
-  }
-
   const runExport = async (): Promise<void> => {
     const name = bookTitle ? `${bookTitle} - Expose` : 'Expose'
     const output = await window.novalist.saveFile(`${name}.docx`)
@@ -365,8 +390,11 @@ function ExposeEditor({ projectPath, bookId }: {
                 disabled={!loaded}
                 value={charLimitText}
                 placeholder={t('expose.noLimit')}
-                onChange={(e) => setCharLimitText(e.target.value)}
-                onBlur={commitLimits}
+                onChange={(e) => {
+                  draftLimitsRef.current.charText = e.target.value
+                  setCharLimitText(e.target.value)
+                }}
+                onBlur={() => void commitLimits().catch(() => {})}
               />
             </label>
             <label className="expose-limit" htmlFor="expose-page-limit">
@@ -379,8 +407,11 @@ function ExposeEditor({ projectPath, bookId }: {
                 disabled={!loaded}
                 value={pageLimitText}
                 placeholder={t('expose.noLimit')}
-                onChange={(e) => setPageLimitText(e.target.value)}
-                onBlur={commitLimits}
+                onChange={(e) => {
+                  draftLimitsRef.current.pageText = e.target.value
+                  setPageLimitText(e.target.value)
+                }}
+                onBlur={() => void commitLimits().catch(() => {})}
               />
             </label>
           </div>

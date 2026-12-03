@@ -60,6 +60,7 @@ function fallbackDirection(block) {
 }
 
 function updateProseContainer(block) {
+    if (window.NovalistEditorState?.isComposing && block.isConnected) return;
     if (!block.hasAttribute('data-nv-auto-direction')) return;
     if (block.style.direction === 'ltr' || block.style.direction === 'rtl') return;
     if (!hasLetter(block.textContent)) {
@@ -89,6 +90,7 @@ window.applyProseDirection = applyProseDirection;
 window.stripRuntimeProseDirection = stripRuntimeProseDirection;
 window.refreshProseDirection = refreshProseDirection;
 const proseDirectionObserver = new MutationObserver(records => {
+    if (window.NovalistEditorState?.isComposing) return;
     for (const record of records) {
         for (const node of record.addedNodes) {
             if (node.nodeType === Node.ELEMENT_NODE) applyProseDirection(node);

@@ -76,7 +76,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Restore MAUI iOS workload
-        run: dotnet workload install maui-ios --version 10.0.401.1
+        run: |
+          dotnet new globaljson --sdk-version 10.0.401 --roll-forward disable --force
+          dotnet workload install maui-ios --version 10.0.401.1
 
       - name: Build mobile web bundle
         working-directory: app

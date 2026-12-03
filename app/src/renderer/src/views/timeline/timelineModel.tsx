@@ -7,6 +7,17 @@ import { useWikiStore } from '../../stores/wikiStore'
 
 import { type TimelineEventDraft } from './TimelineEventEditor'
 import type { useTimelineData } from './TimelineView'
+import {
+  buildTimelineFilterOptions,
+  computeSpanBar,
+  matchesTimelineFilters,
+  parseGroupKey,
+  parseSortableDate,
+  type TimelineFilterOption
+} from './timelineHelpers'
+
+export { parseGroupKey }
+export type { TimelineFilterOption }
 
 export interface TimelineEventDto {
   id: string
@@ -20,6 +31,8 @@ export interface TimelineEventDto {
   sceneId: string | null
   characters: string[]
   locations: string[]
+  characterIds?: string[]
+  locationIds?: string[]
   isManual: boolean
   pov: string
   plotlineIds: string[]
@@ -36,6 +49,8 @@ export interface TimelineEventDto {
   dependsOnOffsetDays?: number
   dependsOnFrom?: string
   dateLocked?: boolean
+  stage?: string
+  chapterStatus?: string
 }
 
 export interface TimelineEntityLink {
@@ -70,14 +85,6 @@ export const groupKeyForDate = (d: Date, zoom: string): string => {
   if (zoom === 'year') return `${y}`
   if (zoom === 'day') return `${y}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   return `${y}-${pad(d.getMonth() + 1)}`
-}
-
-// Group key back to a comparable timestamp; null for the "no-date" bucket.
-export const parseGroupKey = (key: string): number | null => {
-  if (key === 'no-date') return null
-  const [y, mo, day] = key.split('-').map(Number)
-  if (Number.isNaN(y)) return null
-  return new Date(y, (mo || 1) - 1, day || 1).getTime()
 }
 
 export const toInputValue = (d: Date): string =>
@@ -154,17 +161,16 @@ function timelineEventSpans({ data }: TimelineReadyState) {
   const bookSpan = ((): { start: number; end: number } | null => {
     const stamps = allEvents
       .flatMap((e) => [e.sortDate, e.sortEndDate])
-      .filter((d): d is string => !!d)
-      .map((d) => Date.parse(d))
-      .filter((n) => !Number.isNaN(n))
+      .map((d) => parseSortableDate(d))
+      .filter((n): n is number => n !== null)
     if (stamps.length < 2) return null
     const start = Math.min(...stamps)
     const end = Math.max(...stamps)
     return end > start ? { start, end } : null
   })()
 
-  const availableCharacters = [...new Set(allEvents.flatMap((e) => e.characters))].sort()
-  const availableLocations = [...new Set(allEvents.flatMap((e) => e.locations))].sort()
+  const availableCharacters = buildTimelineFilterOptions(allEvents, data.entityLinks, 'character')
+  const availableLocations = buildTimelineFilterOptions(allEvents, data.entityLinks, 'location')
 
   /**
    * Where an event's span sits inside the whole book's span, as percentages.
@@ -176,18 +182,10 @@ function timelineEventSpans({ data }: TimelineReadyState) {
    */
   const spanOf = (event: TimelineEventDto): { offset: number; width: number } | null => {
     if (!event.sortDate || !event.sortEndDate || !bookSpan) return null
-    const start = Date.parse(event.sortDate)
-    const end = Date.parse(event.sortEndDate)
-    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null
-
-    const total = bookSpan.end - bookSpan.start
-    if (total <= 0) return null
-    return {
-      offset: Math.max(0, ((start - bookSpan.start) / total) * 100),
-      // A one-day span in a ten-year book rounds to nothing, so every real
-      // span keeps a sliver: an invisible bar reads as no bar at all.
-      width: Math.max(1.5, Math.min(100, ((end - start) / total) * 100))
-    }
+    const start = parseSortableDate(event.sortDate)
+    const end = parseSortableDate(event.sortEndDate)
+    if (start === null || end === null) return null
+    return computeSpanBar(start, end, bookSpan.start, bookSpan.end)
   }
 
   return { availableCharacters, availableLocations, spanOf }
@@ -227,11 +225,9 @@ function timelineEntityChips({ data, t }: TimelineReadyState) {
   return { renderChip }
 }
 
-function timelineLanes({ data, sourceFilter, characterFilter, locationFilter, laneBy, plotlineNames, t }: TimelineReadyState) {
+function timelineLanes({ data, sourceFilter, shared, entityNames, laneBy, plotlineNames, t }: TimelineReadyState) {
   const matchesFilters = (event: TimelineEventDto): boolean =>
-    (sourceFilter === 'all' || event.source === sourceFilter) &&
-    (!characterFilter || event.characters.includes(characterFilter)) &&
-    (!locationFilter || event.locations.includes(locationFilter))
+    matchesTimelineFilters(event, sourceFilter, shared, data.entityLinks, entityNames)
 
   // One lane per value the chosen dimension takes, in reading order. An event
   // with several values appears in every lane it belongs to - which is the

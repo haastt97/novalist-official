@@ -27,6 +27,42 @@ function toggleStrikethrough() {
 }
 
 /**
+ * Wraps each selected text run inside `range` using `createWrapper()` without
+ * ever nesting block elements (such as `<p>`) inside an inline wrapper.
+ */
+function wrapRangeTextNodes(range, createWrapper) {
+    const root = range.commonAncestorContainer;
+    const slices = [];
+    const collect = (tn) => {
+        if (!tn.data || tn.parentElement?.closest('[data-editor-chrome]')) return;
+        const start = tn === range.startContainer ? range.startOffset : 0;
+        const end = tn === range.endContainer ? range.endOffset : tn.data.length;
+        if (start < end) slices.push({ node: tn, start, end });
+    };
+    if (root.nodeType === Node.TEXT_NODE) {
+        collect(root);
+    } else {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let tn;
+        while ((tn = walker.nextNode())) {
+            if (range.intersectsNode(tn)) collect(tn);
+        }
+    }
+    const created = [];
+    for (let i = slices.length - 1; i >= 0; i--) {
+        const { node, start, end } = slices[i];
+        let target = node;
+        if (end < target.data.length) target.splitText(end);
+        if (start > 0) target = target.splitText(start);
+        const wrapper = createWrapper();
+        target.parentNode.insertBefore(wrapper, target);
+        wrapper.appendChild(target);
+        created.unshift(wrapper);
+    }
+    return created;
+}
+
+/**
  * Marks a passage to come back to.
  *
  * A class rather than an inline colour, so a theme can restyle it and an
@@ -44,21 +80,26 @@ function toggleHighlight() {
         while (existing.firstChild) parent.insertBefore(existing.firstChild, existing);
         parent.removeChild(existing);
         notifyFormattingChanged();
+        window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
         return;
     }
 
     const range = sel.getRangeAt(0);
-    const mark = document.createElement('span');
-    mark.className = 'nv-highlight';
-    try {
-        mark.appendChild(range.extractContents());
-        range.insertNode(mark);
-    } catch {
-        // A selection spanning block boundaries cannot be wrapped in one span;
-        // leaving the prose untouched beats producing broken markup.
-        return;
-    }
+    const created = wrapRangeTextNodes(range, () => {
+        const mark = document.createElement('span');
+        mark.className = 'nv-highlight';
+        return mark;
+    });
+    if (created.length === 0) return;
+
+    const next = document.createRange();
+    next.setStartBefore(created[0]);
+    next.setEndAfter(created[created.length - 1]);
+    sel.removeAllRanges();
+    sel.addRange(next);
+
     notifyFormattingChanged();
+    window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
 }
 
 function highlightAncestor(node) {
@@ -285,6 +326,7 @@ Object.assign(window, {
     toggleStrikethrough,
     toggleHighlight,
     highlightAncestor,
+    wrapRangeTextNodes,
     applyLink,
     alignLeft,
     alignCenter,

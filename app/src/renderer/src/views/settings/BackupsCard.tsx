@@ -47,7 +47,39 @@ function useBackups() {
   const [milestoneName, setMilestoneName] = useState('')
   const [restoreCopy, setRestoreCopy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const savedFolder = String(global.backupFolder ?? '')
+  const savedInterval = Number(global.backupIntervalMinutes ?? 30)
+  const savedRetention = Number(global.backupRetentionCount ?? 5)
+  const [folderDraft, setFolderDraft] = useState(savedFolder)
+  const [intervalDraft, setIntervalDraft] = useState(String(savedInterval))
+  const [retentionDraft, setRetentionDraft] = useState(String(savedRetention))
   const refreshId = useRef(0)
+
+  useEffect(() => { setFolderDraft(savedFolder) }, [savedFolder])
+  useEffect(() => { setIntervalDraft(String(savedInterval)) }, [savedInterval])
+  useEffect(() => { setRetentionDraft(String(savedRetention)) }, [savedRetention])
+
+  const commitFolder = (): void => {
+    const trimmed = folderDraft.trim()
+    setFolderDraft(trimmed)
+    if (trimmed !== savedFolder) void update('global', { backupFolder: trimmed })
+  }
+  const commitInterval = (): void => {
+    const parsed = Math.trunc(Number(intervalDraft))
+    const next = intervalDraft.trim() === '' || Number.isNaN(parsed)
+      ? savedInterval
+      : parsed <= 0 ? 0 : Math.min(1440, Math.max(5, parsed))
+    setIntervalDraft(String(next))
+    if (next !== savedInterval) void update('global', { backupIntervalMinutes: next })
+  }
+  const commitRetention = (): void => {
+    const parsed = Math.trunc(Number(retentionDraft))
+    const next = retentionDraft.trim() === '' || Number.isNaN(parsed)
+      ? savedRetention
+      : Math.min(100, Math.max(1, parsed))
+    setRetentionDraft(String(next))
+    if (next !== savedRetention) void update('global', { backupRetentionCount: next })
+  }
 
   const refresh = useCallback(async () => {
     const id = ++refreshId.current
@@ -103,11 +135,11 @@ function useBackups() {
     if (name) return createBackup(name)
   }
 
-  return { error, busy, setRestoreCopy, t, restoreCopy, refresh, global, update, setError, hasProject, backUpNow, prune, folder, milestoneName, setMilestoneName, keepThisVersion, backups, restore, remove }
+  return { error, busy, setRestoreCopy, t, restoreCopy, refresh, global, update, setError, hasProject, backUpNow, prune, folder, milestoneName, setMilestoneName, keepThisVersion, backups, restore, remove, folderDraft, setFolderDraft, commitFolder, intervalDraft, setIntervalDraft, commitInterval, retentionDraft, setRetentionDraft, commitRetention }
 }
 
 export function BackupsCard(): React.JSX.Element {
-  const { error, busy, setRestoreCopy, t, restoreCopy, refresh, global, update, setError, hasProject, backUpNow, prune, folder, milestoneName, setMilestoneName, keepThisVersion, backups, restore, remove } = useBackups()
+  const { error, busy, setRestoreCopy, t, restoreCopy, refresh, global, update, setError, hasProject, backUpNow, prune, folder, milestoneName, setMilestoneName, keepThisVersion, backups, restore, remove, folderDraft, setFolderDraft, commitFolder, intervalDraft, setIntervalDraft, commitInterval, retentionDraft, setRetentionDraft, commitRetention } = useBackups()
 
   return (
     <>
@@ -138,10 +170,10 @@ export function BackupsCard(): React.JSX.Element {
         type="number"
         min={0}
         max={1440}
-        value={Number(global.backupIntervalMinutes ?? 30)}
-        onChange={(e) =>
-          void update('global', { backupIntervalMinutes: Number(e.target.value) || 0 })
-        }
+        value={intervalDraft}
+        onChange={(e) => setIntervalDraft(e.target.value)}
+        onBlur={commitInterval}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
       />
       <div className="settings-hint">{t('backup.intervalDesc')}</div>
 
@@ -154,10 +186,10 @@ export function BackupsCard(): React.JSX.Element {
         type="number"
         min={1}
         max={100}
-        value={Number(global.backupRetentionCount ?? 5)}
-        onChange={(e) =>
-          void update('global', { backupRetentionCount: Number(e.target.value) || 1 })
-        }
+        value={retentionDraft}
+        onChange={(e) => setRetentionDraft(e.target.value)}
+        onBlur={commitRetention}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
       />
       <div className="settings-hint">{t('backup.retentionDesc')}</div>
 
@@ -169,9 +201,11 @@ export function BackupsCard(): React.JSX.Element {
           id="set-backup-folder"
           className="inspector-input"
           type="text"
-          value={String(global.backupFolder ?? '')}
+          value={folderDraft}
           placeholder={t('backup.folderDefault')}
-          onChange={(e) => void update('global', { backupFolder: e.target.value })}
+          onChange={(e) => setFolderDraft(e.target.value)}
+          onBlur={commitFolder}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
         />
         <button
           className="dialog-button"
@@ -180,6 +214,7 @@ export function BackupsCard(): React.JSX.Element {
               try {
                 const picked = await window.novalist.pickFolder('Backups')
                 if (picked) {
+                  setFolderDraft(picked)
                   await update('global', { backupFolder: picked })
                   // Picking the same path can renew a grant without changing
                   // the setting, so it must refresh explicitly as well.

@@ -203,7 +203,7 @@ function handleEditorInput(event) {
     window.requestReadability();
 
     // Debounced dialogue correction — runs after typing pauses
-    if (window.NovalistEditorState.dialogueCorrectionConfig) {
+    if (window.NovalistEditorState.dialogueCorrectionConfig && !window.NovalistEditorState.suggestionMode) {
         if (window.NovalistEditorState.dialogueCorrectionTimer) clearTimeout(window.NovalistEditorState.dialogueCorrectionTimer);
         window.NovalistEditorState.dialogueCorrectionTimer = setTimeout(() => {
             window.NovalistEditorState.dialogueCorrectionTimer = null;

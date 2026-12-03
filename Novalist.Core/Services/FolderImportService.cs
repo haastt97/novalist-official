@@ -364,8 +364,9 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
                 FolderName = $"{_nextChapterOrder + 1:D2} - {safeTitle[..Math.Min(safeTitle.Length, 60)]} - {chapterId[..8]}"
             };
         }
-        var html = IsMarkdown(note.RelativePath) || document.IsJson ? Markdown.ToHtml(note.Body, MarkdownPipeline)
-            : "<p>" + WebUtility.HtmlEncode(note.Body).Replace("\r\n", "\n").Replace("\n", "<br>") + "</p>";
+        var html = IsMarkdown(note.RelativePath) || document.IsJson
+            ? Markdown.ToHtml(note.Body, MarkdownPipeline)
+            : PlainTextToHtml(note.Body);
         var scene = new SceneData
         {
             Id = id,
@@ -435,4 +436,13 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
     private static string Parent(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : string.Empty;
     private static bool IsMarkdown(string path) => Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase)
         || Path.GetExtension(path).Equals(".markdown", StringComparison.OrdinalIgnoreCase);
+
+    private static string PlainTextToHtml(string body)
+    {
+        var normalized = body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
+        if (normalized.Length == 0) return "<p></p>";
+        var paragraphs = System.Text.RegularExpressions.Regex.Split(normalized, @"\n[ \t]*\n+");
+        return string.Concat(paragraphs
+            .Select(p => "<p>" + WebUtility.HtmlEncode(p).Replace("\n", "<br>", StringComparison.Ordinal) + "</p>"));
+    }
 }

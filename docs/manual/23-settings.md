@@ -6,6 +6,8 @@ Settings is where you configure Novalist's appearance, the editor, writing goals
 
 Click **Settings** at the right of the top navigation row on desktop. You can also use **Go → Settings** in the menu bar, or the command palette (`Ctrl+Shift+P`, `Cmd` on macOS). Settings opens in the main area like any other view.
 
+The **Settings** button is a toggle. Click it again while Settings is in front and you go back to the view you opened Settings from, exactly as the **Back to...** link in the header does. **Go → Settings**, the command palette entry and a shortcut you bind to it are the same command and work the same way.
+
 Settings is also available before you open a project. Controls elsewhere in the app can also take you directly to the settings section they belong to.
 
 ## Finding a setting
@@ -26,7 +28,7 @@ On tablets, the category list stays in a column to the left of the selected sect
 
 Settings opens **without a project**, so your global preferences are reachable the moment Novalist starts. Controls that need a project are visibly disabled rather than missing, so you can see what a project would give you.
 
-When you reach Settings from a control elsewhere — the editor's **More writing settings**, for example — the header carries a **Back to...** link that returns you to the view you came from.
+Whenever you open Settings from another view — with the **Settings** button, or from a control elsewhere such as the editor's **More writing settings** — the header carries a **Back to...** link that returns you to the view you came from. Clicking **Settings** again does the same. Picking another section, searching, or following a link that opens a particular section while Settings is already open keeps that way back. If Settings was not opened from another view — a split pane switched to Settings from its header, for example — there is nothing to go back to: the link is absent and clicking **Settings** again leaves you where you are. Leaving this way asks about unsaved edits first, like any other move; see [Leaving a screen with unsaved edits](02-interface-overview.md#leaving-a-screen-with-unsaved-edits).
 
 ## Collaboration
 
@@ -458,7 +460,7 @@ Everything under **Project** is per-project and only applies while a project is 
 
 ## Appearance
 
-- **Interface Language** — UI language. English, German, Chinese (Simplified), and Arabic ship built in, and any language you dropped into your `Locales/` folder is listed too. Changes apply immediately without restart. Arabic uses a right-to-left interface; switching back restores the other language's layout. On Windows and Linux the menu bar and its dropdowns follow the interface direction after a restart; a **Restart now** notice appears under the dropdown while one is needed (see [Localization](27-localization.md)). This does not change your writing or proofing language.
+- **Interface Language** — UI language. English, German, Chinese (Simplified), Arabic, and Russian ship built in, and any language you dropped into your `Locales/` folder is listed too. Changes apply immediately without restart. Arabic uses a right-to-left interface; switching back restores the other language's layout. On Windows and Linux the menu bar and its dropdowns follow the interface direction after a restart; a **Restart now** notice appears under the dropdown while one is needed (see [Localization](27-localization.md)). This does not change your writing or proofing language.
 - **Theme** — the active color scheme. Built-in themes come first, then your own, then any contributed by extensions:
   - **Default** — Novalist's own identity. A deep "Ink Night" page with parchment-coloured text and gilt accents; panels are the one raised surface, edges are hairlines rather than grey rules, and primary buttons carry a gold foil fill. Headings are set in Fraunces, text and interface labels in Newsreader, and anything the app computed for you — word counts, versions, file sizes, timestamps — in Courier Prime. All three typefaces ship inside the app, so the interface looks the same offline and on a machine that has none of them installed.
   - **Discord**
@@ -490,7 +492,7 @@ On macOS 26 and later the window uses the native Liquid Glass material; older ma
 
 ## Editor
 
-- **Font Family** — typeface used in the editor. Defaults to **Newsreader**, which ships with the app. Type any installed family; a list of common typefaces is offered as suggestions, with the three bundled faces (Newsreader, Fraunces, Courier Prime) listed first because those are guaranteed to be present.
+- **Font Family** — typeface used in the editor. Defaults to **Newsreader**, which ships with the app. The field suggests every font installed on this computer, with the three bundled faces (Newsreader, Fraunces, Courier Prime) listed first because those are guaranteed to be present. Clear the field and type part of a name to narrow the list, or type the name of any installed family yourself. If your system cannot list its fonts, the field offers a short list of common typefaces instead, which may not all be installed. The same suggestions appear in **Book Font** (shown when **Book Width** is on) and in the font field under Accessibility.
 - **Font Size** — editor font size in pixels (8-36). Defaults to 17.
 - **Line Height** — the space between lines, as a multiple of the font size (1-2.5). Defaults to 1.7. Opening the lines up is the single most effective change for lines that are hard to track, and no theme can do it — themes are colour only.
 - **Letter Spacing** — extra space between letters in pixels (-1 to 4). Defaults to 0, which leaves the typeface exactly as its designer set it.

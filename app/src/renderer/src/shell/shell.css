@@ -4064,7 +4064,7 @@
 /* Indented rather than nested in the markup: the list stays one flat column,
    which is what keeps the dropdowns in a single readable line. */
 .import-mapping-row.nested {
-  margin-left: var(--nl-space-lg);
+  margin-inline-start: var(--nl-space-lg);
 }
 
 .import-mapping-title {
@@ -4322,10 +4322,10 @@
 }
 
 .inbox-anchor {
-  border-left: 2px solid var(--nl-border);
+  border-inline-start: 2px solid var(--nl-border);
   color: var(--nl-text-subtle);
   font-size: var(--nl-font-caption);
-  padding-left: var(--nl-space-tighter);
+  padding-inline-start: var(--nl-space-tighter);
 }
 
 .inbox-text {
@@ -4360,7 +4360,7 @@
   color: var(--nl-text-dim);
   display: flex;
   gap: var(--nl-space-tightest);
-  padding-left: var(--nl-space-tighter);
+  padding-inline-start: var(--nl-space-tighter);
 }
 
 .inbox-reply-text {
@@ -4474,7 +4474,7 @@
 .bookmarks-row > .binder-scene-row {
   flex: 1;
   gap: var(--nl-space-tighter);
-  padding-left: var(--nl-space-sm);
+  padding-inline-start: var(--nl-space-sm);
 }
 
 /* Which threads a scene serves, as a run of small dots. Capped at four: past
@@ -4585,7 +4585,7 @@
   display: flex;
   align-items: center;
   gap: var(--nl-space-tightest);
-  padding-right: var(--nl-space-tightest);
+  padding-inline-end: var(--nl-space-tightest);
 }
 
 .collections-head .binder-chapter-title {
@@ -4624,7 +4624,8 @@
   color: var(--nl-text-dim);
   font-size: var(--nl-font-ui);
   line-height: 1.45;
-  padding: var(--nl-space-tightest) var(--nl-space-sm) var(--nl-space-tighter) var(--nl-space-xl);
+  padding-block: var(--nl-space-tightest) var(--nl-space-tighter);
+  padding-inline: var(--nl-space-xl) var(--nl-space-sm);
 }
 
 /* One filter bar, shared by every view that narrows the book. Wraps rather
@@ -4662,7 +4663,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--nl-space-tightest);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .filter-preset {
@@ -4671,7 +4672,7 @@
   border: 1px solid var(--nl-border);
   border-radius: var(--nl-radius-pill);
   display: inline-flex;
-  padding-right: var(--nl-space-tightest);
+  padding-inline-end: var(--nl-space-tightest);
 }
 
 .filter-preset-apply {

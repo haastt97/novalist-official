@@ -73,8 +73,12 @@ public partial class ExportService
         var manifest = await _projectService.LoadScenesManifestForAsync(book);
         if (manifest == null) return [];
 
+        var chapters = book.ActiveDraft == null
+            ? book.Chapters
+            : await _projectService.LoadChaptersForAsync(book);
+
         var rows = new List<SceneMetadataRow>();
-        foreach (var chapter in book.Chapters.OrderBy(c => c.Order))
+        foreach (var chapter in chapters.OrderBy(c => c.Order))
         {
             if (!manifest.Chapters.TryGetValue(chapter.Guid, out var scenes)) continue;
             foreach (var scene in scenes.Where(s => s.ArchivedAt == null).OrderBy(s => s.Order))
@@ -208,28 +212,28 @@ public partial class ExportService
             && _entityService != null)
         {
             var codex = await CompileCodexAsync(options, _entityService);
-            // An entry the writer marked as not for readers does not appear at
-            // all. Listing the name and withholding the fields would announce
-            // that there is something to find, which is most of the spoiler.
-            bool Shown(Models.IEntityData e) => !options.ForReaders || !e.ReaderHidden;
 
             // The same field builders the Markdown and PDF codex exports use,
             // so a JSON entry carries exactly what the document one prints.
-            foreach (var c in codex.Characters.Where(Shown))
+            foreach (var c in codex.Characters)
                 export.Codex.Add(EntityRow(CodexCharacterKind, c.DisplayName,
                     CharacterFields(c, options), c.Sections, c.Relationships, options));
-            foreach (var l in codex.Locations.Where(Shown))
+            foreach (var l in codex.Locations)
                 export.Codex.Add(EntityRow(CodexLocationKind, l.Name,
                     GenericFields(l.Type, l.Description, l.CustomProperties, options),
                     l.Sections, l.Relationships, options));
-            foreach (var i in codex.Items.Where(Shown))
+            foreach (var i in codex.Items)
                 export.Codex.Add(EntityRow(CodexItemKind, i.Name,
                     GenericFields(i.Type, i.Description, i.CustomProperties, options),
                     i.Sections, i.Relationships, options));
-            foreach (var l in codex.Lore.Where(Shown))
+            foreach (var l in codex.Lore)
                 export.Codex.Add(EntityRow(CodexLoreKind, l.Name,
                     GenericFields(l.Category, l.Description, l.CustomProperties, options),
                     l.Sections, l.Relationships, options));
+            foreach (var group in codex.CustomGroups)
+                foreach (var e in group.Entities)
+                    export.Codex.Add(EntityRow(group.TypeKey, e.Name,
+                        CustomEntityFields(e), e.Sections, e.Relationships, options));
         }
 
         return export;
@@ -244,6 +248,9 @@ public partial class ExportService
         foreach (var l in await _entityService.LoadLocationsAsync()) names[l.Id] = l.Name;
         foreach (var i in await _entityService.LoadItemsAsync()) names[i.Id] = i.Name;
         foreach (var l in await _entityService.LoadLoreAsync()) names[l.Id] = l.Name;
+        foreach (var typeDef in _entityService.GetCustomEntityTypes() ?? [])
+            foreach (var e in await _entityService.LoadCustomEntitiesAsync(typeDef.TypeKey) ?? [])
+                names[e.Id] = e.Name;
         return names;
     }
 
@@ -260,13 +267,16 @@ public partial class ExportService
             foreach (var kv in fields)
                 row.Properties[kv.Key] = kv.Value;
 
+        var stripSectionHtml = options.Format is ExportFormat.CodexCsv or ExportFormat.WorldHtml;
         if (sections != null)
             foreach (var section in sections
                 .Where(s => options.IncludesSection(s.Title))
                 // A section the writer marked as not for readers is left out
                 // whole: half of a twist is still the twist.
                 .Where(s => !options.ForReaders || !s.ReaderHidden))
-                row.Sections[section.Title] = section.Content;
+                row.Sections[section.Title] = stripSectionHtml
+                    ? ExportProse.StripSectionHtml(section.Content)
+                    : section.Content;
 
         if (options.IncludesPart("relationships") && relationships != null)
             foreach (var rel in relationships)

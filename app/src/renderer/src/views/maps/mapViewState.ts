@@ -1,10 +1,30 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useProjectStore } from '../../stores/projectStore'
 import type { MapDataT, ToolMode } from './mapModel'
-import type { MapRefDto, EntityOption, PeekData, Loading3D, MapMessage } from './mapViewTypes'
+import type { MapRefDto, EntityOption, PeekData, Loading3D, MapMessage, MapScope } from './mapViewTypes'
 
-export function useMapViewState() {
+export function useMapViewState(scope?: MapScope) {
   const { t } = useTranslation()
+  const initialProject = useProjectStore.getState()
+  const ownerScopeRef = useRef<MapScope>(
+    scope ?? {
+      projectPath: initialProject.projectPath,
+      activeBookId: initialProject.activeBookId,
+      activeDraftId: initialProject.activeDraftId,
+      workspaceEpoch: initialProject.workspaceEpoch
+    }
+  )
+  const ownsScope = useCallback((): boolean => {
+    const project = useProjectStore.getState()
+    const owned = ownerScopeRef.current
+    return (
+      project.projectPath === owned.projectPath &&
+      project.activeBookId === owned.activeBookId &&
+      project.activeDraftId === owned.activeDraftId &&
+      project.workspaceEpoch === owned.workspaceEpoch
+    )
+  }, [])
   const [maps, setMaps] = useState<MapRefDto[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [mapModel, setMapModel] = useState<MapDataT | null>(null)
@@ -43,7 +63,7 @@ export function useMapViewState() {
   const apiRef = useRef<((msg: MapMessage) => void) | null>(null)
 
   return {
-    t, maps, setMaps, activeId, setActiveId, mapModel, setMapModel, activeTool, setActiveTool,
+    t, ownsScope, maps, setMaps, activeId, setActiveId, mapModel, setMapModel, activeTool, setActiveTool,
     measured, setMeasured, scaleOpen, setScaleOpen, editMode, setEditMode, is3D, setIs3D,
     loading3D, setLoading3D, selectedNodeId, setSelectedNodeId, expanded, setExpanded,
     isolated, setIsolated, selection, setSelection, peek, setPeek, buildingScale,

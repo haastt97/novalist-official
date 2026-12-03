@@ -124,8 +124,8 @@ public class ExportServiceTests : IDisposable
     [Fact]
     public async Task EditableMarkdown_RoundTripsNamesEmptyScenesAndHeadingShapedProse()
     {
-        var (chapter, scenes) = SetupChapter("A & <B>",
-            ("Opening #1", "<p class=\"nv-style-heading\">A heading in the scene</p><p>Words.</p><p>***</p>"),
+        var (chapter, scenes) = SetupChapter("A & <B> **literal**",
+            ("Opening #1 ~~literal~~", "<p class=\"nv-style-heading\">A heading in the scene</p><p>Words.</p><p>***</p>"),
             ("Empty", ""),
             ("Excluded", "<p>Must not export.</p>"),
             ("Wrong stage", "<p>Must not export either.</p>"));
@@ -145,8 +145,8 @@ public class ExportServiceTests : IDisposable
         Assert.DoesNotContain("Wrong stage", markdown);
         var plan = ManuscriptSplitter.Split(ManuscriptReader.Read(path));
         var imported = Assert.Single(plan.Chapters);
-        Assert.Equal("A & <B>", imported.Title);
-        Assert.Equal(new[] { "Opening #1", "Empty" }, imported.Scenes.Select(s => s.Title));
+        Assert.Equal("A & <B> **literal**", imported.Title);
+        Assert.Equal(new[] { "Opening #1 ~~literal~~", "Empty" }, imported.Scenes.Select(s => s.Title));
         Assert.Contains("A heading in the scene", imported.Scenes[0].Html);
         Assert.Contains("***", imported.Scenes[0].Html);
         Assert.Empty(imported.Scenes[1].Html);

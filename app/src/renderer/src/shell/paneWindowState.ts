@@ -2,11 +2,34 @@ import { useEffect, useRef, useState } from 'react'
 import type { PaneWindowContent } from '../../../shared/paneWindows'
 import { dockNotesPane, findPane, paneLeaves, reidentify, resize, withoutNotesPane, newLeaf } from '../stores/shellPanes'
 import { normalizeWritingLayout } from '../stores/writingLayoutMigration'
-import { useShellStore, type DockEdge, type PaneNode } from '../stores/shellStore'
+import { useShellStore, type DockEdge, type MainView, type PaneNode } from '../stores/shellStore'
 import { editorPane, useProjectStore } from '../stores/projectStore'
 import { useManuscriptStore } from '../stores/manuscriptStore'
 import { useExtensionsStore } from '../stores/extensionsStore'
 import { registerPendingWrite } from '../stores/pendingWrites'
+
+let pendingProjectOpenView: { projectPath: string; view: MainView } | null = null
+
+/** Requests an explicit landing view when opening a project (e.g. Bookshelf World Bible / Series). */
+export function requestProjectOpenView(projectPath: string, view: MainView): void {
+  pendingProjectOpenView = { projectPath, view }
+}
+
+export function peekProjectOpenView(projectPath: string | null): MainView | null {
+  return pendingProjectOpenView && pendingProjectOpenView.projectPath === projectPath
+    ? pendingProjectOpenView.view
+    : null
+}
+
+export function consumeProjectOpenView(projectPath: string | null): MainView | null {
+  const view = peekProjectOpenView(projectPath)
+  if (view) pendingProjectOpenView = null
+  return view
+}
+
+export function clearProjectOpenView(projectPath?: string): void {
+  if (!projectPath || pendingProjectOpenView?.projectPath === projectPath) pendingProjectOpenView = null
+}
 
 /** What this undocked window shows: ids and view names, never text. */
 export function capturePaneWindowContent(): PaneWindowContent {
@@ -147,7 +170,7 @@ export function usePaneWindowSession(): void {
   // known and every window has finished joining the new workspace.
   const settledPath = useProjectStore((state) => state.isLoaded && state.activeDraftId && !state.workspaceBusy && !state.workspaceTransitionToken
     ? state.projectPath : null)
-  const [restoredFor, setRestoredFor] = useState<string | null>(null)
+  const [restoredFor, setRestoredFor] = useState<{ path: string; skipInitialNull: boolean } | null>(null)
   // Once per project load: a later transition in the same project (a draft
   // switch, a backend reconnect) must not put the recorded split back.
   const started = useRef<string | null>(null)
@@ -160,26 +183,33 @@ export function usePaneWindowSession(): void {
     const projectPath = loadedPath
     started.current = projectPath
     const current = (): boolean => started.current === projectPath && useProjectStore.getState().projectPath === projectPath
+    const requestedView = consumeProjectOpenView(projectPath)
     void (async () => {
+      if (requestedView) {
+        // Explicit Bookshelf shortcut (World Bible / Series) takes precedence
+        // over restoring the remembered split's active view.
+        if (current()) useShellStore.getState().setMainView(requestedView)
+        return
+      }
       const content = await (window.novalist.mainPaneSession?.(projectPath) ?? Promise.resolve(null)).catch(() => null)
       if (content && current()) await restoreMainPanes(content)
     })().catch(() => {}).finally(() => {
       if (!current()) return
-      setRestoredFor(projectPath)
+      setRestoredFor({ path: projectPath, skipInitialNull: requestedView !== null })
       void window.novalist.restorePaneWindowSession?.(projectPath).catch(() => {})
     })
   }, [loadedPath, settledPath])
   useEffect(() => {
     if (!restoredFor || window.novalist.isMobile || !window.novalist.reportMainPanes) return
-    let last: string | undefined
+    let last: string | undefined = restoredFor.skipInitialNull ? 'null' : undefined
     return watchPaneContent(() => {
       const project = useProjectStore.getState()
-      if (!project.isLoaded || project.projectPath !== restoredFor) return
+      if (!project.isLoaded || project.projectPath !== restoredFor.path) return
       const content = isSplit(useShellStore.getState().panes) ? capturePaneWindowContent() : null
       const encoded = JSON.stringify(content)
       if (encoded === last) return
       last = encoded
-      window.novalist.reportMainPanes?.(restoredFor, content)
+      window.novalist.reportMainPanes?.(restoredFor.path, content)
     })
   }, [restoredFor])
 }

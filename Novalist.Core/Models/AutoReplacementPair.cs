@@ -132,6 +132,10 @@ public static class AutoReplacementDefaults
             new() { Start = "'", End = "'", StartReplace = "\u201C", EndReplace = "\u201D" },
             .. CommonReplacements
         ],
+        ["ar"] = [
+            new() { Start = "'", End = "'", StartReplace = "\u00AB", EndReplace = "\u00BB" },
+            .. CommonReplacements
+        ],
     };
 
     public static List<string> AvailableLanguages => [.. LanguagePresets.Keys];

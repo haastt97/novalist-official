@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import { rpc } from '../rpc/client'
+import { flushPendingWrites } from './pendingWrites'
+import { relationshipsWritten } from './codexStore'
+import { useProjectStore } from './projectStore'
 
 // Mirrors the WikiRpc DTOs (camelCase over the wire).
 
@@ -193,6 +196,13 @@ interface WikiState {
   clear(): void
 }
 
+function bookScope(): string {
+  const { projectPath, activeBookId } = useProjectStore.getState()
+  return `${projectPath ?? ''}|${activeBookId ?? ''}`
+}
+
+let indexRevision = 0
+
 export const useWikiStore = create<WikiState>((set, get) => ({
   index: null,
   loading: false,
@@ -206,8 +216,14 @@ export const useWikiStore = create<WikiState>((set, get) => ({
   // autoOpenFirst keeps the desktop two-pane article populated on entry; the
   // mobile drill-down passes false so it starts on the full-width list.
   loadIndex: async (autoOpenFirst = true) => {
+    const revision = ++indexRevision
+    const scope = bookScope()
     set({ loading: true })
+    await flushPendingWrites().catch(() => {})
+    await relationshipsWritten()
+    if (revision !== indexRevision || bookScope() !== scope) return
     const result = await rpc.request<WikiIndex>('wiki/index', [])
+    if (revision !== indexRevision || bookScope() !== scope) return
     set({ index: result.scopes, loading: false })
 
     if (autoOpenFirst && !get().currentId) {
@@ -217,6 +233,7 @@ export const useWikiStore = create<WikiState>((set, get) => ({
   },
 
   openArticle: async (type, id) => {
+    const scope = bookScope()
     set({
       currentType: type,
       currentId: id,
@@ -224,9 +241,12 @@ export const useWikiStore = create<WikiState>((set, get) => ({
       regenerating: false,
       regenerateError: null
     })
+    await flushPendingWrites().catch(() => {})
+    await relationshipsWritten()
+    if (get().currentId !== id || bookScope() !== scope) return
     const article = await rpc.request<WikiArticle>('wiki/article', [type, id])
     // Guard against a stale response if the user clicked another entry meanwhile.
-    if (get().currentId === id) set({ article, articleLoading: false })
+    if (get().currentId === id && bookScope() === scope) set({ article, articleLoading: false })
   },
 
   regenerate: async () => {

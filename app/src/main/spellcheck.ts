@@ -156,6 +156,11 @@ export function registerSpellCheckHandlers(): void {
   )
 }
 
+export function isProseEditorFrameUrl(frameURL: string | undefined): boolean {
+  if (!frameURL) return false
+  return /\/editor\/(?:manuscript-)?editor\.html(?:$|[?#])/i.test(frameURL)
+}
+
 /**
  * Attaches the spelling context menu to a window and every frame inside it (the
  * prose lives in an iframe, and `context-menu` on the host webContents already
@@ -175,15 +180,16 @@ export function attachSpellingMenu(
     // or not at all. That is why the prose must not preventDefault on
     // contextmenu - doing so stops this event, and with it every correction
     // the spell checker had to offer.
-    win.webContents.send('novalist:spelling-context', {
-      word: params.misspelledWord ?? '',
-      suggestions: params.dictionarySuggestions ?? []
-    })
+    if (isProseEditorFrameUrl(params.frameURL)) {
+      win.webContents.send('novalist:spelling-context', {
+        word: params.misspelledWord ?? '',
+        suggestions: params.dictionarySuggestions ?? []
+      })
+      return
+    }
 
     // Outside the prose there is no menu of ours to merge into, so the native
     // one is still the right answer.
-    if (params.isEditable && params.misspelledWord) return
-
     const menu = buildSpellingMenu(params, win.webContents, labels(), (word) => {
       win.webContents.send('novalist:spellcheck-word-added', word)
     })

@@ -10,7 +10,10 @@ namespace Novalist.Core.Services;
 /// </summary>
 public partial class ExportService
 {
-    private const string SceneBreakText = "* * *";
+    private static string EffectiveSeparator(ExportOptions options)
+        => string.IsNullOrWhiteSpace(options.ResolvedSeparator)
+            ? options.ResolvePreset().SceneSeparator
+            : options.ResolvedSeparator;
 
     private readonly IProjectService _projectService;
     private readonly IEntityService? _entityService;
@@ -39,6 +42,7 @@ public partial class ExportService
     /// </param>
     private sealed record VolumeSource(
         BookData? Book,
+        string? BookRoot,
         List<ChapterData> Chapters,
         Func<string, List<SceneData>> ScenesFor,
         Func<ChapterData, SceneData, Task<string>> ReadScene,
@@ -59,6 +63,7 @@ public partial class ExportService
     /// <summary>The open book, which is what every export read before volumes existed.</summary>
     private VolumeSource ActiveSource() => new(
         _projectService.ActiveBook,
+        _projectService.ActiveBookRoot,
         _projectService.GetChaptersOrdered(),
         _projectService.GetScenesForChapter,
         _projectService.ReadSceneContentAsync);
@@ -217,17 +222,111 @@ public partial class ExportService
         return (initial, after[..index], after[index..]);
     }
 
+    /// <summary>Structured opener split preserving inline formatting, footnotes, and line breaks.</summary>
+    internal sealed record OpenerSegments(
+        InlineSegment Initial,
+        List<InlineSegment> LeadIn,
+        List<InlineSegment> Tail);
+
+    private static InlineSegment CloneSegment(InlineSegment source, string text) => new()
+    {
+        Text = text,
+        Bold = source.Bold,
+        Italic = source.Italic,
+        Strike = source.Strike
+    };
+
+    /// <summary>
+    /// Splits structured inline runs into initial letter, lead-in small-caps runs,
+    /// and trailing runs without slicing serialized markup or dropping formatting.
+    /// </summary>
+    internal static OpenerSegments? SplitOpenerSegments(
+        List<InlineSegment> segments, int leadInWords)
+    {
+        if (segments.Count == 0) return null;
+        var first = segments[0];
+        if (first.LineBreak || first.FootnoteText != null
+            || string.IsNullOrEmpty(first.Text) || !char.IsLetter(first.Text[0]))
+            return null;
+
+        var initial = CloneSegment(first, first.Text[..1]);
+        var remaining = new List<InlineSegment>();
+        if (first.Text.Length > 1)
+            remaining.Add(CloneSegment(first, first.Text[1..]));
+        for (var i = 1; i < segments.Count; i++)
+            remaining.Add(segments[i]);
+
+        if (leadInWords <= 0)
+            return new OpenerSegments(initial, [], remaining);
+
+        var leadIn = new List<InlineSegment>();
+        var tail = new List<InlineSegment>();
+        var words = 0;
+        var inSpace = false;
+        var done = false;
+
+        foreach (var seg in remaining)
+        {
+            if (done)
+            {
+                tail.Add(seg);
+                continue;
+            }
+            if (seg.LineBreak)
+            {
+                done = true;
+                tail.Add(seg);
+                continue;
+            }
+            if (seg.FootnoteText != null)
+            {
+                leadIn.Add(seg);
+                continue;
+            }
+
+            var text = seg.Text;
+            var i = 0;
+            while (i < text.Length && !done)
+            {
+                if (!inSpace)
+                {
+                    while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
+                    if (i < text.Length)
+                    {
+                        words++;
+                        if (words >= leadInWords)
+                            done = true;
+                        else
+                            inSpace = true;
+                    }
+                }
+                if (inSpace && !done)
+                {
+                    while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                    if (i < text.Length)
+                        inSpace = false;
+                }
+            }
+
+            if (i > 0)
+                leadIn.Add(CloneSegment(seg, text[..i]));
+            if (i < text.Length)
+                tail.Add(CloneSegment(seg, text[i..]));
+        }
+
+        return new OpenerSegments(initial, leadIn, tail);
+    }
+
     /// <summary>
     /// Rewrites the book-relative image paths a scene stores into absolute
     /// ones. The writers each have to open the file; resolving once here means
     /// none of them needs to know where a book keeps its images.
     /// </summary>
-    private string ResolveImagePaths(string html)
+    private static string ResolveImagePaths(string html, string? bookRoot)
     {
         if (string.IsNullOrEmpty(html) || !html.Contains("<img", StringComparison.OrdinalIgnoreCase))
             return html;
 
-        var bookRoot = _projectService.ActiveBookRoot;
         if (bookRoot == null) return html;
 
         return ImageTagRegex().Replace(html, match =>

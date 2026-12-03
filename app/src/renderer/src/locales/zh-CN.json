@@ -13,9 +13,16 @@
     "chapterActMoveHint": "更改幕会将本章移入所选分组。可在“规划 → 结构”中管理幕。",
     "assignAct": "分配幕",
     "limitedRun": "限定场景范围",
-    "scope": "范围", "scene": "场景", "chapter": "章节", "manuscript": "手稿",
-    "words": "{{count}} 字词", "showWhole": "显示完整手稿",
-    "empty": "此写作范围内没有场景。", "insertChapter": "插入章节"
+    "scope": "范围",
+    "scene": "场景",
+    "chapter": "章节",
+    "manuscript": "手稿",
+    "words": "{{count}} 字词",
+    "showWhole": "显示完整手稿",
+    "empty": "此写作范围内没有场景。",
+    "insertChapter": "插入章节",
+    "words_one": "{{count}} 字词",
+    "words_other": "{{count}} 字词"
   },
   "collaboration": {
     "open": "协作",
@@ -306,7 +313,9 @@
     "closePanel": "返回写作",
     "binder": "章节与场景",
     "inspector": "场景上下文",
-    "notes": "梗概与笔记"
+    "notes": "梗概与笔记",
+    "words_one": "{{count}} 字词",
+    "words_other": "{{count}} 字词"
   },
   "bookshelf": {
     "loading": "正在加载书架…",
@@ -810,8 +819,12 @@
     "undoReplacement": "撤销替换",
     "undone": "已撤销替换。",
     "snapshotRecovery": "如需恢复某个场景，请打开场景快照，选择“Before find/replace”快照。",
-    "scopeProjection": "当前写作视图", "previous": "上一个", "next": "下一个", "replaceCurrent": "替换当前项",
-    "replaceNotes": "替换笔记和梗概", "retryReplacement": "重试替换",
+    "scopeProjection": "当前写作视图",
+    "previous": "上一个",
+    "next": "下一个",
+    "replaceCurrent": "替换当前项",
+    "replaceNotes": "替换笔记和梗概",
+    "retryReplacement": "重试替换",
     "failed": "搜索或替换失败：{{message}}",
     "title": "查找与替换",
     "find": "查找",
@@ -939,7 +952,29 @@
     "recentProjects": "最近项目",
     "noRecentProjects": "暂无最近项目。创建或打开一个项目以开始。",
     "removeFromList": "从列表中移除",
-    "newProject": "新建项目"
+    "newProject": "新建项目",
+    "templates": {
+      "blank": {
+        "name": "空白",
+        "description": "从空白项目开始。"
+      },
+      "threeAct": {
+        "name": "三幕小说",
+        "description": "经典的三幕结构：铺垫、冲突与结局。"
+      },
+      "saveTheCat": {
+        "name": "救猫咪（15 节拍）",
+        "description": "布莱克·斯奈德的节拍表结构。"
+      },
+      "heroJourney": {
+        "name": "英雄之旅",
+        "description": "坎贝尔式十二阶段单一神话结构。"
+      },
+      "nonFiction": {
+        "name": "非虚构",
+        "description": "引言、各部分与结论。"
+      }
+    }
   },
   "settings": {
     "focus": "专注",
@@ -1082,8 +1117,8 @@
     "grammarCheckApiKey": "LanguageTool Cloud API 密钥",
     "grammarCheckApiKeyDesc": "用于高级（Premium）功能的 LanguageTool 访问令牌。存储在设置中；请勿分享。",
     "grammarCheckGetApiKey": "获取 API 密钥...",
-    "grammarCheckCredentialsValid": "✓ 高级账户凭据已验证",
-    "grammarCheckCredentialsInvalid": "✗ 无效的邮箱、API 密钥，或服务器无法连接",
+    "grammarCheckCredentialsValid": "高级账户凭据已验证",
+    "grammarCheckCredentialsInvalid": "无效的邮箱、API 密钥，或服务器无法连接",
     "grammarCheckCredentialsNotValidated": "凭据未验证",
     "grammarCheckPickyMode": "高级样式检查（挑剔模式）",
     "grammarCheckPickyModeDesc": "启用额外的创意写作风格、语气和格式规则。",
@@ -1115,8 +1150,8 @@
     "aiCopilotModelPlaceholder": "例如：gpt-4o（留空 = 默认）",
     "aiTestConnection": "测试连接",
     "aiTesting": "测试中...",
-    "aiConnected": "✓ 已连接",
-    "aiNotReachable": "✗ 无法连接",
+    "aiConnected": "已连接",
+    "aiNotReachable": "无法连接",
     "aiParameters": "生成参数",
     "aiTemperature": "温度 (Temperature)",
     "aiContextLength": "上下文长度（0 = 默认）",
@@ -1191,6 +1226,8 @@
     "contextualTipsDesc": "当焦点速览等功能首次可用时显示简短且可关闭的提示。已完成或关闭的提示不会再次打扰。",
     "accessibleFont": "编辑器字体",
     "accessibleFontHint": "列表中列出了为可读性设计的字体——OpenDyslexic、Atkinson Hyperlegible、Lexend——以及常用字体。Novalist 不附带这些字体，所选字体需已安装在本机。",
+    "fontListInstalledHint": "列表包含本机已安装的所有字体。清空输入框后输入名称的一部分即可缩小范围。",
+    "fontListFallbackHint": "列表给出常用字体，其中部分可能未安装。你也可以输入本设备上任何字体的名称。",
     "useHighContrast": "切换到高对比度主题",
     "highContrastHint": "内置主题，文字与背景对比更强。随时可在“外观”中切换回来。",
     "readAloudNoVoices": "系统未向 Novalist 提供任何语音。请参阅下方说明，了解应安装哪一类语音。",
@@ -1404,7 +1441,7 @@
   "entityEditor": {
     "emptyState": "请在面板中选择一个实体进行编辑。",
     "save": "保存",
-    "close": "✕ 关闭",
+    "close": "关闭",
     "basicInfo": "基本信息",
     "physicalAttributes": "外貌特征",
     "relationships": "关系",
@@ -2066,7 +2103,8 @@
       "groupScene": "场景",
       "groupCodex": "档案",
       "noSuggestions": "无建议",
-      "auditionLine": "试听这一行"
+      "auditionLine": "试听这一行",
+      "dismiss": "忽略"
     },
     "linkPrompt": "链接地址（留空则移除链接）",
     "contextMenu.insertImage": "插入图片"
@@ -2530,7 +2568,29 @@
     "formatWorldHtml": "全部（可浏览页面）",
     "alsoInclude": "同时收录这些书",
     "forReaders": "面向读者 — 省略所有标记为不给读者看的内容",
-    "formatAudiobook": "有声书"
+    "formatAudiobook": "有声书",
+    "presets": {
+      "default": {
+        "name": "默认",
+        "description": "Georgia 12pt，1.5 倍行距——适合阅读的 PDF/EPUB。"
+      },
+      "shunnManuscript": {
+        "name": "Shunn 手稿格式",
+        "description": "行业标准投稿格式：Courier 12pt，双倍行距，Shunn 页眉。"
+      },
+      "ebookFlow": {
+        "name": "电子书流式排版",
+        "description": "适合电子阅读的紧凑排版：Georgia 11pt，1.4 倍行距，较窄页边距。"
+      },
+      "largePrint": {
+        "name": "大字版",
+        "description": "16pt 字体，宽松行距与较窄边距，适用于大字版印刷。"
+      },
+      "normseiten": {
+        "name": "德式标准稿纸 (Normseiten)",
+        "description": "德国标准稿纸格式：Courier New 12pt，每行 60 字符，每页 30 行（仅限 DOCX）。"
+      }
+    }
   },
   "expose": {
     "chars": "{{value}} 字符",
@@ -3545,13 +3605,30 @@
   },
   "structure": {
     "introduction": "按阅读顺序排列幕、章节和场景。在此编辑梗概，然后打开场景继续写作。",
-    "selectChapter": "选择{{title}}", "move": "移动", "newScene": "新建场景",
-    "chapterSummary": "章节梗概", "addChapterSummary": "添加章节梗概", "inactive": "未启用", "addSynopsis": "添加梗概",
-    "destination": "目标位置", "chooseDestination": "选择目标位置", "position": "位置", "inside": "内部", "before": "之前", "after": "之后",
-    "unassigned": "未分幕章节", "newAct": "新建幕", "chapters": "{{count}} 个章节", "renameAct": "重命名幕", "removeAct": "移除幕",
+    "selectChapter": "选择{{title}}",
+    "move": "移动",
+    "newScene": "新建场景",
+    "chapterSummary": "章节梗概",
+    "addChapterSummary": "添加章节梗概",
+    "inactive": "未启用",
+    "addSynopsis": "添加梗概",
+    "destination": "目标位置",
+    "chooseDestination": "选择目标位置",
+    "position": "位置",
+    "inside": "内部",
+    "before": "之前",
+    "after": "之后",
+    "unassigned": "未分幕章节",
+    "newAct": "新建幕",
+    "chapters": "{{count}} 个章节",
+    "renameAct": "重命名幕",
+    "removeAct": "移除幕",
     "removeActMessage": "移除此幕？其中的章节将保留在原位，并变为未分幕章节。",
     "repairExplanation": "本书包含旧版的分幕设置，尚未形成有序分组。更改章节顺序前，请查看建议的分组方案。",
-    "reviewGrouping": "查看分幕方案", "currentOrder": "当前顺序", "proposedOrder": "建议顺序", "applyGrouping": "应用分组",
+    "reviewGrouping": "查看分幕方案",
+    "currentOrder": "当前顺序",
+    "proposedOrder": "建议顺序",
+    "applyGrouping": "应用分组",
     "title": "结构",
     "none": "无结构",
     "pickOne": "选择一种故事结构，其每个节拍都会在此处列出，等待指向完成它的场景。",
@@ -3576,7 +3653,25 @@
     "deleteStructure": "删除此结构",
     "exportStructure": "导出为文件",
     "importStructure": "导入结构",
-    "importTitle": "选择结构文件"
+    "importTitle": "选择结构文件",
+    "templates": {
+      "threeAct": {
+        "name": "三幕结构",
+        "description": "铺垫 → 冲突 → 结局。共 8 个节拍。"
+      },
+      "saveTheCat": {
+        "name": "救猫咪",
+        "description": "布莱克·斯奈德的 15 节拍结构。"
+      },
+      "heroJourney": {
+        "name": "英雄之旅",
+        "description": "坎贝尔式十二阶段单一神话结构。"
+      },
+      "sevenPoint": {
+        "name": "七点故事结构",
+        "description": "丹·威尔斯的七点故事结构。"
+      }
+    }
   },
   "stateOverride": {
     "title": "它在故事中如何变化",
@@ -3958,7 +4053,8 @@
     "allThreads": "全部线索",
     "pinned": "已置顶（{{count}}）",
     "pin": "置顶",
-    "unpin": "取消置顶"
+    "unpin": "取消置顶",
+    "pinnedChapter": "章节"
   },
   "scratchpad": {
     "title": "随手记",

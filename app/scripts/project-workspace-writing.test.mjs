@@ -13,7 +13,9 @@ function fixture(isMobile = false) {
   const set = value => { state = { ...state, ...(typeof value === 'function' ? value(state) : value) } }
   const actions = loadRendererSource('src/stores/projectWorkspaceActions.ts', {
     '../rpc/client': { rpc: { request: async (method, params) => { reads.push([method, params]); return { html: 'mobile', hash: 'mobile-hash' } } } },
-    './shellStore': {}, './settingsStore': {}, './codexStore': {}, './pendingWrites': {}, '../i18n': {},
+    './shellStore': {}, './settingsStore': {}, './codexStore': {}, './wikiStore': { useWikiStore: { getState: () => ({ reset() {} }) } },
+    './dialogueStore': { useDialogueStore: { getState: () => ({ reset() {} }) } }, './writingStructure': { clearPendingStructure() {} },
+    './pendingWrites': {}, '../i18n': {},
     './projectPersistence': { stripHtml: html => html }, './projectSceneActions': {},
     './projectStore': { mapEditors: (editors, update) => Object.fromEntries(Object.entries(editors).map(([id, editor]) => [id, update(editor)])), mirror: () => ({}) }
   }, { window: { novalist: { isMobile } } }).createProjectWorkspaceActions(set, () => state)

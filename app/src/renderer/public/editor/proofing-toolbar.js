@@ -124,7 +124,8 @@ function scrollToNextIssue(type) {
     const selector = type === 'grammar'
         ? '.grammar-issue[data-issue-type="grammar"]'
         : '.grammar-issue[data-issue-type="spelling"], .grammar-issue[data-issue-type="style"]';
-    const firstIssue = window.NovalistEditorState.editor.querySelector(selector);
+    const root = window.getWritingServiceRoot?.() || window.NovalistEditorState.editor;
+    const firstIssue = root.querySelector(selector);
     if (firstIssue) openProofingIssueAfterScroll(firstIssue);
 }
 

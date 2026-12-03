@@ -127,6 +127,9 @@ public sealed class ExtensionStoreRpc
     [JsonRpcMethod("store/checkUpdates")]
     public async Task<StoreUpdateDto[]> CheckUpdatesAsync()
     {
+        if (ExtensionLoader.DisabledByEnvironment)
+            return [];
+
         var gallery = await GalleryAsync();
         var updates = await gallery.CheckForUpdatesAsync();
         Log.Info($"Store update check: count={updates.Count}.");

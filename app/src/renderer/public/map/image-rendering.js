@@ -7,16 +7,35 @@ import { clearSelection } from './map-selection.js';
 import { unprojectImagePoint, renderClipEditor, enterClipEdit } from './image-clipping.js';
 import { closeContextMenu, deleteImage, openContextMenu } from './map-context-menu.js';
 
+function projectRootOf(baseUrl) {
+    const match = /^([a-z][a-z0-9+.-]*:\/\/[^/]+\/)/i.exec(baseUrl || '');
+    return match ? match[1] : (baseUrl || '');
+}
+
+export function resolveMapImageUrl(baseUrl, rawPath) {
+    const normalized = String(rawPath || '').replace(/\\/g, '/');
+    let base = baseUrl || '';
+    let path = normalized;
+    if (normalized.startsWith('./')) {
+        path = normalized.slice(2);
+        base = projectRootOf(base);
+    } else if (/^world\s*bible\//i.test(normalized)) {
+        base = projectRootOf(base);
+    }
+    const encoded = path
+        .split('/')
+        .map(s => encodeURIComponent(s))
+        .join('/');
+    return base + encoded;
+}
+
 export function renderImage(layer, img) {
     const el = document.createElement('img');
     el.className = 'nv-image';
     el.draggable = false;
-    // Encode each path segment so spaces / non-ASCII chars resolve correctly.
-    const encoded = String(img.path || '')
-        .split('/')
-        .map(s => encodeURIComponent(s))
-        .join('/');
-    el.src = mapState.imageBaseUrl + encoded;
+    // Encode each path segment so spaces / non-ASCII / # / ? chars resolve correctly,
+    // and resolve project-relative World Bible / ./ paths against the project root.
+    el.src = resolveMapImageUrl(mapState.imageBaseUrl, img.path);
     log(`renderImage path="${img.path}" url="${el.src}" pos=${img.x},${img.y} size=${img.width}x${img.height}`);
     el.addEventListener('load', () => {
         log(`image loaded ok: ${img.path} (natural ${el.naturalWidth}x${el.naturalHeight})`);

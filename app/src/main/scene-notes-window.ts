@@ -103,7 +103,7 @@ export function registerSceneNotesWindow(attachLifecycle: (window: BrowserWindow
     main.show()
     main.focus()
   })
-  ipcMain.handle('novalist:notes-dock', async (event) => {
+  ipcMain.handle('novalist:notes-dock', async (event, visible = true) => {
     if (event.sender !== mainWindow()?.webContents || transferring) throw new Error('Notes transfer unavailable')
     transferring = true
     try {
@@ -125,7 +125,7 @@ export function registerSceneNotesWindow(attachLifecycle: (window: BrowserWindow
         })
       }
       docked = true
-      dockVisible = true
+      dockVisible = visible !== false
       save()
       if (win && !win.isDestroyed()) win.hide()
       publish()
@@ -152,7 +152,7 @@ export function registerSceneNotesWindow(attachLifecycle: (window: BrowserWindow
   })
   ipcMain.handle('novalist:notes-hide', (event) => {
     if (docked && event.sender === mainWindow()?.webContents) { dockVisible = false; save(); publish(); return }
-    if (win && !win.isDestroyed() && event.sender === win.webContents) win.hide()
+    if (win && !win.isDestroyed() && (event.sender === win.webContents || event.sender === mainWindow()?.webContents)) win.hide()
   })
   ipcMain.handle('novalist:notes-pin', (event, value: boolean) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof value !== 'boolean') return

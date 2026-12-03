@@ -11,7 +11,7 @@ export function updatesIntegrationsSettingsBody(context: SettingsBodyContext): R
             <input
               id="set-check-updates"
               type="checkbox"
-              checked={Boolean(view.global.checkForUpdates)}
+              checked={view.global.checkForUpdates !== false}
               onChange={(e) => void update('global', { checkForUpdates: e.target.checked })}
             />
             {t('update.checkForUpdates')}
@@ -23,7 +23,7 @@ export function updatesIntegrationsSettingsBody(context: SettingsBodyContext): R
         <input
           id="set-extension-updates"
           type="checkbox"
-          checked={Boolean(view.global.checkForExtensionUpdates)}
+          checked={view.global.checkForExtensionUpdates !== false}
           onChange={(e) =>
             void update('global', { checkForExtensionUpdates: e.target.checked })
           }
@@ -37,8 +37,8 @@ export function updatesIntegrationsSettingsBody(context: SettingsBodyContext): R
       <SettingInput
         id="set-github-token"
         type="password"
-        value={String(view.global.gitHubToken ?? '')}
-        onCommit={(v) => void update('global', { gitHubToken: v.trim() || null })}
+        value={String(view.global.githubToken ?? '')}
+        onCommit={(v) => void update('global', { githubToken: v.trim() || null })}
       />
       <div className="settings-hint">{t('settings.githubTokenDesc')}</div>
     </>

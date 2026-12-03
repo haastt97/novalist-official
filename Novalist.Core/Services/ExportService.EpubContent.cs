@@ -9,18 +9,23 @@ public partial class ExportService
 {
     /// <summary>
     /// The chapter's opening paragraph, with the initial set as a drop cap and
-    /// the words after it in small capitals. Anything the splitter will not
-    /// take - markup first, a number, an opening quotation mark - is returned
-    /// untouched rather than wrapped into something odd.
+    /// the words after it in small capitals. Operates on structured inline runs
+    /// so nested formatting and footnotes remain valid XHTML.
     /// </summary>
-    private static string OpenerXhtml(string content, bool isOpener, ExportPreset preset)
+    private static string OpenerXhtml(
+        List<InlineSegment> segments, List<string> footnoteDefs, bool isOpener, ExportPreset preset)
     {
-        if (!isOpener || !preset.DropCap) return content;
-        var split = SplitOpener(content, preset.LeadInSmallCapsWords);
-        if (split == null) return content;
+        if (!isOpener || !preset.DropCap)
+            return SegmentsToXhtml(segments, footnoteDefs);
+        var split = SplitOpenerSegments(segments, preset.LeadInSmallCapsWords);
+        if (split == null)
+            return SegmentsToXhtml(segments, footnoteDefs);
 
-        var (initial, leadIn, tail) = split.Value;
-        var lead = leadIn.Length > 0 ? $"<span class=\"lead-in\">{leadIn}</span>" : string.Empty;
+        var initial = SegmentsToXhtml([split.Initial], footnoteDefs);
+        var lead = split.LeadIn.Count > 0
+            ? $"<span class=\"lead-in\">{SegmentsToXhtml(split.LeadIn, footnoteDefs)}</span>"
+            : string.Empty;
+        var tail = SegmentsToXhtml(split.Tail, footnoteDefs);
         return $"<span class=\"drop-cap\">{initial}</span>{lead}{tail}";
     }
 
@@ -134,14 +139,18 @@ public partial class ExportService
         var heading = string.IsNullOrEmpty(matter.Title)
             ? string.Empty
             : $"<h1 class=\"matter-title\">{EscapeXml(matter.Title)}</h1>";
-        var epubType = EpubTypeFor(matter.Kind);
+        var epubType = EpubTypeFor(matter.Kind, matter.Placement);
         var role = DpubRoleFor(epubType) is { } dpub ? $" role=\"{dpub}\"" : string.Empty;
 
         // Through the same parser and escaper as the prose, so the page is
         // well-formed whatever characters the writer typed.
         var paragraphs = ParseHtmlToBlocks(matter.HtmlContent)
             .Where(b => b.ImagePath == null)
-            .Select(b => $"    <p>{SegmentsToXhtml(b.Segments)}</p>");
+            .Select(b =>
+            {
+                var dirAttr = b.GetDirection() is { } d ? $" dir=\"{d}\"" : string.Empty;
+                return $"    <p{dirAttr}>{SegmentsToXhtml(b.Segments)}</p>";
+            });
 
         return $"""
             <?xml version="1.0" encoding="UTF-8"?>
@@ -179,7 +188,7 @@ public partial class ExportService
     /// no standard term fall back to "frontmatter"/"backmatter", which is always
     /// valid.
     /// </summary>
-    private static string EpubTypeFor(string kind) => kind switch
+    private static string EpubTypeFor(string kind, string placement) => kind switch
     {
         "HalfTitle" => "halftitlepage",
         "TitlePage" => "titlepage",
@@ -193,7 +202,7 @@ public partial class ExportService
         "Epilogue" => "epilogue",
         "Afterword" => "afterword",
         "Acknowledgments" => "acknowledgments",
-        _ => "frontmatter"
+        _ => string.Equals(placement, "Back", StringComparison.Ordinal) ? "backmatter" : "frontmatter"
     };
 
     private static string GenerateTitlePageXhtml(ExportOptions options)
@@ -283,7 +292,7 @@ public partial class ExportService
                     continue;
                 }
 
-                var content = SegmentsToXhtml(block.Segments, footnoteDefs);
+                var dirAttr = block.GetDirection() is { } dir ? $" dir=\"{dir}\"" : string.Empty;
 
                 if (block.List != openList)
                 {
@@ -296,7 +305,8 @@ public partial class ExportService
 
                 if (block.List != ListKind.None)
                 {
-                    bodyHtml.AppendLine($"      <li>{content}</li>");
+                    var itemContent = SegmentsToXhtml(block.Segments, footnoteDefs);
+                    bodyHtml.AppendLine($"      <li{dirAttr}>{itemContent}</li>");
                     isFirst = false;
                     continue;
                 }
@@ -306,11 +316,11 @@ public partial class ExportService
                 // styling both work on them.
                 bodyHtml.AppendLine(block.StyleId switch
                 {
-                    "heading" => $"    <h2>{content}</h2>",
-                    "subheading" => $"    <h3>{content}</h3>",
-                    "blockquote" => $"    <blockquote><p>{content}</p></blockquote>",
-                    "poetry" => $"    <p class=\"poetry\">{content}</p>",
-                    _ => $"    <p{(isFirst ? " class=\"no-indent\"" : "")}>{OpenerXhtml(content, isFirst && si == 0, preset)}</p>"
+                    "heading" => $"    <h2{dirAttr}>{SegmentsToXhtml(block.Segments, footnoteDefs)}</h2>",
+                    "subheading" => $"    <h3{dirAttr}>{SegmentsToXhtml(block.Segments, footnoteDefs)}</h3>",
+                    "blockquote" => $"    <blockquote{dirAttr}><p>{SegmentsToXhtml(block.Segments, footnoteDefs)}</p></blockquote>",
+                    "poetry" => $"    <p class=\"poetry\"{dirAttr}>{SegmentsToXhtml(block.Segments, footnoteDefs)}</p>",
+                    _ => $"    <p{(isFirst ? " class=\"no-indent\"" : "")}{dirAttr}>{OpenerXhtml(block.Segments, footnoteDefs, isFirst && si == 0, preset)}</p>"
                 });
                 isFirst = false;
             }

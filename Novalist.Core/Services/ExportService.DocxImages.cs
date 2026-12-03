@@ -12,24 +12,27 @@ public partial class ExportService
     /// <summary>
     /// Word's own drop cap: the initial sits in a framed paragraph the text
     /// wraps around, and the rest of the opener follows as ordinary prose with
-    /// its lead-in words in small capitals.
+    /// its lead-in runs in small capitals while preserving inline formatting
+    /// and footnotes.
     /// </summary>
-    private static string DocxDropCapParagraphs(
-        (string Initial, string LeadIn, string Tail) opener, ExportPreset preset)
+    private static (string InitialXml, string RestXml) DocxDropCapParagraphs(
+        OpenerSegments opener, ExportPreset preset, List<string> footnoteDefs, string dirXml)
     {
         var size = (int)Math.Round(preset.BodyFontSizePt * 2 * 3);  // half-points, three lines
+        var initialBold = opener.Initial.Bold ? "<w:b/><w:bCs/>" : "";
+        var initialItalic = opener.Initial.Italic ? "<w:i/><w:iCs/>" : "";
+        var initialStrike = opener.Initial.Strike ? "<w:strike/>" : "";
         var initial =
             "<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\""
             + " w:vAnchor=\"text\" w:hAnchor=\"text\"/><w:spacing w:line=\"640\" w:lineRule=\"exact\"/>"
-            + $"</w:pPr><w:r><w:rPr><w:sz w:val=\"{size}\"/></w:rPr>"
-            + $"<w:t xml:space=\"preserve\">{EscapeXml(opener.Initial)}</w:t></w:r></w:p>";
+            + $"{dirXml}</w:pPr><w:r><w:rPr>{initialBold}{initialItalic}{initialStrike}<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/></w:rPr>"
+            + $"<w:t xml:space=\"preserve\">{EscapeXml(opener.Initial.Text)}</w:t></w:r></w:p>";
 
-        var lead = opener.LeadIn.Length == 0
-            ? string.Empty
-            : $"<w:r><w:rPr><w:smallCaps/></w:rPr><w:t xml:space=\"preserve\">{EscapeXml(opener.LeadIn)}</w:t></w:r>";
+        var lead = SegmentsToDocxRuns(opener.LeadIn, footnoteDefs, smallCaps: true);
+        var tail = SegmentsToDocxRuns(opener.Tail, footnoteDefs);
+        var rest = $"<w:p><w:pPr><w:pStyle w:val=\"NoIndent\"/>{dirXml}</w:pPr>{lead}{tail}</w:p>";
 
-        return initial
-            + $"<w:p>{lead}{DocxTextWithBreaks(opener.Tail)}</w:p>";
+        return (initial, rest);
     }
 
     private static string DocxImageContentType(string extension) => extension switch
@@ -112,7 +115,13 @@ public partial class ExportService
                 {
                     if (reader.ReadByte() != 0xFF) continue;
                     var marker = reader.ReadByte();
+                    while (marker == 0xFF && stream.Position < stream.Length)
+                        marker = reader.ReadByte();
+                    if (marker == 0xD9) break;
+                    if (marker is 0x00 or 0x01 or (>= 0xD0 and <= 0xD8))
+                        continue;
                     var length = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(reader.ReadBytes(2));
+                    if (length < 2) break;
                     if (marker is >= 0xC0 and <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
                     {
                         reader.ReadByte();

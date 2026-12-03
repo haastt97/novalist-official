@@ -20,15 +20,40 @@ internal sealed partial class HostedProjectWorkspace
     private async Task<SavedProject?> FindSavedAsync()
     {
         if (workspace.Projects.ProjectRoot is not { } root) return null;
+        var localProjectId = await ReadProjectIdAsync(root);
         var path = RegistryPath(root);
-        if (!File.Exists(path)) return null;
-        var saved = JsonSerializer.Deserialize<SavedProject>(await File.ReadAllTextAsync(path))
-            ?? throw new InvalidDataException("Invalid saved collaboration context.");
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (saved.Version != 1 || saved.SessionId == Guid.Empty || saved.ProjectId == Guid.Empty || saved.DeviceId == Guid.Empty ||
-            !Path.GetFullPath(saved.Root).Equals(Path.GetFullPath(root), comparison) || saved.LocalProjectId != ReadProjectId(root))
-            throw new InvalidDataException("The saved collaboration context belongs to a different local project.");
-        return saved;
+        if (File.Exists(path))
+        {
+            var saved = JsonSerializer.Deserialize<SavedProject>(await File.ReadAllTextAsync(path))
+                ?? throw new InvalidDataException("Invalid saved collaboration context.");
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (saved.Version != 1 || saved.SessionId == Guid.Empty || saved.ProjectId == Guid.Empty || saved.DeviceId == Guid.Empty ||
+                !Path.GetFullPath(saved.Root).Equals(Path.GetFullPath(root), comparison) || saved.LocalProjectId != localProjectId)
+                throw new InvalidDataException("The saved collaboration context belongs to a different local project.");
+            return saved;
+        }
+        return await FindRelocatedSavedAsync(root, localProjectId);
+    }
+
+    private async Task<SavedProject?> FindRelocatedSavedAsync(string root, string localProjectId)
+    {
+        var projectsDir = Path.Combine(storage, "projects");
+        if (!Directory.Exists(projectsDir)) return null;
+        foreach (var candidate in Directory.EnumerateFiles(projectsDir, "*.json"))
+        {
+            SavedProject? saved;
+            try { saved = JsonSerializer.Deserialize<SavedProject>(await File.ReadAllTextAsync(candidate)); }
+            catch (JsonException) { continue; }
+            if (saved is null || saved.Version != 1 || saved.SessionId == Guid.Empty || saved.ProjectId == Guid.Empty
+                || saved.DeviceId == Guid.Empty || saved.LocalProjectId != localProjectId
+                || await workspace.FileService.DirectoryExistsAsync(saved.Root))
+                continue;
+            var migrated = saved with { Root = root };
+            await workspace.FileService.WriteTextAsync(RegistryPath(root), JsonSerializer.Serialize(migrated));
+            File.Delete(candidate);
+            return migrated;
+        }
+        return null;
     }
 
     private string RegistryPath(string root)
@@ -38,18 +63,18 @@ internal sealed partial class HostedProjectWorkspace
         return Path.Combine(storage, "projects", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))) + ".json");
     }
 
-    private Task RememberAsync(Runtime runtime, string root, CancellationToken ct)
+    private async Task RememberAsync(Runtime runtime, string root, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var saved = new SavedProject(1, runtime.Id, runtime.Access.ProjectId, runtime.Access.Server, runtime.Device.Id,
-            root, ReadProjectId(root), runtime.Checkpoint ?? throw new InvalidOperationException("The checkpoint is missing."),
+            root, await ReadProjectIdAsync(root), runtime.Checkpoint ?? throw new InvalidOperationException("The checkpoint is missing."),
             runtime.RecoveryPath, runtime.Access.Epoch, runtime.CheckpointStart);
-        return workspace.FileService.WriteTextAsync(RegistryPath(root), JsonSerializer.Serialize(saved));
+        await workspace.FileService.WriteTextAsync(RegistryPath(root), JsonSerializer.Serialize(saved));
     }
 
-    private static string ReadProjectId(string root)
+    private async Task<string> ReadProjectIdAsync(string root)
     {
-        using var project = JsonDocument.Parse(File.ReadAllBytes(SharedProjectPath.Resolve(root, ".novalist/project.json")));
+        using var project = JsonDocument.Parse(await workspace.FileService.ReadBytesAsync(SharedProjectPath.Resolve(root, ".novalist/project.json")));
         return project.RootElement.GetProperty("id").GetString() ?? throw new InvalidDataException("The project identity is missing.");
     }
 
@@ -87,7 +112,7 @@ internal sealed partial class HostedProjectWorkspace
                 foreach (var pendingUpdate in runtime.PendingUpdates.Where(update => documents.Contains(update.ItemId)))
                     runtime.Session.Updates.Save(pendingUpdate.ItemId, pendingUpdate.Update);
                 archive.Position = 0;
-                await workspace.AttachSharedProjectAsync(runtime.Id, runtime.Session.Updates, restore.State, archive, ct);
+                await workspace.AttachSharedProjectAsync(runtime.Id, runtime.Session.Updates, restore.State, archive, ct, joining: true);
                 await RememberAsync(runtime, saved.Root, ct);
                 await MergeLocalChangesAsync(runtime, saved.Root, restore.RecoveryPath, ct);
             }

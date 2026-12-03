@@ -1,7 +1,8 @@
-import { BrowserWindow, screen, type BrowserWindowConstructorOptions } from 'electron'
+import { BrowserWindow, screen, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { detectMaterial, materialWindowOptions } from './glass'
+import { installWindowNavigationGuards } from './window-security'
 
 export const material = detectMaterial(process.platform, process.getSystemVersion())
 
@@ -54,7 +55,7 @@ export function createAppWindow(
   chrome: Pick<BrowserWindowConstructorOptions, 'parent' | 'frame' | 'titleBarStyle' | 'minimizable' | 'maximizable' | 'fullscreenable' | 'skipTaskbar'> = {}
 ): BrowserWindow {
   const iconPath = resolveIconPath()
-  return new BrowserWindow({
+  const win = new BrowserWindow({
     ...geometry,
     show: false,
     title: 'Novalist',
@@ -69,4 +70,8 @@ export function createAppWindow(
       additionalArguments: [`--nl-material=${material}`]
     }
   })
+  installWindowNavigationGuards(win, join(__dirname, '../renderer'), (url) => {
+    void shell.openExternal(url)
+  })
+  return win
 }

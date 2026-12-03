@@ -417,11 +417,12 @@
 
   /* Readability ramp, easiest to hardest. Pigments again rather than a traffic
      light, and each one dark enough to carry a Parchment label. */
-  --nl-readability-very-easy: #5f8f63;
-  --nl-readability-easy: #74914f;
-  --nl-readability-moderate: #a8813a;
-  --nl-readability-difficult: #b4643a;
-  --nl-readability-very-difficult: #a44a41;
+  --nl-readability-very-easy: #3c6e41;
+  --nl-readability-easy: #506d2e;
+  --nl-readability-moderate: #805e1e;
+  --nl-readability-difficult: #914a22;
+  --nl-readability-very-difficult: #9f443b;
+  --nl-readability-ink: var(--nv-text);
 }
 
 /* ===== Light theme: warm paper =====
@@ -478,6 +479,7 @@
   --nl-readability-moderate: var(--nl-accent);
   --nl-readability-difficult: #984b20;
   --nl-readability-very-difficult: #a13a35;
+  --nl-readability-ink: var(--nl-accent-ink);
 
   --nl-scrollbar-thumb: rgb(40 35 27 / 0.18);
   --nl-scrollbar-thumb-hover: rgb(40 35 27 / 0.32);
@@ -584,6 +586,7 @@
   --nl-readability-moderate: #ffd400;
   --nl-readability-difficult: #ffb02e;
   --nl-readability-very-difficult: #ff5f5f;
+  --nl-readability-ink: var(--nl-accent-ink);
   --nl-scrollbar-thumb: #9a9a9a;
   --nl-scrollbar-thumb-hover: #c8c8c8;
   --nl-scrollbar-thumb-active: #ffffff;

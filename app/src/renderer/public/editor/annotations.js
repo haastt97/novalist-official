@@ -2,6 +2,122 @@
 
 // ── Inline Comments ─────────────────────────────────────────────
 
+const COMMENT_BLOCK_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,th';
+
+function createCommentSpan(commentId) {
+    const span = document.createElement('span');
+    span.className = 'nv-comment';
+    span.setAttribute('data-comment-id', commentId);
+    return span;
+}
+
+function collectCommentTextSlices(range) {
+    const root = range.commonAncestorContainer;
+    const slices = [];
+    const collect = (tn) => {
+        if (!tn.data || tn.parentElement?.closest('[data-editor-chrome]')) return;
+        const start = tn === range.startContainer ? range.startOffset : 0;
+        const end = tn === range.endContainer ? range.endOffset : tn.data.length;
+        if (start < end) slices.push({ node: tn, start, end });
+    };
+    if (root.nodeType === Node.TEXT_NODE) {
+        collect(root);
+    } else {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let tn;
+        while ((tn = walker.nextNode())) {
+            if (range.intersectsNode(tn)) collect(tn);
+        }
+    }
+    return slices;
+}
+
+function wrapSingleBlockComment(range, slices, commentId) {
+    const block = slices[0].node.parentElement?.closest(COMMENT_BLOCK_SELECTOR) || null;
+    if (!block) return null;
+    for (let i = 1; i < slices.length; i++) {
+        if ((slices[i].node.parentElement?.closest(COMMENT_BLOCK_SELECTOR) || null) !== block) {
+            return null;
+        }
+    }
+
+    const first = slices[0];
+    const last = slices[slices.length - 1];
+    const work = document.createRange();
+    work.setStart(first.node, first.start);
+    work.setEnd(last.node, last.end);
+
+    const atNodeEnd = (node, offset) => node.nodeType === Node.TEXT_NODE
+        ? offset === node.data.length
+        : offset === node.childNodes.length;
+
+    // Expand across any inline element (e.g. <b>scene.</b>) whose entire
+    // contents fall within the selection, without lifting partially selected
+    // inline ancestors (which would duplicate tags via extractContents).
+    while (work.startContainer !== block || work.endContainer !== block) {
+        const startParent = work.startContainer !== block ? work.startContainer.parentNode : null;
+        const endParent = work.endContainer !== block ? work.endContainer.parentNode : null;
+        if (startParent && startParent === endParent && startParent !== block
+            && work.startOffset === 0 && startParent.firstChild === work.startContainer
+            && atNodeEnd(work.endContainer, work.endOffset) && startParent.lastChild === work.endContainer) {
+            work.setStartBefore(startParent);
+            work.setEndAfter(startParent);
+            continue;
+        }
+        let lifted = false;
+        if (startParent && startParent !== block && !startParent.contains(work.endContainer)
+            && work.startOffset === 0 && startParent.firstChild === work.startContainer) {
+            work.setStartBefore(startParent);
+            lifted = true;
+        }
+        if (endParent && endParent !== block && !endParent.contains(work.startContainer)
+            && atNodeEnd(work.endContainer, work.endOffset) && endParent.lastChild === work.endContainer) {
+            work.setEndAfter(endParent);
+            lifted = true;
+        }
+        if (!lifted) break;
+    }
+
+    const span = createCommentSpan(commentId);
+    try {
+        work.surroundContents(span);
+        return [span];
+    } catch {
+        try {
+            const frag = work.extractContents();
+            span.appendChild(frag);
+            work.insertNode(span);
+            return [span];
+        } catch {
+            return null;
+        }
+    }
+}
+
+function wrapCommentTextRuns(range, commentId) {
+    const slices = collectCommentTextSlices(range);
+    if (slices.length === 0) return [];
+
+    const singleBlock = wrapSingleBlockComment(range, slices, commentId);
+    if (singleBlock) return singleBlock;
+
+    if (typeof window.wrapRangeTextNodes === 'function') {
+        return window.wrapRangeTextNodes(range, () => createCommentSpan(commentId));
+    }
+    const created = [];
+    for (let i = slices.length - 1; i >= 0; i--) {
+        const { node, start, end } = slices[i];
+        let target = node;
+        if (end < target.data.length) target.splitText(end);
+        if (start > 0) target = target.splitText(start);
+        const span = createCommentSpan(commentId);
+        target.parentNode.insertBefore(span, target);
+        span.appendChild(target);
+        created.unshift(span);
+    }
+    return created;
+}
+
 function wrapSelectionAsComment(commentId) {
     var sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return null;
@@ -10,20 +126,9 @@ function wrapSelectionAsComment(commentId) {
     var anchorText = sel.toString();
     if (!anchorText) return null;
 
-    var span = document.createElement('span');
-    span.className = 'nv-comment';
-    span.setAttribute('data-comment-id', commentId);
-    try {
-        range.surroundContents(span);
-    } catch {
-        try {
-            var frag = range.extractContents();
-            span.appendChild(frag);
-            range.insertNode(span);
-        } catch {
-            return null;
-        }
-    }
+    var created = wrapCommentTextRuns(range, commentId);
+    if (created.length === 0) return null;
+
     sel.removeAllRanges();
     // Notify host that the editor HTML changed so the comment span persists.
     try { window.NovalistEditorState.editor.dispatchEvent(new Event('input', { bubbles: true })); } catch (error) { console.warn("editor: wrapSelectionAsComment failed", error instanceof Error ? error.name : typeof error); }

@@ -102,6 +102,9 @@ function useStyleReport() {
   const chapters = useProjectStore((s) => s.chapters)
   const openChapterGuid = useProjectStore((s) => s.openChapterGuid)
   const openSceneId = useProjectStore((s) => s.openSceneId)
+  const workspaceKey = useProjectStore(
+    (s) => `${s.projectPath ?? ''}|${s.activeBookId ?? ''}|${s.activeDraftId ?? ''}|${s.workspaceEpoch}`
+  )
 
   const [scope, setScope] = useState<Scope>('book')
   const [textScope, setTextScope] = useState<TextScope>('Everything')
@@ -110,7 +113,7 @@ function useStyleReport() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [pov, setPov] = useState<PovReport | null>(null)
   // The only report here that reads the book as a book, so it is loaded once
-  // rather than following the scene the writer has open.
+  // per book/draft scope rather than following the scene the writer has open.
   const [continuity, setContinuity] = useState<ContinuityReport | null>(null)
   // The rubric answered scene by scene tells a writer about one scene. What a
   // revision needs is which scenes to open, which is a different question and
@@ -141,18 +144,20 @@ function useStyleReport() {
     } finally {
       setBusy(false)
     }
-  }, [scope, textScope, openChapterGuid, openSceneId])
+  }, [scope, textScope, openChapterGuid, openSceneId, workspaceKey])
 
   useEffect(() => {
+    let alive = true
     void rpc
       .request<ContinuityReport>('style/continuity')
-      .then(setContinuity)
-      .catch(() => setContinuity(null))
+      .then((next) => { if (alive) setContinuity(next) })
+      .catch(() => { if (alive) setContinuity(null) })
     void rpc
       .request<WeakScene[]>('rubric/weakest', [20])
-      .then(setWeakest)
-      .catch(() => setWeakest([]))
-  }, [])
+      .then((next) => { if (alive) setWeakest(next) })
+      .catch(() => { if (alive) setWeakest([]) })
+    return () => { alive = false }
+  }, [workspaceKey])
 
   useEffect(() => {
     void run()

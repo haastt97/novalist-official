@@ -72,6 +72,13 @@ public sealed partial class SettingsRpc
         var beforeLanguage = _workspace.Settings.Effective.Language;
         var settings = _workspace.Settings.Settings;
         Apply(settings, patch);
+        if (patch.ContainsKey("backupIntervalMinutes"))
+            settings.BackupIntervalMinutes = settings.BackupIntervalMinutes <= 0
+                ? 0
+                : Math.Clamp(settings.BackupIntervalMinutes, BackupService.MinIntervalMinutes, BackupService.MaxIntervalMinutes);
+        if (patch.ContainsKey("backupRetentionCount"))
+            settings.BackupRetentionCount = Math.Clamp(
+                settings.BackupRetentionCount, BackupService.MinRetention, BackupService.MaxRetention);
         if (patch.ContainsKey(LanguageKey))
             settings.AutoReplacements = AutoReplacementDefaults.GetPreset(settings.AutoReplacementLanguage);
         await _workspace.Settings.SaveAsync();
@@ -171,8 +178,8 @@ public sealed partial class SettingsRpc
         foreach (var (key, value) in patch)
         {
             var property = target.GetType().GetProperty(
-                char.ToUpperInvariant(key[0]) + key[1..],
-                BindingFlags.Public | BindingFlags.Instance);
+                key,
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
             if (property?.CanWrite != true) continue;
             var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             object? converted = value.ValueKind switch
@@ -180,6 +187,7 @@ public sealed partial class SettingsRpc
                 JsonValueKind.Null => null,
                 _ when type == typeof(string) => value.GetString(),
                 _ when type == typeof(bool) => value.GetBoolean(),
+                _ when type == typeof(int) => value.GetInt32(),
                 _ when type == typeof(double) => value.GetDouble(),
                 // Plain string lists (spell-check languages). Richer lists have
                 // their own RPCs; this covers the settings that are just tags.

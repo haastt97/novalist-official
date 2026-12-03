@@ -31,13 +31,15 @@ interface PhoneEntityRow {
   id: string
   labelKey: string
   /** Whether this editor applies to the entry in front of the writer. */
-  applies: (entityType: EntityType, entityId: string | null) => boolean
+  applies: (entityType: EntityType, entityId: string | null, customDef?: CustomTypeDefinition) => boolean
   render: (
     entityType: EntityType,
     entityId: string,
     customDef?: CustomTypeDefinition
   ) => React.ReactNode
 }
+
+const BUILT_IN_ENTITY_TYPES = ['character', 'location', 'item', 'lore']
 
 /**
  * The editors a phone keeps behind rows, in the order the entry lists them.
@@ -66,7 +68,7 @@ const PHONE_ENTITY_GROUPS: { headerKey: string; rows: PhoneEntityRow[] }[] = [
         id: 'customProperties',
         labelKey: 'mobile.entity.customProperties',
         applies: () => true,
-        render: () => <CustomPropsEditor />
+        render: (entityType, entityId) => <CustomPropsEditor key={`${entityType}:${entityId}`} />
       }
     ]
   },
@@ -76,7 +78,8 @@ const PHONE_ENTITY_GROUPS: { headerKey: string; rows: PhoneEntityRow[] }[] = [
       {
         id: 'images',
         labelKey: 'mobile.entity.images',
-        applies: () => true,
+        applies: (entityType, _entityId, customDef) =>
+          BUILT_IN_ENTITY_TYPES.includes(entityType) || !!customDef?.features.includeImages,
         render: () => <EntityImages />
       },
       {
@@ -161,16 +164,18 @@ export function phoneEntityPage(
   const row = PHONE_ENTITY_GROUPS.flatMap((group) => group.rows).find(
     (candidate) => candidate.id === id
   )
-  if (!row || !row.applies(entityType, entityId)) return null
+  if (!row || !row.applies(entityType, entityId, customDef)) return null
   return <div className="codex-phone-page">{row.render(entityType, entityId ?? '', customDef)}</div>
 }
 
 export function PhoneEntitySections({
   entityType,
-  entityId
+  entityId,
+  customDef
 }: {
   entityType: EntityType
   entityId: string | null
+  customDef?: CustomTypeDefinition
 }): React.JSX.Element {
   const { t } = useTranslation()
   const nav = useMobileNav()
@@ -178,7 +183,7 @@ export function PhoneEntitySections({
   return (
     <div className="codex-phone-sections">
       {PHONE_ENTITY_GROUPS.map((group) => {
-        const rows = group.rows.filter((row) => row.applies(entityType, entityId))
+        const rows = group.rows.filter((row) => row.applies(entityType, entityId, customDef))
         if (rows.length === 0) return null
         return (
           <MobileGroup key={group.headerKey} header={t(group.headerKey)}>

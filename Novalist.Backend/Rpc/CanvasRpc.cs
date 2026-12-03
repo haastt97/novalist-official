@@ -39,8 +39,9 @@ public sealed class CanvasRpc
         foreach (var card in canvas.Cards)
         {
             if (renamedCards?.TryGetValue(card.Id, out var title) == true
+                && !string.IsNullOrWhiteSpace(title)
                 && FindLinkedScene(card.SceneId) is { } linked)
-                await _workspace.Projects.RenameSceneAsync(linked.Chapter.Guid, linked.Scene.Id, title);
+                await _workspace.Projects.RenameSceneAsync(linked.Chapter.Guid, linked.Scene.Id, title.Trim());
         }
         await Service.SaveAsync(new CanvasData
         {

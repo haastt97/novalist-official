@@ -86,7 +86,7 @@ internal sealed class ImportImageStore(BookData book, string bookRoot, IFileServ
         switch (contentType)
         {
             case "image/png": return bytes.Length >= 24 && bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) && bytes[12..16].SequenceEqual("IHDR"u8);
-            case "image/jpeg": return bytes.Length >= 4 && bytes.StartsWith(new byte[] { 255, 216, 255 }) && bytes[^2..].SequenceEqual(new byte[] { 255, 217 });
+            case "image/jpeg": return bytes.Length >= 4 && bytes.StartsWith(new byte[] { 0xFF, 0xD8, 0xFF }) && bytes[2..].IndexOf(new byte[] { 0xFF, 0xD9 }) >= 0;
             case "image/gif": return bytes.Length >= 13 && (bytes.StartsWith("GIF87a"u8) || bytes.StartsWith("GIF89a"u8));
             case "image/webp": return bytes.Length >= 20 && bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8);
             case "image/bmp": return bytes.Length >= 26 && bytes.StartsWith("BM"u8);

@@ -10,6 +10,23 @@
   border-right: var(--nl-rule-width) solid var(--nl-border);
 }
 
+:root[dir='rtl'] .shell-capacity-compact .binder {
+  left: auto;
+  right: var(--nl-mode-rail-width);
+}
+
+:root[dir='rtl'] :is(.shell-capacity-medium .inspector, .shell-capacity-compact .inspector) {
+  right: auto;
+  left: 0;
+}
+
+@media (max-width: 900px) {
+  :root[dir='rtl'] .library-inspector-slot {
+    right: auto;
+    left: 0;
+  }
+}
+
 :root[dir='rtl'] .panel-resizer-right {
   right: auto;
   left: calc(-1 * var(--nl-rule-width-emphasis));
@@ -20,24 +37,37 @@
   right: calc(-1 * var(--nl-rule-width-emphasis));
 }
 
-/* Saved pane positions and docking edges are physical coordinates. */
-:root[dir='rtl'] :is(.pane-split, .notes-dock-targets) {
+/* Saved pane positions, docking edges and freeform board coordinates are physical. */
+:root[dir='rtl'] :is(.pane-split, .notes-dock-targets, .canvas-surface, .corkboard-freeform, .corkboard-surface) {
   direction: ltr;
 }
 
-:root[dir='rtl'] :is(.pane-leaf, .notes-dock-target, .notes-dock-cancel) {
+:root[dir='rtl'] :is(.pane-leaf, .notes-dock-target, .notes-dock-cancel,
+  .canvas-card, .canvas-connector-label-display, .canvas-connector-label-editor,
+  .corkboard-freeform-bar, .corkboard-card-placed) {
   direction: rtl;
 }
 
-:root[dir='rtl'] :is(.mode-panel-count, .library-actions, .library-filters,
+:root[dir='rtl'] :is(.mode-panel-count, .library-actions,
   .shelf-actions, .peek-actions, .research-inbox-count, .series-book-author,
   .view-intro-close, .codex-tab-manage, .codex-tab-unlinked, .writing-scope-description) {
   margin-left: 0;
   margin-right: auto;
 }
 
-:root[dir='rtl'] :is(.research-inbox-badge, .matter-custom-title,
-  .scene-checklist-details > summary .scene-checklist-count) {
+:root[dir='rtl'] .library-filters {
+  margin-right: 0;
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  :root[dir='rtl'] .library-sort {
+    margin-left: 0;
+    margin-right: auto;
+  }
+}
+
+:root[dir='rtl'] :is(.research-inbox-badge, .matter-custom-title) {
   margin-left: 0;
   margin-right: var(--nl-space-sm);
 }
@@ -52,9 +82,14 @@
   margin-left: var(--nl-space-sm);
 }
 
-:root[dir='rtl'] :is(.toolbar-more-menu, .library-more-menu, .editor-writing-options) {
+:root[dir='rtl'] :is(.toolbar-more-menu, .library-more-menu, .editor-writing-options, .collaboration-panel) {
   right: auto;
   left: 0;
+}
+
+:root[dir='rtl'] .mobile .collaboration-panel {
+  right: auto;
+  left: var(--nl-space-sm);
 }
 
 :root[dir='rtl'] .map-flyout {
@@ -62,9 +97,14 @@
   right: calc(100% + var(--nl-space-tighter));
 }
 
-:root[dir='rtl'] :is(.help-close, .wiki-lightbox-close, .toast-host) {
+:root[dir='rtl'] :is(.wiki-lightbox-close, .toast-host) {
   right: auto;
   left: var(--nl-space-lg);
+}
+
+:root[dir='rtl'] .help-content {
+  padding-left: calc(var(--nl-space-xxl) + var(--nl-space-xl));
+  padding-right: var(--nl-space-xxl);
 }
 
 :root[dir='rtl'] :is(.tour-card, .focus-return) {
@@ -72,9 +112,14 @@
   left: var(--nl-space-xl);
 }
 
-:root[dir='rtl'] :is(.tour-close, .dashboard-cover-actions, .map-measure-bar, .map-peek) {
+:root[dir='rtl'] :is(.tour-close, .dashboard-cover-actions, .map-measure-bar) {
   right: auto;
   left: var(--nl-space-md);
+}
+
+:root[dir='rtl'] .map-peek {
+  left: auto;
+  right: var(--nl-space-md);
 }
 
 :root[dir='rtl'] .peek-card-anchor.pinned {
@@ -85,6 +130,10 @@
 :root[dir='rtl'] .binder-scene-row {
   padding-left: var(--nl-space-sm);
   padding-right: calc(var(--nl-space-xl) + var(--nl-space-sm));
+}
+
+:root[dir='rtl'] .bookmarks-row > .binder-scene-row {
+  padding-right: var(--nl-space-sm);
 }
 
 :root[dir='rtl'] .binder-scene-row.changed {
@@ -171,6 +220,12 @@
   --presence-x: var(--nl-motion-distance);
 }
 
-:root[dir='rtl'][data-shell='desktop'] .motion-presence > .inspector {
+:root[dir='rtl'][data-shell='desktop'] .motion-presence > :is(.inspector, .library-inspector-slot) {
   --presence-x: calc(-1 * var(--nl-motion-distance));
+}
+
+:root[dir='rtl'][data-shell='desktop'] .plotgrid-scenes-as-rows .plotgrid-cell.assigned {
+  border-left: var(--nl-rule-width) solid var(--nl-border);
+  border-inline-start-width: var(--nl-space-tighter);
+  border-inline-start-style: solid;
 }

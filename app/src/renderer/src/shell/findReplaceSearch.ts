@@ -1,5 +1,5 @@
 import { rpc } from '../rpc/client'
-import { useProjectStore } from '../stores/projectStore'
+import { useProjectStore, type ProjectStateDto } from '../stores/projectStore'
 import { findWriting, replaceWriting, replaceWritingNotes, revealWritingMatch } from '../views/editor/writingSearchHost'
 import { searchRefKey, type WritingFindOptions, type WritingMatch, type WritingReplacement } from '../views/editor/writingSearch'
 
@@ -58,12 +58,23 @@ export async function searchManuscript(options: WritingFindOptions, scope: strin
   const targets = new Map(result.targets.map(target => [searchRefKey(target.ref), target]))
   const matches = result.matches.map(writing => {
     const target = targets.get(searchRefKey(writing.ref))
+    const codexTitle = writing.field === 'codex' ? writing.hash : ''
     return { ...writing, writing, ...writing.ref, bookTitle: target?.bookTitle ?? '',
-      chapterTitle: target?.chapterTitle ?? '', sceneTitle: target?.sceneTitle ?? '' }
+      chapterTitle: target?.chapterTitle ?? codexTitle, sceneTitle: target?.sceneTitle ?? codexTitle }
   })
   return { matches, async replace(selected, replacement, action) {
     const approved = selected.flatMap(match => match.writing ?? [])
-    if (action === 'notes') return { count: await replaceWritingNotes(result, approved, replacement), snapshots: true }
+    if (action === 'notes') {
+      const count = await replaceWritingNotes(result, approved, replacement)
+      if (count > 0 && typeof useProjectStore.getState().applyState === 'function') {
+        try {
+          useProjectStore.getState().applyState(await rpc.request<ProjectStateDto>('project/getState'), false, true, true)
+        } catch (reason) {
+          return { count, snapshots: true, refreshError: String(reason) }
+        }
+      }
+      return { count, snapshots: true }
+    }
     return replaceWriting(result, approved, replacement)
   } }
 }

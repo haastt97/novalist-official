@@ -1,4 +1,5 @@
 import { useMapViewState } from './mapViewState'
+import { type MapScope } from './mapViewTypes'
 import { useMapPersistence } from './mapPersistence'
 import { useMapStrings, useMapLoading, useMapSubscriptions } from './mapLoading'
 import { useMapSelection, useMapMessages } from './mapMessaging'
@@ -6,8 +7,8 @@ import { useMapTools, useMapImages } from './mapToolActions'
 import { useMapLayerSelection, useMapLayerCreation, useMapNodeEditing, useMapNodeView } from './mapLayerActions'
 import { useMapListActions, createMapDocumentActions } from './mapActions'
 
-export function useMapViewModel() {
-  const state = useMapViewState()
+export function useMapViewModel(scope?: MapScope) {
+  const state = useMapViewState(scope)
   const persistence = useMapPersistence(state)
   const strings = useMapStrings({ ...state, ...persistence })
   const loading = useMapLoading({ ...state, ...persistence })

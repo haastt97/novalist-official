@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { externalMarkdownComponents } from '../../shell/externalMarkdownLinks'
 import { EyeOff } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useShellStore } from '../../stores/shellStore'
@@ -415,7 +416,7 @@ export function PeekCard({
                  rendered them; here they used to be dumped as raw source, so a
                  peeked entity showed "# Strengths" and "* Brave" verbatim. */
               <div className="peek-section-body">
-                <Markdown remarkPlugins={[remarkGfm]}>{section.content}</Markdown>
+                <Markdown remarkPlugins={[remarkGfm]} components={externalMarkdownComponents}>{section.content}</Markdown>
               </div>
             )}
           </div>

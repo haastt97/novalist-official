@@ -11,8 +11,12 @@ export function WorkspaceRecoveryDialog(): React.JSX.Element | null {
   const error = useProjectStore((state) => state.workspaceRecoveryError)
   const retry = async (): Promise<void> => {
     useProjectStore.setState({ workspaceRecoveryError: null })
-    try { await window.novalist.retryWorkspaceRecovery?.() }
-    catch (error) { useProjectStore.setState({ workspaceRecoveryError: String(error) }) }
+    try {
+      if (!window.novalist.retryWorkspaceRecovery) throw new Error(t('shell.backendConnecting'))
+      await window.novalist.retryWorkspaceRecovery()
+    } catch (error) {
+      useProjectStore.setState({ workspaceRecoveryError: error instanceof Error ? error.message : String(error) })
+    }
   }
   return createPortal(
     <MotionPresence>{recovering &&

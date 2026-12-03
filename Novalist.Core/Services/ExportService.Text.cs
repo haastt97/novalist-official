@@ -58,13 +58,20 @@ public partial class ExportService
         sb.AppendLine("\\usepackage[normalem]{ulem}");
         // Real drop caps, for a layout that asks for one.
         sb.AppendLine("\\usepackage{lettrine}");
+        // Images and unnumbered figure captions.
+        sb.AppendLine("\\usepackage{graphicx}");
+        sb.AppendLine("\\usepackage{caption}");
         sb.AppendLine("\\doublespacing");
         if (!string.IsNullOrWhiteSpace(options.Title)) sb.AppendLine($"\\title{{{LatexEscape(options.Title)}}}");
         if (!string.IsNullOrWhiteSpace(options.Author)) sb.AppendLine($"\\author{{{LatexEscape(options.Author)}}}");
         sb.AppendLine("\\begin{document}");
         if (options.IncludeTitlePage) sb.AppendLine("\\maketitle");
 
+        foreach (var matter in options.Matter.Where(m => m.Placement == "Front"))
+            AppendLatexMatter(sb, matter);
+
         var latexPreset = options.ResolvePreset();
+        var separator = LatexEscape(EffectiveSeparator(options));
         foreach (var chapter in chapters)
         {
             // Starred, because the heading already carries whatever numbering
@@ -78,12 +85,30 @@ public partial class ExportService
             }
             for (int si = 0; si < chapter.Scenes.Count; si++)
             {
-                if (si > 0) sb.AppendLine("\\begin{center}* * *\\end{center}");
+                if (si > 0) sb.AppendLine($"\\begin{{center}}{separator}\\end{{center}}");
                 AppendLatexScene(sb, chapter.Scenes[si], latexPreset, si == 0);
             }
         }
+
+        foreach (var matter in options.Matter.Where(m => m.Placement == "Back"))
+            AppendLatexMatter(sb, matter);
+
         sb.AppendLine("\\end{document}");
         await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
+    }
+
+    private static void AppendLatexMatter(StringBuilder sb, MatterExportContent matter)
+    {
+        if (!string.IsNullOrEmpty(matter.Title))
+            sb.AppendLine($"\\chapter*{{{LatexEscape(matter.Title)}}}");
+        else
+            sb.AppendLine("\\clearpage");
+
+        foreach (var block in ParseHtmlToBlocks(matter.HtmlContent).Where(b => b.ImagePath == null))
+        {
+            sb.AppendLine(LatexRuns(block.Segments));
+            sb.AppendLine();
+        }
     }
 
     private static string LatexEscape(string s)
@@ -134,11 +159,19 @@ public partial class ExportService
             sb.AppendLine();
         }
 
+        var hasContentBefore = options.IncludeTitlePage;
+        foreach (var matter in options.Matter.Where(m => m.Placement == "Front"))
+        {
+            AppendMarkdownMatter(sb, matter, footnoteDefs, hasContentBefore);
+            hasContentBefore = true;
+        }
+
+        var separator = EscapeXml(EffectiveSeparator(options));
         for (var i = 0; i < chapters.Count; i++)
         {
             var chapter = chapters[i];
 
-            if (i > 0 || options.IncludeTitlePage)
+            if (i > 0 || hasContentBefore)
             {
                 sb.AppendLine();
                 sb.AppendLine("<div style=\"page-break-after: always;\"></div>");
@@ -161,7 +194,7 @@ public partial class ExportService
                 if (si > 0)
                 {
                     sb.AppendLine();
-                    sb.AppendLine($"<p style=\"text-align: center; margin: 1.5em 0;\">{SceneBreakText}</p>");
+                    sb.AppendLine($"<p style=\"text-align: center; margin: 1.5em 0;\">{separator}</p>");
                     sb.AppendLine();
                 }
 
@@ -169,6 +202,9 @@ public partial class ExportService
                 AppendMarkdownScene(sb, scene, footnoteDefs);
             }
         }
+
+        foreach (var matter in options.Matter.Where(m => m.Placement == "Back"))
+            AppendMarkdownMatter(sb, matter, footnoteDefs, chapters.Count > 0 || hasContentBefore);
 
         // Definitions go at the end of the file, which is where every Markdown
         // renderer expects to find them.
@@ -216,8 +252,26 @@ public partial class ExportService
     private static string EditableMarkdownTitle(string title)
     {
         var encoded = System.Net.WebUtility.HtmlEncode(title)
+            .Replace("*", "&#42;").Replace("~", "&#126;")
             .Replace("\r", "&#13;").Replace("\n", "&#10;");
         return encoded.Length == 0 ? "&#32;" : encoded;
+    }
+
+    private static void AppendMarkdownMatter(
+        StringBuilder sb, MatterExportContent matter, List<string> footnoteDefs, bool pageBreakBefore)
+    {
+        if (pageBreakBefore)
+        {
+            sb.AppendLine();
+            sb.AppendLine("<div style=\"page-break-after: always;\"></div>");
+            sb.AppendLine();
+        }
+        if (!string.IsNullOrEmpty(matter.Title))
+        {
+            sb.AppendLine($"## {matter.Title}");
+            sb.AppendLine();
+        }
+        AppendMarkdownScene(sb, new SceneExportContent { HtmlContent = matter.HtmlContent }, footnoteDefs);
     }
 
     /// <summary>
@@ -274,9 +328,10 @@ public partial class ExportService
         {
             if (block.ImagePath != null)
             {
+                var safePath = LatexEscape(block.ImagePath.Replace('\\', '/'));
                 sb.AppendLine("\\begin{figure}[h]\\centering");
                 sb.AppendLine(
-                    $"\\includegraphics[width=\\linewidth]{{{block.ImagePath}}}");
+                    $"\\includegraphics[width=\\linewidth]{{{safePath}}}");
                 if (block.ImageAlt.Length > 0)
                     sb.AppendLine($"\\caption*{{{LatexEscape(block.ImageAlt)}}}");
                 sb.AppendLine("\\end{figure}");
@@ -302,18 +357,16 @@ public partial class ExportService
             }
 
             // lettrine sets the initial and the small-caps lead-in in
-            // one command, which is exactly the opener this describes.
+            // one command, preserving inline formatting and footnotes.
             var opener = latexFirst && latexPreset.DropCap && block.StyleId == null
-                ? SplitOpener(
-                    string.Concat(block.Segments.Select(seg => seg.Text)),
-                    latexPreset.LeadInSmallCapsWords)
+                ? SplitOpenerSegments(block.Segments, latexPreset.LeadInSmallCapsWords)
                 : null;
             latexFirst = false;
 
             sb.AppendLine(opener != null
-                ? $"\\lettrine{{{LatexEscape(opener.Value.Initial)}}}"
-                    + $"{{{LatexEscape(opener.Value.LeadIn)}}}"
-                    + LatexLines([.. opener.Value.Tail.Split('\n').Select(LatexEscape)])
+                ? $"\\lettrine{{{LatexSegment(opener.Initial)}}}"
+                    + $"{{{LatexRuns(opener.LeadIn)}}}"
+                    + LatexRuns(opener.Tail)
                 : block.StyleId switch
                 {
                     "heading" => $"\\section*{{{body}}}",

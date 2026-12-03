@@ -14,6 +14,79 @@ public sealed class ReportScene
     public int Words { get; init; }
 }
 
+/// <summary>Localized headings and empty-state copy for generated reports.</summary>
+public sealed record ReportLabels
+{
+    public string WordsSuffix { get; init; } = "words";
+    public string NoSynopsis { get; init; } = "No synopsis yet.";
+    public string NothingToReport { get; init; } = "Nothing to report yet.";
+    public string PointOfView { get; init; } = "Point of view";
+    public string Scenes { get; init; } = "Scenes";
+    public string Words { get; init; } = "Words";
+    public string Share { get; init; } = "Share";
+    public string Total { get; init; } = "Total";
+
+    public static ReportLabels English { get; } = new();
+
+    public static ReportLabels ForLanguage(string? language) => NormalizeLanguage(language) switch
+    {
+        "de" => new ReportLabels
+        {
+            WordsSuffix = "Wörter",
+            NoSynopsis = "Noch keine Zusammenfassung.",
+            NothingToReport = "Noch nichts zu berichten.",
+            PointOfView = "Perspektive",
+            Scenes = "Szenen",
+            Words = "Wörter",
+            Share = "Anteil",
+            Total = "Gesamt"
+        },
+        "zh-cn" => new ReportLabels
+        {
+            WordsSuffix = "字",
+            NoSynopsis = "暂无大纲。",
+            NothingToReport = "暂无可报告的内容。",
+            PointOfView = "视角",
+            Scenes = "场景",
+            Words = "字数",
+            Share = "占比",
+            Total = "总计"
+        },
+        "ar" => new ReportLabels
+        {
+            WordsSuffix = "كلمة",
+            NoSynopsis = "لا يوجد ملخص بعد.",
+            NothingToReport = "لا يوجد ما يُعرَض بعد.",
+            PointOfView = "وجهة النظر",
+            Scenes = "المشاهد",
+            Words = "الكلمات",
+            Share = "النسبة",
+            Total = "الإجمالي"
+        },
+        "ru" => new ReportLabels
+        {
+            WordsSuffix = "слов",
+            NoSynopsis = "Синопсиса пока нет.",
+            NothingToReport = "Пока нечего включить в отчёт.",
+            PointOfView = "Точка зрения",
+            Scenes = "Сцены",
+            Words = "Слова",
+            Share = "Доля",
+            Total = "Итого"
+        },
+        _ => English
+    };
+
+    private static string NormalizeLanguage(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language)) return "en";
+        var normalized = language.Trim().ToLowerInvariant();
+        if (normalized.StartsWith("zh", StringComparison.Ordinal)) return "zh-cn";
+        var dash = normalized.IndexOf('-');
+        return dash > 0 ? normalized[..dash] : normalized;
+    }
+}
+
 /// <summary>
 /// Documents compiled out of what the writer already recorded.
 ///
@@ -34,8 +107,9 @@ public static class ReportBuilder
     /// the gaps are the reason to read this, and a document that quietly omits
     /// them reads as a finished outline.
     /// </summary>
-    public static string Synopsis(IEnumerable<ReportScene> scenes, string title)
+    public static string Synopsis(IEnumerable<ReportScene> scenes, string title, ReportLabels? labels = null)
     {
+        var copy = labels ?? ReportLabels.English;
         var sb = new StringBuilder();
         sb.Append("# ").Append(title).Append("\n\n");
 
@@ -52,15 +126,15 @@ public static class ReportBuilder
 
             sb.Append("**").Append(scene.Title).Append("**");
             if (scene.Words > 0)
-                sb.Append("  \n_").Append(Words(scene.Words)).Append('_');
+                sb.Append("  \n_").Append(Words(scene.Words, copy.WordsSuffix)).Append('_');
             sb.Append("\n\n");
             sb.Append(string.IsNullOrWhiteSpace(scene.Synopsis)
-                ? "_No synopsis yet._"
+                ? $"_{copy.NoSynopsis}_"
                 : scene.Synopsis.Trim());
             sb.Append("\n\n");
         }
 
-        if (!any) sb.Append("_Nothing to report yet._\n");
+        if (!any) sb.Append('_').Append(copy.NothingToReport).Append("_\n");
         return sb.ToString();
     }
 
@@ -71,8 +145,9 @@ public static class ReportBuilder
     /// breakdown that silently excludes a fifth of the book is worse than one
     /// that says a fifth of the book has no POV recorded.
     /// </summary>
-    public static string PovBreakdown(IEnumerable<ReportScene> scenes, string title)
+    public static string PovBreakdown(IEnumerable<ReportScene> scenes, string title, ReportLabels? labels = null)
     {
+        var copy = labels ?? ReportLabels.English;
         var list = scenes.ToList();
         var total = list.Sum(s => s.Words);
 
@@ -81,11 +156,15 @@ public static class ReportBuilder
 
         if (list.Count == 0)
         {
-            sb.Append("_Nothing to report yet._\n");
+            sb.Append('_').Append(copy.NothingToReport).Append("_\n");
             return sb.ToString();
         }
 
-        sb.Append("| Point of view | Scenes | Words | Share |\n");
+        sb.Append("| ").Append(copy.PointOfView)
+          .Append(" | ").Append(copy.Scenes)
+          .Append(" | ").Append(copy.Words)
+          .Append(" | ").Append(copy.Share)
+          .Append(" |\n");
         sb.Append("| --- | ---: | ---: | ---: |\n");
 
         var groups = list
@@ -105,15 +184,15 @@ public static class ReportBuilder
               .Append(" |\n");
         }
 
-        sb.Append("| **Total** | **")
+        sb.Append("| **").Append(copy.Total).Append("** | **")
           .Append(list.Count.ToString(CultureInfo.InvariantCulture))
           .Append("** | **").Append(total.ToString("N0", CultureInfo.CurrentCulture))
           .Append("** | |\n");
         return sb.ToString();
     }
 
-    private static string Words(int words)
-        => words.ToString("N0", CultureInfo.CurrentCulture) + " words";
+    private static string Words(int words, string suffix)
+        => words.ToString("N0", CultureInfo.CurrentCulture) + " " + suffix;
 
     /// <summary>
     /// A share of the whole. A book of nothing but empty scenes divides by

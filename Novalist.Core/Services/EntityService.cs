@@ -94,11 +94,9 @@ public partial class EntityService : IEntityService
         var destDir = Path.Combine(WorldBibleRoot, wbFolder);
         await _files.CreateDirectoryAsync(destDir);
 
-        var sourceFile = Path.Combine(sourceDir, $"{id}.json");
-        var destFile = Path.Combine(destDir, $"{id}.json");
-
-        if (await _files.ExistsAsync(sourceFile))
-            await _files.MoveFileAsync(sourceFile, destFile);
+        await MoveFileToWorldBibleAsync(
+            Path.Combine(sourceDir, $"{id}.json"),
+            Path.Combine(destDir, $"{id}.json"));
     }
 
     public async Task MoveEntityToBookAsync(EntityType type, string id)
@@ -155,14 +153,61 @@ public partial class EntityService : IEntityService
         var destDir = Path.Combine(WorldBibleRoot, typeDef.FolderName);
         await _files.CreateDirectoryAsync(destDir);
 
-        var sourceFile = Path.Combine(sourceDir, $"{id}.json");
-        var destFile = Path.Combine(destDir, $"{id}.json");
-
-        if (await _files.ExistsAsync(sourceFile))
-            await _files.MoveFileAsync(sourceFile, destFile);
-
-        await Task.CompletedTask;
+        await MoveFileToWorldBibleAsync(
+            Path.Combine(sourceDir, $"{id}.json"),
+            Path.Combine(destDir, $"{id}.json"));
     }
+
+    private async Task MoveFileToWorldBibleAsync(string sourceFile, string destFile)
+    {
+        if (!await _files.ExistsAsync(sourceFile)) return;
+        var json = await _files.ReadTextAsync(sourceFile);
+        var rewritten = RewriteMediaPathsForWorldBible(json);
+        await _files.MoveFileAsync(sourceFile, destFile);
+        if (rewritten != null)
+            await _files.WriteTextAsync(destFile, rewritten);
+    }
+
+    private string? RewriteMediaPathsForWorldBible(string json)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject node)
+            return null;
+
+        var changed = RewritePathArray(node["images"] as System.Text.Json.Nodes.JsonArray, ToWorldBibleImagePath);
+        changed |= RewritePathArray(node["attachments"] as System.Text.Json.Nodes.JsonArray, ToWorldBibleAttachmentPath);
+        if (node["chapterOverrides"] is System.Text.Json.Nodes.JsonArray overrides)
+        {
+            foreach (var ovr in overrides.OfType<System.Text.Json.Nodes.JsonObject>())
+                changed |= RewritePathArray(ovr["images"] as System.Text.Json.Nodes.JsonArray, ToWorldBibleImagePath);
+        }
+        return changed ? node.ToJsonString(JsonOptions) : null;
+    }
+
+    private static bool RewritePathArray(System.Text.Json.Nodes.JsonArray? items, Func<string, string> rewrite)
+    {
+        if (items == null) return false;
+        var changed = false;
+        foreach (var obj in items.OfType<System.Text.Json.Nodes.JsonObject>())
+        {
+            var path = obj["path"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(path)) continue;
+            var updated = rewrite(path);
+            if (string.Equals(updated, path, StringComparison.Ordinal)) continue;
+            obj["path"] = updated;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private string ToWorldBibleImagePath(string path) =>
+        path.Replace('\\', '/').StartsWith("./", StringComparison.Ordinal)
+            ? path
+            : "./" + ResolveProjectRelativeImage(path);
+
+    private string ToWorldBibleAttachmentPath(string path) =>
+        path.Replace('\\', '/').StartsWith("./", StringComparison.Ordinal)
+            ? path
+            : "./" + ResolveProjectRelativeAttachment(path);
 
     public async Task MoveCustomEntityToBookAsync(string entityTypeKey, string id)
     {

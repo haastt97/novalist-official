@@ -8,7 +8,7 @@ import type { BinderState } from './binderState'
 
 import { reorderItems } from './binderMenuMovement'
 export function chapterMenuItems(state: BinderState, chapter: BinderState['chapters'][number]): ContextMenuItem[] {
-  const { t, isMobile, chapters, store, setPending } = state
+  const { t, isMobile, chapters, store, setPending, toggleChapterPin } = state
 
     const chapterIndex = chapters.findIndex((c) => c.guid === chapter.guid)
   const chapterMoves = reorderItems(state, chapterIndex, chapters.map((item) => item.order),
@@ -16,6 +16,10 @@ export function chapterMenuItems(state: BinderState, chapter: BinderState['chapt
 
     return [
       ...chapterMoves,
+      {
+        label: chapter.isFavorite ? t('binder.unpin') : t('binder.pin'),
+        onClick: () => toggleChapterPin(chapter.guid, !chapter.isFavorite)
+      },
       ...(isMobile ? [{
         label: t('export.exportChapter'),
         onClick: () => useShellStore.getState().openExport(chapter.guid)

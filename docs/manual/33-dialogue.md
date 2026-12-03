@@ -66,7 +66,7 @@ Candidates come from the same signals as the verdict, plus who the narration nam
 
 Click a candidate chip to take its suggestion, or use the dropdown at the right of a line to pick anybody. The dropdown offers your whole cast, not only the characters who already have lines — so a character whose every line was misattributed is still pickable. Choosing **Unassigned** clears a wrong guess without naming a replacement.
 
-Your choice is stored against the scene and marked **Set by you**. It survives re-scans and edits to the surrounding text, and it follows the line if you later rewrite its words. To hand a line back to automatic attribution, reassign it and then clear it again.
+Your choice is stored against the scene and marked **Set by you**. It survives re-scans and edits to the surrounding text, and it follows the line if you later rewrite its words. To hand a line back to automatic attribution, open the same dropdown on any **Set by you** line and choose **Reset override**.
 
 Reassigning a line moves it out of one character's list and into another's, so the view reloads and both counts update.
 

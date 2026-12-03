@@ -66,16 +66,18 @@ public sealed class LibraryRpc
     public async Task<GalleryCatalogDto> CatalogAsync()
     {
         var catalog = await _catalog.LoadAsync();
-        var filed = catalog.Entries.ToDictionary(
-            e => e.Path, StringComparer.OrdinalIgnoreCase);
+        var filed = new Dictionary<string, PictureEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in catalog.Entries)
+            filed[entry.Path.Replace('\\', '/')] = entry;
 
         return new GalleryCatalogDto(
             [.. (await _entities.GetProjectImagesAsync()).Select(path =>
             {
-                filed.TryGetValue(path, out var entry);
+                var normalized = path.Replace('\\', '/');
+                filed.TryGetValue(normalized, out var entry);
                 return new GalleryFiledImageDto(
-                    path,
-                    _entities.ResolveProjectRelativeImage(path),
+                    normalized,
+                    _entities.ResolveProjectRelativeImage(normalized),
                     entry?.Collection ?? string.Empty,
                     [.. entry?.Tags ?? []]);
             })],

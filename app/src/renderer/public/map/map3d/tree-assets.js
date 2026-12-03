@@ -9,6 +9,23 @@ import { sceneState } from './scene-state.js';
 import { MeshLambertNodeMaterial } from "../three.webgpu.min.js";
 import { Fn, float, normalMap, texture, uv, vec3 } from "../three.tsl.min.js";
 
+// Active decoder/transcoder loaders holding Web Worker pools. Disposed as soon
+// as their load completes AND unconditionally on tearDown so leaving 3D never
+// leaks Draco or Basis workers.
+const activeLoaders = new Set();
+
+function disposeLoader(loader) {
+    if (!loader) return;
+    activeLoaders.delete(loader);
+    try { loader.dispose(); } catch (e) {
+        mapHost.log('[tree] loader dispose failed: ' + (e && e.message ? e.message : e));
+    }
+}
+
+export function disposeTreeLoaders() {
+    for (const loader of [...activeLoaders]) disposeLoader(loader);
+}
+
 // Pool of tile-meshes — same shape as grass pool. Each entry holds up to
 // TREE_MAX_PER_TILE tree instances; we overwrite the instance matrices
 // when a tile binds.
@@ -22,6 +39,7 @@ export function loadTreeAssets() {
     // revo-realms's realm.glb uses Draco compression on its mesh data.
     // Attach a DRACOLoader pointed at the bundled wasm decoder.
     const draco = new DRACOLoader();
+    activeLoaders.add(draco);
     draco.setDecoderPath('./draco/');
     draco.setDecoderConfig({ type: 'wasm' });
     loader.setDRACOLoader(draco);
@@ -58,6 +76,8 @@ export function loadTreeAssets() {
             mapHost.log('[tree] asset load failed: '
                 + (e && e.stack ? e.stack : e && e.message ? e.message : e));
             return false;
+        } finally {
+            disposeLoader(draco);
         }
     })();
     return treeState.treeAssetsPromise;
@@ -117,52 +137,57 @@ export function makeTreeMaterialsFromGlb() {
 async function loadTreeTextures(texLoader) {
     mapHost.log('[tree] loading KTX2 canopy texture...');
     const ktx2 = new KTX2Loader();
+    activeLoaders.add(ktx2);
     ktx2.setTranscoderPath('./basis/');
     try {
-        ktx2.detectSupport(sceneState.renderer);
-        mapHost.log('[tree] KTX2 detectSupport ok');
-    } catch (e) {
-        mapHost.log('[tree] KTX2 detectSupport failed: ' + (e && e.message));
-    }
-    try {
-        treeState.treeCanopyTex = await ktx2.loadAsync(
-            './vegetation/pine-canopy-diffuse.ktx2');
-        mapHost.log('[tree] KTX2 canopy loaded');
-    } catch (e) {
-        mapHost.log('[tree] KTX2 load failed, falling back to PNG: '
-            + (e && e.stack ? e.stack : e && e.message ? e.message : e));
-        treeState.treeCanopyTex = await texLoader.loadAsync(
-            './vegetation/pine-canopy-diffuse.png');
-        mapHost.log('[tree] PNG canopy loaded as fallback');
-    }
-    treeState.treeCanopyTex.colorSpace = THREE.SRGBColorSpace;
-    treeState.treeCanopyTex.wrapS = THREE.ClampToEdgeWrapping;
-    treeState.treeCanopyTex.wrapT = THREE.ClampToEdgeWrapping;
+        try {
+            ktx2.detectSupport(sceneState.renderer);
+            mapHost.log('[tree] KTX2 detectSupport ok');
+        } catch (e) {
+            mapHost.log('[tree] KTX2 detectSupport failed: ' + (e && e.message));
+        }
+        try {
+            treeState.treeCanopyTex = await ktx2.loadAsync(
+                './vegetation/pine-canopy-diffuse.ktx2');
+            mapHost.log('[tree] KTX2 canopy loaded');
+        } catch (e) {
+            mapHost.log('[tree] KTX2 load failed, falling back to PNG: '
+                + (e && e.stack ? e.stack : e && e.message ? e.message : e));
+            treeState.treeCanopyTex = await texLoader.loadAsync(
+                './vegetation/pine-canopy-diffuse.png');
+            mapHost.log('[tree] PNG canopy loaded as fallback');
+        }
+        treeState.treeCanopyTex.colorSpace = THREE.SRGBColorSpace;
+        treeState.treeCanopyTex.wrapS = THREE.ClampToEdgeWrapping;
+        treeState.treeCanopyTex.wrapT = THREE.ClampToEdgeWrapping;
 
-    // Bark — diffuse + normal, both KTX2 (UASTC). The bark tiles
-    // around the trunk, so wrap repeats and we don't need to
-    // pre-set UV scale on the texture itself; the material picks
-    // a UV multiplier per-fragment.
-    mapHost.log('[tree] loading bark KTX2 textures...');
-    try {
-        treeState.treeBarkDiffuseTex = await ktx2.loadAsync(
-            './vegetation/tree-bark-diffuse.ktx2');
-        treeState.treeBarkDiffuseTex.colorSpace = THREE.SRGBColorSpace;
-        treeState.treeBarkDiffuseTex.wrapS = THREE.RepeatWrapping;
-        treeState.treeBarkDiffuseTex.wrapT = THREE.RepeatWrapping;
-        mapHost.log('[tree] bark diffuse loaded');
-    } catch (e) {
-        mapHost.log('[tree] bark diffuse load failed: ' + (e && e.message));
-        treeState.treeBarkDiffuseTex = null;
-    }
-    try {
-        treeState.treeBarkNormalTex = await ktx2.loadAsync(
-            './vegetation/tree-bark-normal.ktx2');
-        treeState.treeBarkNormalTex.wrapS = THREE.RepeatWrapping;
-        treeState.treeBarkNormalTex.wrapT = THREE.RepeatWrapping;
-        mapHost.log('[tree] bark normal loaded');
-    } catch (e) {
-        mapHost.log('[tree] bark normal load failed: ' + (e && e.message));
-        treeState.treeBarkNormalTex = null;
+        // Bark — diffuse + normal, both KTX2 (UASTC). The bark tiles
+        // around the trunk, so wrap repeats and we don't need to
+        // pre-set UV scale on the texture itself; the material picks
+        // a UV multiplier per-fragment.
+        mapHost.log('[tree] loading bark KTX2 textures...');
+        try {
+            treeState.treeBarkDiffuseTex = await ktx2.loadAsync(
+                './vegetation/tree-bark-diffuse.ktx2');
+            treeState.treeBarkDiffuseTex.colorSpace = THREE.SRGBColorSpace;
+            treeState.treeBarkDiffuseTex.wrapS = THREE.RepeatWrapping;
+            treeState.treeBarkDiffuseTex.wrapT = THREE.RepeatWrapping;
+            mapHost.log('[tree] bark diffuse loaded');
+        } catch (e) {
+            mapHost.log('[tree] bark diffuse load failed: ' + (e && e.message));
+            treeState.treeBarkDiffuseTex = null;
+        }
+        try {
+            treeState.treeBarkNormalTex = await ktx2.loadAsync(
+                './vegetation/tree-bark-normal.ktx2');
+            treeState.treeBarkNormalTex.wrapS = THREE.RepeatWrapping;
+            treeState.treeBarkNormalTex.wrapT = THREE.RepeatWrapping;
+            mapHost.log('[tree] bark normal loaded');
+        } catch (e) {
+            mapHost.log('[tree] bark normal load failed: ' + (e && e.message));
+            treeState.treeBarkNormalTex = null;
+        }
+    } finally {
+        disposeLoader(ktx2);
     }
 }

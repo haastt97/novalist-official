@@ -39,15 +39,46 @@ public partial class ExportService
         }
     }
 
+    internal static string DocxLanguageTag(string? language) => NormalizeLanguageTag(language) switch
+    {
+        "de" => "de-DE",
+        "fr" => "fr-FR",
+        "es" => "es-ES",
+        "it" => "it-IT",
+        "pt" => "pt-BR",
+        "nl" => "nl-NL",
+        "pl" => "pl-PL",
+        "cs" => "cs-CZ",
+        "sk" => "sk-SK",
+        "ru" => "ru-RU",
+        "uk" => "uk-UA",
+        "ar" => "ar-SA",
+        "he" => "he-IL",
+        "fa" => "fa-IR",
+        "ur" => "ur-PK",
+        "ja" => "ja-JP",
+        "ko" => "ko-KR",
+        "zh" => "zh-CN",
+        _ => "en-US"
+    };
+
     private static string GenerateDocxStyles(ExportOptions options)
     {
         if (ReadReferenceStyles(options.ReferenceDocPath) is { } borrowed) return borrowed;
 
-        var smf = options.ResolvePreset().ShunnHeader;
-        var fontFamily = smf ? "Courier New" : "Georgia";
-        var fontSize = "24";
-        var lineSpacing = smf ? "480" : "360";
-        var bodyIndent = smf ? "<w:ind w:firstLine=\"720\"/>" : "<w:spacing w:after=\"160\"/>";
+        var preset = options.ResolvePreset();
+        var smf = preset.ShunnHeader;
+        var fontFamily = EscapeXml(string.IsNullOrWhiteSpace(preset.BodyFontFamily)
+            ? (smf ? "Courier New" : "Georgia")
+            : preset.BodyFontFamily);
+        var fontSizePt = preset.BodyFontSizePt > 0 ? preset.BodyFontSizePt : 12.0;
+        var fontSize = ((int)Math.Round(fontSizePt * 2)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var multiplier = preset.DoubleSpaced ? 2.0 : (preset.LineSpacingMultiplier > 0 ? preset.LineSpacingMultiplier : 1.5);
+        var lineSpacing = ((int)Math.Round(multiplier * 240)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var docxLang = DocxLanguageTag(options.Language);
+        var bodyIndent = smf
+            ? $"<w:ind w:firstLine=\"{(int)Math.Round(preset.FirstLineIndentInches * 1440)}\"/>"
+            : "<w:spacing w:after=\"160\"/>";
         var noIndentSpacing = smf ? "" : "<w:spacing w:after=\"160\"/>";
 
         return $"""
@@ -59,7 +90,7 @@ public partial class ExportService
                     <w:rFonts w:ascii="{fontFamily}" w:hAnsi="{fontFamily}" w:eastAsia="{fontFamily}" w:cs="{fontFamily}"/>
                     <w:sz w:val="{fontSize}"/>
                     <w:szCs w:val="{fontSize}"/>
-                    <w:lang w:val="en-US"/>
+                    <w:lang w:val="{docxLang}" w:eastAsia="{docxLang}" w:bidi="{docxLang}"/>
                   </w:rPr>
                 </w:rPrDefault>
                 <w:pPrDefault>
@@ -147,15 +178,24 @@ public partial class ExportService
 
     private const int DocxNumberNumId = 2;
 
-    /// <summary>The paragraph properties for one exported block: its Word style
-    /// and, for a list item, the numbering it belongs to.</summary>
-    private static string DocxParagraphProperties(ExportBlock block, bool firstInScene)
+    private static string DocxDirectionXml(ExportBlock block, bool bookRtl)
+        => block.GetDirection() switch
+        {
+            "rtl" => "<w:bidi/>",
+            "ltr" => "<w:bidi w:val=\"0\"/>",
+            _ => bookRtl ? "<w:bidi/>" : string.Empty
+        };
+
+    /// <summary>The paragraph properties for one exported block: its Word style,
+    /// text direction, and, for a list item, the numbering it belongs to.</summary>
+    private static string DocxParagraphProperties(ExportBlock block, bool firstInScene, bool bookRtl = false)
     {
+        var dir = DocxDirectionXml(block, bookRtl);
         if (block.List != ListKind.None)
         {
             var numId = block.List == ListKind.Number ? DocxNumberNumId : DocxBulletNumId;
             return "<w:pStyle w:val=\"ListParagraph\"/>"
-                   + $"<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{numId}\"/></w:numPr>";
+                   + $"<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{numId}\"/></w:numPr>{dir}";
         }
 
         var style = block.StyleId switch
@@ -168,7 +208,7 @@ public partial class ExportService
             // convention, and what the exporter already did.
             _ => firstInScene ? "NoIndent" : "BodyText"
         };
-        return $"<w:pStyle w:val=\"{style}\"/>";
+        return $"<w:pStyle w:val=\"{style}\"/>{dir}";
     }
 
     private const string DocxTitleStyles = """

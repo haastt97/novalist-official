@@ -190,7 +190,7 @@
 }
 
 .status-overview-scene .status-overview-name {
-  padding-left: var(--nl-space-lg);
+  padding-inline-start: var(--nl-space-lg);
   color: var(--nl-text-dim);
 }
 
@@ -321,8 +321,8 @@
   min-width: 20px;
   padding: 0 var(--nl-space-tightest);
   border-radius: var(--nl-radius-sm);
-  /* Parchment, never pure white, over whichever pigment the level carries. */
-  color: var(--nv-text);
+  /* High-contrast badge ink matched to each theme's readability ramp. */
+  color: var(--nl-readability-ink);
   font-family: var(--nl-font-mono);
   font-size: var(--nl-font-caption);
   font-weight: var(--nl-weight-title);

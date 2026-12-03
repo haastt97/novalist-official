@@ -143,6 +143,24 @@ function projectTexture(url) {
     return texture;
 }
 
+function projectRootOf(baseUrl) {
+    const match = /^([a-z][a-z0-9+.-]*:\/\/[^/]+\/)/i.exec(baseUrl || '');
+    return match ? match[1] : (baseUrl || '');
+}
+
+export function resolveMap3DImageUrl(baseUrl, rawPath) {
+    const normalized = String(rawPath || '').replace(/\\/g, '/');
+    let base = baseUrl || '';
+    let path = normalized;
+    if (normalized.startsWith('./')) {
+        path = normalized.slice(2);
+        base = projectRootOf(base);
+    } else if (/^world\s*bible\//i.test(normalized)) {
+        base = projectRootOf(base);
+    }
+    return base + path.split('/').map(encodeURIComponent).join('/');
+}
+
 export function buildImages(root, visIds) {
     const base = (typeof mapHost.imageBaseUrl !== 'undefined' && mapHost.imageBaseUrl) || '';
     let order = 0;
@@ -151,9 +169,7 @@ export function buildImages(root, visIds) {
             for (const img of n.images || []) {
                 if (!elementShown('image', img.id, n.id, visIds)) continue;
                 const w = img.width || 1, h = img.height || 1;
-                const encoded = String(img.path || '')
-                    .split('/').map(encodeURIComponent).join('/');
-                const tex = projectTexture(base + encoded);
+                const tex = projectTexture(resolveMap3DImageUrl(base, img.path));
                 tex.colorSpace = THREE.SRGBColorSpace;
                 const mesh = new THREE.Mesh(
                     new THREE.PlaneGeometry(w, h),

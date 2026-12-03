@@ -37,7 +37,11 @@ public sealed record RelationshipRowDto(string Role, string Target);
 public sealed record RelationshipEditRowDto(
     string Role, string Target, string? InverseRole,
     /// <summary>What kind of tie it is, for the graph's colour. May be empty.</summary>
-    string? Category = null);
+    string? Category = null,
+    /// <summary>What the inverse box showed when the row was read, so an edit
+    /// to it changes the target's row instead of adding one. Null when the
+    /// caller never read it.</summary>
+    string? LoadedInverseRole = null);
 
 public sealed record RelationshipSuggestionsDto(
     IReadOnlyList<string> CharacterNames,

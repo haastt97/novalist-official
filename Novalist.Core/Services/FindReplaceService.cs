@@ -108,6 +108,14 @@ public sealed partial class FindReplaceService : IFindReplaceService
             Add(l.Name, l.Name);
             foreach (var section in l.Sections) Add(l.Name, StripHtml(section.Content));
         }
+        foreach (var typeDef in _entityService.GetCustomEntityTypes() ?? [])
+        {
+            foreach (var e in await _entityService.LoadCustomEntitiesAsync(typeDef.TypeKey).ConfigureAwait(false))
+            {
+                Add(e.Name, e.Name);
+                foreach (var section in e.Sections) Add(e.Name, StripHtml(section.Content));
+            }
+        }
     }
 
     public async Task<int> ReplaceAllAsync(FindOptions options, ISnapshotService? snapshotService = null, CancellationToken cancellationToken = default)

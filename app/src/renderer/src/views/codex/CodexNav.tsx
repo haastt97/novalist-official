@@ -49,7 +49,9 @@ function EntityRow({
   return (
     <button
       className={`codex-row${active ? ' active' : ''}${entity.isWorld ? ' codex-world' : ''}`}
-      style={depth > 0 ? { paddingLeft: `calc(var(--nl-space-md) + ${depth * 14}px)` } : undefined}
+      // The side a row starts on, not the left: in a right-to-left interface a
+      // left indent is at the far end of the row and the tree reads as flat.
+      style={depth > 0 ? { paddingInlineStart: `calc(var(--nl-space-md) * ${depth + 1})` } : undefined}
       draggable={drag !== undefined}
       onDragStart={() => drag?.onStart(entity.id)}
       onDragOver={(e) => drag && e.preventDefault()}
@@ -124,6 +126,9 @@ export function CodexNav({
       } else if (key === 'locked') await rpc.request('entities/setLocked', [entityType, entity.id, !entity.locked])
       else await rpc.request('entities/setIsWorld', [entity.id, !entity.isWorld])
       await useCodexStore.getState().refresh()
+      if (useCodexStore.getState().selectedId === entity.id) {
+        await useCodexStore.getState().select(entity.id)
+      }
     } catch (error) { useHostBridgeStore.getState().pushToast(String(error)) }
   }
 
@@ -257,7 +262,9 @@ export function CodexNav({
       ]
     }
     const seen = new Set<string>()
-    return roots.flatMap((r) => render(r, 0, seen))
+    const rendered = roots.flatMap((r) => render(r, 0, seen))
+    const orphaned = filtered.filter((e) => !seen.has(e.id))
+    return [...rendered, ...orphaned.flatMap((e) => render(e, 0, seen))]
   }
 
   let body: React.JSX.Element[]

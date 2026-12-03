@@ -6,6 +6,15 @@ export interface WritingTextMapping {
   offset(root: HTMLElement, node: Node, offset: number): number
 }
 
+const BLOCK_BREAK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'DIV'])
+
+function isBlockBreak(node: Node): boolean {
+  if (node.nodeType !== 1) return false
+  const element = node as Element
+  if (element.nodeName === 'DIV' && element.classList.contains('nv-page')) return false
+  return BLOCK_BREAK_TAGS.has(element.nodeName)
+}
+
 function parts(root: HTMLElement): WritingTextPart[] {
   const result: WritingTextPart[] = []
   let offset = 0
@@ -18,7 +27,7 @@ function parts(root: HTMLElement): WritingTextPart[] {
     }
     if (node.nodeType !== 1 || (node as Element).hasAttribute('data-editor-chrome')) return
     for (const child of node.childNodes) visit(child)
-    if (node.nodeName === 'P' || node.nodeName === 'BR') {
+    if (isBlockBreak(node) || node.nodeName === 'BR') {
       result.push({ node, start: offset, text: '\n' })
       offset++
     }
@@ -41,12 +50,12 @@ function domPoint(root: HTMLElement, offset: number, affinity: 'before' | 'after
     const part = text[index]
     const end = part.start + part.text.length
     const next = text[index + 1]
-    if (offset === end && part.node.nodeType === 3 && next?.node.nodeName === 'P' && endsParagraph(part.node, next.node)) {
+    if (offset === end && part.node.nodeType === 3 && next && isBlockBreak(next.node) && endsParagraph(part.node, next.node)) {
       return { node: part.node, offset: part.text.length }
     }
     if (offset > end || (offset === end && affinity === 'after' && text[index + 1]?.start === end)) continue
     if (part.node.nodeType === 3) return { node: part.node, offset: Math.max(0, offset - part.start) }
-    if (offset <= part.start && part.node.nodeName === 'P') return { node: part.node, offset: part.node.childNodes.length }
+    if (offset <= part.start && isBlockBreak(part.node)) return { node: part.node, offset: part.node.childNodes.length }
     const parent = part.node.parentNode!
     return { node: parent, offset: Array.prototype.indexOf.call(parent.childNodes, part.node) + (offset > part.start ? 1 : 0) }
   }
@@ -61,8 +70,11 @@ function offset(root: HTMLElement, node: Node, position: number): number {
   const fragment = root.ownerDocument.createElement('div')
   fragment.append(range.cloneContents())
   let length = parts(fragment).reduce((total, part) => total + part.text.length, 0)
-  const parent = node.nodeType === 1 ? node as Element : node.parentElement
-  if (parent !== root && parent?.closest('p')) length--
+  let ancestor: Element | null = node.nodeType === 1 ? node as Element : node.parentElement
+  while (ancestor && ancestor !== root) {
+    if (isBlockBreak(ancestor)) length--
+    ancestor = ancestor.parentElement
+  }
   return Math.max(0, length)
 }
 

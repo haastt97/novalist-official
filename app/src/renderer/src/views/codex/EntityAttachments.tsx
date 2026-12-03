@@ -107,7 +107,14 @@ export function EntityAttachments(): React.JSX.Element | null {
               and a media player embedded in it would be in the way. */}
           <button
             className="btn-secondary"
-            onClick={() => void window.novalist.openExternal(item.url || item.fullPath)}
+            onClick={() => {
+              const url = item.url?.trim()
+              if (url) {
+                if (/^https?:\/\//i.test(url)) void window.novalist.openExternal(url)
+                return
+              }
+              if (item.fullPath) void window.novalist.openExternal(item.fullPath)
+            }}
           >
             {t('attachments.open')}
           </button>

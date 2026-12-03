@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRef, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SceneBulkBar } from '../../shell/SceneBulkBar'
-import { useBookScope } from '../../stores/projectStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 import './calendar.css'
 import { CalendarConfigPanel } from './CalendarConfigPanel'
 import { CalendarDates, type CalendarDate } from './calendarDates'
@@ -15,7 +15,8 @@ import { MotionPresence } from '../../shell/MotionPresence'
 
 export function CalendarView(): React.JSX.Element {
   const scope = useBookScope()
-  return <BookCalendarView key={scope} />
+  const epoch = useProjectStore((s) => s.workspaceEpoch)
+  return <BookCalendarView key={`${scope}|${epoch}`} />
 }
 
 function BookCalendarView(): React.JSX.Element {

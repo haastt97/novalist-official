@@ -99,15 +99,9 @@ public partial class ExportService
         }
 
         var language = EpubLanguage(options);
-
-        // An ISBN is the identifier a retailer keys on, so when there is one it
-        // becomes the package's unique identifier rather than sitting beside a
-        // generated UUID that means nothing outside this file.
         var publishing = options.Publishing;
-        var isbn = publishing.NormalizedIsbn();
-        var identifierXml = isbn.Length > 0
-            ? $"<dc:identifier id=\"BookId\">urn:isbn:{EscapeXml(isbn)}</dc:identifier>"
-            : $"<dc:identifier id=\"BookId\">{EscapeXml(bookId)}</dc:identifier>";
+        var identifierXml = $"<dc:identifier id=\"BookId\">{EscapeXml(bookId)}</dc:identifier>";
+        var spineDir = IsRtlLanguage(language) ? " page-progression-direction=\"rtl\"" : string.Empty;
 
         return $"""
             <?xml version="1.0" encoding="UTF-8"?>
@@ -125,7 +119,7 @@ public partial class ExportService
               <manifest>
             {manifestItems}
               </manifest>
-              <spine toc="ncx">
+              <spine toc="ncx"{spineDir}>
             {spineItems}
               </spine>
             </package>
@@ -197,7 +191,7 @@ public partial class ExportService
         foreach (var href in images?.Values ?? [])
         {
             imageIndex++;
-            var media = CoverMediaType(href) ?? "image/png";
+            var media = MediaTypeForPath(href) ?? "image/png";
             manifestItems.AppendLine(
                 $"    <item id=\"prose-image-{imageIndex}\" href=\"{href}\" media-type=\"{media}\"/>");
         }

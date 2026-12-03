@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Novalist.Core.Models;
+using Novalist.Core.Utilities;
 
 namespace Novalist.Core.Services;
 
@@ -143,15 +144,20 @@ public sealed class DraftTransferService
             foreach (var scene in scenes)
             {
                 var raw = await ReadSceneAsync(from, chapter, scene).ConfigureAwait(false);
+                var wordCount = ScriptAwareCounting.Count(TextDiff.StripBlockHtml(FileFrontMatter.Strip(raw)));
                 var existing = landingScenes.FirstOrDefault(s => s.Id == scene.Id);
                 if (existing != null)
                 {
+                    existing.Title = scene.Title;
+                    existing.Synopsis = scene.Synopsis;
+                    existing.WordCount = wordCount;
                     await WriteSceneAsync(to, landing, existing, raw).ConfigureAwait(false);
                     scenesReplaced++;
                 }
                 else
                 {
                     var copy = CloneScene(scene, landing, landingScenes);
+                    copy.WordCount = wordCount;
                     landingScenes.Add(copy);
                     await WriteSceneAsync(to, landing, copy, raw).ConfigureAwait(false);
                 }

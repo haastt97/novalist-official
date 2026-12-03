@@ -5,20 +5,57 @@
 // visible selection: moving a paragraph collapses its live Ranges to the parent.
 let dictationAnchor = null;
 
+function fallbackWritingSceneRoot() {
+    const doc = window.NovalistWritingDocument;
+    if (!doc?.enabled) return null;
+    const preferred = window.getWritingSceneRoot?.();
+    if (preferred?.isConnected) return preferred;
+    for (const id of doc.order || []) {
+        const root = doc.scenes?.get(id)?.root;
+        if (root?.isConnected) return root;
+    }
+    if (doc.scenes) {
+        for (const entry of doc.scenes.values()) {
+            if (entry?.root?.isConnected) return entry.root;
+        }
+    }
+    return null;
+}
+
+function endOfSceneRange(root) {
+    const range = document.createRange();
+    const target = root.lastElementChild || root;
+    if (target !== root && target.childNodes.length === 1 && target.firstChild?.nodeName === 'BR') {
+        range.setStart(target, 0);
+        range.collapse(true);
+    } else {
+        range.selectNodeContents(target);
+        range.collapse(false);
+    }
+    return range;
+}
+
 window.captureDictationAnchor = function (id) {
     const sel = window.getSelection();
+    const writing = !!window.NovalistWritingDocument?.enabled;
     let range = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-    if (!range || !window.NovalistEditorState.editor.contains(range.startContainer)) {
-        if (window.NovalistWritingDocument?.enabled) {
+    let root = null;
+    if (range && window.NovalistEditorState.editor.contains(range.startContainer)) {
+        range.collapse(false);
+        root = writing ? window.writingSceneOf(range.startContainer) : null;
+    } else {
+        range = null;
+    }
+    if (writing) {
+        if (!root) {
             dictationAnchor = null;
             return false;
         }
+    } else if (!range) {
         range = document.createRange();
         range.selectNodeContents(window.NovalistEditorState.editor);
+        range.collapse(false);
     }
-    range.collapse(false);
-    const root = window.NovalistWritingDocument?.enabled ? window.writingSceneOf(range.startContainer) : null;
-    if (window.NovalistWritingDocument?.enabled && !root) return false;
     dictationAnchor = { id, range, root, node: range.startContainer, offset: range.startOffset };
     return true;
 };
@@ -28,9 +65,21 @@ window.focusDictationCaret = function () {
     // iframe are used. Collapse a selection after it, as local dictation does.
     window.NovalistEditorState.editor.focus({ preventScroll: true });
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount || !window.NovalistEditorState.editor.contains(sel.getRangeAt(0).startContainer)) return false;
-    sel.collapseToEnd();
-    return true;
+    if (sel && sel.rangeCount && window.NovalistEditorState.editor.contains(sel.getRangeAt(0).startContainer)) {
+        const writing = !!window.NovalistWritingDocument?.enabled;
+        if (!writing || window.writingSceneOf(sel.getRangeAt(0).startContainer)) {
+            sel.collapseToEnd();
+            return true;
+        }
+    }
+    const fallbackRoot = fallbackWritingSceneRoot();
+    if (fallbackRoot && sel) {
+        const range = endOfSceneRange(fallbackRoot);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return true;
+    }
+    return false;
 };
 
 window.insertDictationText = function (id, text, paragraph, mergeClose, mergeOpen, tag) {

@@ -73,7 +73,7 @@ If you are looking for a specific feature, jump straight to its page from the ta
 39. [Extensions](24-extensions.md) — .NET extensions in the core process, webview views that join a mode, the AI Assistant, writing your own.
 40. [Command palette](25-command-palette.md) — every command in one searchable box.
 41. [Hotkeys reference](26-hotkeys.md) — every default keyboard shortcut, and how to bind the rest.
-42. [Localization](27-localization.md) — bundled languages (English, German, Simplified Chinese), contributing translations.
+42. [Localization](27-localization.md) — bundled languages (English, German, Simplified Chinese, Arabic, Russian), contributing translations.
 43. [Custom themes & language packs](34-custom-themes-and-languages.md) — add your own colour schemes and interface languages by dropping a file into a folder.
 44. [Accessibility](39-accessibility.md) — reading-comfort settings, the High Contrast theme, read-aloud, and what is honestly still missing.
 

@@ -26,6 +26,16 @@ public class SettingsService : ISettingsService
     /// </summary>
     private readonly SemaphoreSlim _saveLock = new(1, 1);
 
+    /// <summary>Interface languages a first launch adopts when the operating
+    /// system uses one of them, whatever its region.</summary>
+    private static readonly Dictionary<string, string> FirstLaunchLanguages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ar"] = "ar",
+        ["de"] = "de",
+        ["ru"] = "ru",
+        ["zh"] = "zh-CN"
+    };
+
     public AppSettings Settings { get; private set; } = new();
 
     private SettingsOverrides? _activeOverrides;
@@ -54,9 +64,9 @@ public class SettingsService : ISettingsService
             var json = await Files.ReadTextAsync(_settingsPath);
             Settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
         }
-        else if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar")
+        else if (FirstLaunchLanguages.TryGetValue(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, out var language))
         {
-            Settings.Language = "ar";
+            Settings.Language = language;
         }
         Settings.EnsureDefaults();
     }

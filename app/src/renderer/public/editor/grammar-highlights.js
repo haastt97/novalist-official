@@ -16,6 +16,7 @@ function setGrammarCheckEnabled(enabled) {
         window.NovalistEditorState.grammarCheckTimer = null;
         window.NovalistEditorState.grammarChecking = false;
         window.NovalistEditorState.grammarIssues = [];
+        clearGrammarHighlights(window.NovalistEditorState.editor);
         applyGrammarHighlights();
         window.hideGrammarPopup();
     } else {
@@ -92,6 +93,7 @@ function isKnownEntity(text) {
 
 function clearGrammarHighlights(root = window.getWritingServiceRoot?.() || window.NovalistEditorState.editor) {
     const marks = root.querySelectorAll('.grammar-issue, .proofing-dismissed');
+    if (marks.length === 0) return;
     for (const mark of marks) {
         const parent = mark.parentNode;
         while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
@@ -225,16 +227,44 @@ function applyGrammarHighlights() {
 
     // Use the same plain-text builder that fed LanguageTool so issue offsets
     // align exactly with text-node positions.
-    const { textNodes } = buildGrammarPlainTextMap();
+    const { plainText, textNodes } = buildGrammarPlainTextMap();
 
-    // Sort issues by offset descending so we can apply from the end
-    const sorted = [...window.NovalistEditorState.grammarIssues, ...dismissed]
+    // Filter out-of-range and overlapping issues so DOM spans never collide and
+    // grammarIssues matches the spans actually rendered on screen.
+    const activeKept = [];
+    const activeByOffset = [...window.NovalistEditorState.grammarIssues]
+        .filter(issue => issue && issue.length > 0 && issue.offset >= 0 && issue.offset < plainText.length)
+        .sort((a, b) => a.offset - b.offset || b.length - a.length);
+    let lastEnd = -1;
+    for (const issue of activeByOffset) {
+        if (issue.offset < lastEnd) continue;
+        activeKept.push(issue);
+        lastEnd = issue.offset + issue.length;
+    }
+    window.NovalistEditorState.grammarIssues = activeKept;
+
+    const overlapsActive = (start, end) => activeKept.some(item => item.offset < end && item.offset + item.length > start);
+    const dismissedKept = [];
+    let dismissedEnd = -1;
+    for (const issue of [...dismissed]
+        .filter(item => item && item.length > 0 && item.offset >= 0 && item.offset < plainText.length)
+        .sort((a, b) => a.offset - b.offset || b.length - a.length)) {
+        const end = issue.offset + issue.length;
+        if (issue.offset < dismissedEnd || overlapsActive(issue.offset, end)) continue;
+        dismissedKept.push(issue);
+        dismissedEnd = end;
+    }
+
+    // Sort non-overlapping issues by offset descending so splitting a text node
+    // only affects text at or after issueStart, keeping earlier offsets intact.
+    const sorted = [...activeKept, ...dismissedKept]
         .sort((a, b) => b.offset - a.offset);
 
+    const renderedActive = new Set();
     for (const issue of sorted) {
         const issueStart = issue.offset;
         const issueEnd = issue.offset + issue.length;
-        const issueIdx = window.NovalistEditorState.grammarIssues.indexOf(issue);
+        const issueIdx = activeKept.indexOf(issue);
 
         // Collect every text-node fragment overlapping the issue's range.
         // An issue can straddle multiple text nodes when an inline highlight
@@ -248,12 +278,13 @@ function applyGrammarHighlights() {
             const localStart = Math.max(0, issueStart - tn.start);
             const localEnd = Math.min(tn.node.textContent.length, issueEnd - tn.start);
             if (localStart < localEnd) {
-                fragments.push({ node: tn.node, start: localStart, end: localEnd });
+                fragments.push({ tn, node: tn.node, start: localStart, end: localEnd });
             }
         }
 
         // Wrap each fragment in its own span sharing the same data-issue-index.
         // applyGrammarSuggestion replaces one range spanning all fragments.
+        let wrapped = false;
         for (const f of fragments) {
             const range = document.createRange();
             range.setStart(f.node, f.start);
@@ -269,12 +300,31 @@ function applyGrammarHighlights() {
             }
             try {
                 range.surroundContents(span);
+                f.tn.end = Math.min(f.tn.end, f.tn.start + f.node.textContent.length);
+                wrapped = true;
             } catch (error) { console.warn("editor: applyGrammarHighlights failed", error instanceof Error ? error.name : typeof error); }
         }
-        if (issueIdx >= 0) {
+        if (issueIdx >= 0 && wrapped) {
+            renderedActive.add(issueIdx);
             const target = window.grammarIssueRange(issueIdx);
             issue.text = target ? target.toString() : '';
         }
+    }
+
+    if (renderedActive.size < activeKept.length) {
+        const serviceRoot = window.getWritingServiceRoot?.() || window.NovalistEditorState.editor;
+        const compacted = [];
+        const indexMap = new Map();
+        for (let i = 0; i < activeKept.length; i++) {
+            if (!renderedActive.has(i)) continue;
+            indexMap.set(i, compacted.length);
+            compacted.push(activeKept[i]);
+        }
+        serviceRoot.querySelectorAll('.grammar-issue[data-issue-index]').forEach(span => {
+            const oldIndex = parseInt(span.getAttribute('data-issue-index'), 10);
+            if (indexMap.has(oldIndex)) span.setAttribute('data-issue-index', String(indexMap.get(oldIndex)));
+        });
+        window.NovalistEditorState.grammarIssues = compacted;
     }
 
     restoreCaret();

@@ -187,7 +187,7 @@
 }
 
 .canvas-card.promoted {
-  border-left: var(--nl-rule-width-emphasis) solid var(--nl-accent);
+  border-inline-start: var(--nl-rule-width-emphasis) solid var(--nl-accent);
 }
 
 .canvas-card-move-handle {
@@ -321,7 +321,7 @@
 
 .canvas-inspector {
   position: absolute;
-  right: var(--nl-space-md);
+  inset-inline-end: var(--nl-space-md);
   bottom: var(--nl-space-md);
   display: flex;
   flex-direction: column;

@@ -41,7 +41,7 @@ function PageViewSetting({ context }: { context: SettingsBodyContext }): React.J
 }
 
 function editorFontSettings(context: SettingsBodyContext): React.ReactNode {
-  const { t, eff, update, scopeFor } = context
+  const { t, eff, update, scopeFor, fontHint } = context
   return <><label className="inspector-label" htmlFor="set-font">
     {t('settings.fontFamily')}
   </label>
@@ -51,6 +51,7 @@ function editorFontSettings(context: SettingsBodyContext): React.ReactNode {
       value={eff.editorFontFamily}
       onCommit={(v) => void update(scopeFor('editor'), { editorFontFamily: v })}
     />
+    {fontHint}
     <label className="inspector-label" htmlFor="set-fontsize">
       {t('settings.fontSize')}
     </label>
@@ -278,6 +279,7 @@ function bookWidthSettings(context: SettingsBodyContext): React.ReactNode {
               value={eff.bookFontFamily}
               onCommit={(v) => void update(scopeFor('editor'), { bookFontFamily: v })}
             />
+            {context.fontHint}
             <label className="inspector-label" htmlFor="set-bookfontsize">
               {t('settings.bookWidthFontSize')}
             </label>

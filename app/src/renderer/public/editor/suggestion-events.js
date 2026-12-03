@@ -43,12 +43,15 @@ window.NovalistEditorState.editor.addEventListener('beforeinput', (e) => {
     if (e.inputType === 'insertText' && e.data) {
         e.preventDefault();
         window.insertSuggested(e.data);
+        window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
         return;
     }
 
     if (/^delete(?:Content|Word)(?:Backward|Forward)$/.test(e.inputType)) {
         e.preventDefault();
-        if (window.selectDeletionTarget(e)) window.markSelectionDeleted();
+        if (window.selectDeletionTarget(e) && window.markSelectionDeleted()) {
+            window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
+        }
         return;
     }
 
@@ -58,6 +61,7 @@ window.NovalistEditorState.editor.addEventListener('beforeinput', (e) => {
         if (!text) return;
         e.preventDefault();
         window.insertSuggested(text);
+        window.NovalistEditorState.editor.dispatchEvent(new Event('input'));
     }
 }, true);
 

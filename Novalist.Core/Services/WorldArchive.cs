@@ -301,7 +301,8 @@ public static class WorldArchive
                         .Append(Escape(pair.Value)).Append("</div>");
                 foreach (var pair in entry.Sections)
                     page.Append("<div><b>").Append(Escape(pair.Key)).Append("</b><br>")
-                        .Append(Escape(pair.Value)).Append("</div>");
+                        .Append(Escape(ExportProse.StripSectionHtml(pair.Value)).Replace("\n", "<br>"))
+                        .Append("</div>");
                 foreach (var tie in entry.Relationships)
                     page.Append("<div>").Append(Escape(tie)).Append("</div>");
                 page.Append("</div>");

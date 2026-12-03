@@ -120,7 +120,7 @@ public partial class ExportService
                 if (si > 0)
                 {
                     blocks.Add(NormseitenBlock.Blank());
-                    blocks.Add(NormseitenBlock.Body(SceneBreakText));
+                    blocks.Add(NormseitenBlock.Body(EffectiveSeparator(options)));
                     blocks.Add(NormseitenBlock.Blank());
                 }
                 blocks.AddRange(HtmlToNormseitenBlocks(chapter.Scenes[si].HtmlContent));

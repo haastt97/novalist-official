@@ -148,7 +148,8 @@ public static partial class NarrationScript
             ? []
             : DialogueAttributor.Attribute(spans, text, candidates, language.Dialogue, scene.SpeakerOverrides);
 
-        var builder = new ScriptBuilder(text, language.Direction, scene.DirectionOverrides, scene.Emotion, scene.Intensity, utterances);
+        var builder = new ScriptBuilder(
+            text, language.Direction, scene.DirectionOverrides, scene.Emotion, scene.Intensity, utterances, scene.SceneId);
         var cursor = 0;
         foreach (var (span, attribution) in spans.Zip(attributions))
         {
@@ -199,6 +200,11 @@ public static partial class NarrationScript
         return $"{NarrationKeyPrefix}{Convert.ToHexString(hash, 0, 4).ToLowerInvariant()}:{ordinal}";
     }
 
+    /// <summary>Scopes a segment key with its scene identity when present so
+    /// identical lines in different scenes never collide.</summary>
+    internal static string ScopedKey(string? sceneId, string key)
+        => string.IsNullOrEmpty(sceneId) ? key : $"{sceneId}:{key}";
+
     private sealed class ScriptBuilder
     {
         private readonly string text;
@@ -207,12 +213,14 @@ public static partial class NarrationScript
         private readonly string? sceneEmotion;
         private readonly int? sceneIntensity;
         private readonly UtteranceLanguage utterances;
+        private readonly string? sceneId;
         private readonly Dictionary<string, int> ordinals = new(StringComparer.Ordinal);
         private readonly List<NarrationSegment> segments = [];
 
         public ScriptBuilder(string text, DirectionLanguage directions,
             IReadOnlyDictionary<string, string>? directionOverrides,
-            string? sceneEmotion, int? sceneIntensity, UtteranceLanguage utterances)
+            string? sceneEmotion, int? sceneIntensity, UtteranceLanguage utterances,
+            string? sceneId = null)
         {
             this.text = text;
             this.directions = directions;
@@ -220,6 +228,7 @@ public static partial class NarrationScript
             this.sceneEmotion = sceneEmotion;
             this.sceneIntensity = sceneIntensity;
             this.utterances = utterances;
+            this.sceneId = sceneId;
         }
 
         public IReadOnlyList<NarrationSegment> Segments => segments;
@@ -244,13 +253,13 @@ public static partial class NarrationScript
         private void AddUtterance(int start, int end)
         {
             var raw = Clean(text[start..end]);
-            var key = NarrationKey(raw, ordinals);
+            var lineKey = NarrationKey(raw, ordinals);
             segments.Add(new NarrationSegment(
                 segments.Count,
                 NarrationSegmentKind.Narration,
-                key,
+                ScopedKey(sceneId, lineKey),
                 // Narration is nobody's line, so it is its own.
-                key,
+                lineKey,
                 raw,
                 SpeakerId: null,
                 DialogueConfidence.None,
@@ -260,7 +269,7 @@ public static partial class NarrationScript
                 // introducing. So the scene is the only evidence, held back so
                 // the prose is coloured rather than acted.
                 EmotionDirector.Resolve(
-                    Override(directionOverrides, key),
+                    Override(directionOverrides, lineKey),
                     new EmotionDirectionContext()
                     {
                         SceneEmotion = sceneEmotion,
@@ -307,14 +316,14 @@ public static partial class NarrationScript
             for (var piece = 0; piece < pieces.Length; piece++)
             {
                 var (from, to) = pieces[piece];
+                var segmentKey = piece == 0 ? span.LineKey : $"{span.LineKey}~{piece}";
                 segments.Add(new NarrationSegment(
                     segments.Count,
                     NarrationSegmentKind.Dialogue,
-                    // The first utterance keeps the line's own key, so every
-                    // direction and every clip a writer already has stays
-                    // addressed to the same thing. Only a speech that actually
-                    // splits gains keys that did not exist before.
-                    piece == 0 ? span.LineKey : $"{span.LineKey}~{piece}",
+                    // The first utterance keeps the line's own key (scoped to the
+                    // scene when sceneId is provided), so stored directions stay
+                    // addressed to LineKey while segments stay unique across scenes.
+                    ScopedKey(sceneId, segmentKey),
                     span.LineKey,
                     Clean(text[from..to]),
                     attribution.CharacterId,

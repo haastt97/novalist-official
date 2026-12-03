@@ -41,7 +41,7 @@ public sealed partial class RendererHostPage
                 "The editor stopped responding. Reload Novalist to reopen your saved work and recover retained edits.",
                 "Reload", "Later");
             if (!reload || Window is not { } window) return;
-            Dispose();
+            await DisposeAsync();
             window.Page = new RendererHostPage();
         }).ConfigureAwait(false);
     }

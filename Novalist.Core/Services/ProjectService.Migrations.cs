@@ -265,10 +265,25 @@ public partial class ProjectService
     /// the very next write failed with the folder reported missing. Trimming
     /// them here means the name on disk is the name we recorded.
     /// </summary>
-    private static string SanitizeFileName(string name)
+    private static readonly char[] CrossOsInvalidFileNameChars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
+    private static readonly HashSet<string> WindowsReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    internal static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
-        var sanitized = new string(name.Where(c => !invalid.Contains(c)).ToArray());
-        return sanitized.Trim().TrimEnd('.', ' ');
+        var sanitized = new string(name
+            .Where(c => !invalid.Contains(c) && !CrossOsInvalidFileNameChars.Contains(c))
+            .ToArray())
+            .Trim()
+            .TrimEnd('.', ' ');
+        if (sanitized.Length == 0) return string.Empty;
+        var stem = sanitized.Split('.')[0];
+        return WindowsReservedNames.Contains(stem) ? "_" + sanitized : sanitized;
     }
 }

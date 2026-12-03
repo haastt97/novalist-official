@@ -79,18 +79,26 @@ function renderCompletion() {
 }
 
 function acceptCompletion(index) {
-    if (!window.NovalistEditorState.completionState) return;
+    const state = window.NovalistEditorState.completionState;
+    if (!state) return;
     const word = window.NovalistEditorState.completionMatches[index];
     if (!word) return;
 
-    const node = window.NovalistEditorState.completionState.node;
-    const text = node.textContent || '';
+    const node = state.node;
     const sel = window.getSelection();
-    const end = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).startOffset : window.NovalistEditorState.completionState.start;
-    node.textContent = text.slice(0, window.NovalistEditorState.completionState.start) + word + text.slice(end);
+    if (!sel || sel.rangeCount === 0 || !node.isConnected) { closeCompletion(); return; }
+    const current = sel.getRangeAt(0);
+    if (current.startContainer !== node || current.startOffset < state.start) {
+        closeCompletion();
+        return;
+    }
+
+    const text = node.textContent || '';
+    const end = current.startOffset;
+    node.textContent = text.slice(0, state.start) + word + text.slice(end);
 
     const range = document.createRange();
-    range.setStart(node, window.NovalistEditorState.completionState.start + word.length);
+    range.setStart(node, state.start + word.length);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);

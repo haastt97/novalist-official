@@ -3,14 +3,72 @@ import type { WritingScope } from '../views/editor/writingTypes'
 import { normalizeWritingLayout } from './writingLayoutMigration'
 
 let paneSeq = 0
+const STABLE_KEY_SEP = '--'
+const STABLE_KEY_PATTERN = /^pane-\d+--([a-zA-Z0-9_-]+)$/
 
-function paneId(): string {
-  paneSeq += 1
-  return `pane-${paneSeq}`
+function randomStableKey(): string {
+  const uuid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+  return `k${uuid}`
 }
 
-export function newLeaf(view: PaneView): PaneNode {
-  return { kind: 'leaf', id: paneId(), view, ...(view === 'write' ? { writingScope: 'manuscript' as const } : {}) }
+/**
+ * Extracts the persistent pane preference key carried across reidentify(),
+ * restarts, saved layouts and detached windows.
+ */
+export function panePreferenceKey(id: string): string {
+  const match = STABLE_KEY_PATTERN.exec(id)
+  return match ? match[1] : id
+}
+
+function paneId(stableKey?: string): string {
+  paneSeq += 1
+  return stableKey ? `pane-${paneSeq}${STABLE_KEY_SEP}${stableKey}` : `pane-${paneSeq}`
+}
+
+export function newLeaf(view: PaneView, stableKey?: string): PaneNode {
+  return {
+    kind: 'leaf',
+    id: paneId(stableKey ?? randomStableKey()),
+    view,
+    ...(view === 'write' ? { writingScope: 'manuscript' as const } : {})
+  }
+}
+
+export function sceneInformationStorageKey(workspaceId: string, paneKey: string): string {
+  return `nl.writing.sceneInformation.${JSON.stringify([workspaceId, paneKey])}`
+}
+
+export function readSceneInformationVisible(
+  storage: Pick<Storage, 'getItem'>,
+  workspaceId: string,
+  paneIdValue: string
+): boolean {
+  const stableKey = panePreferenceKey(paneIdValue)
+  const stored = storage.getItem(sceneInformationStorageKey(workspaceId, stableKey))
+  if (stored !== null) return stored !== 'false'
+  // Backward compatibility for main-window toggles persisted under ephemeral "pane-1".
+  if (stableKey === 'main') {
+    const legacy = storage.getItem(sceneInformationStorageKey(workspaceId, 'pane-1'))
+    if (legacy !== null) return legacy !== 'false'
+  }
+  return true
+}
+
+export function writeSceneInformationVisible(
+  storage: Pick<Storage, 'setItem'>,
+  workspaceId: string,
+  paneIdValue: string,
+  visible: boolean,
+  mirrorMainPrimary = false
+): void {
+  const stableKey = panePreferenceKey(paneIdValue)
+  storage.setItem(sceneInformationStorageKey(workspaceId, stableKey), String(visible))
+  if (mirrorMainPrimary && stableKey !== 'main') {
+    storage.setItem(sceneInformationStorageKey(workspaceId, 'main'), String(visible))
+  }
 }
 
 /**
@@ -244,7 +302,7 @@ function isPaneNode(node: unknown): node is PaneNode {
  */
 export function reidentify(node: PaneNode): PaneNode {
   return node.kind === 'leaf'
-    ? { ...node, id: paneId() }
+    ? { ...node, id: paneId(panePreferenceKey(node.id)) }
     : { ...node, id: paneId(), children: node.children.map(reidentify) }
 }
 
@@ -259,4 +317,4 @@ export function persistLayouts(layouts: SavedLayout[]): void {
 
 export const storedLayouts = readLayouts()
 
-export const initialPanes = newLeaf('write')
+export const initialPanes = newLeaf('write', 'main')

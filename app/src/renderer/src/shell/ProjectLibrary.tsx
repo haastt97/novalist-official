@@ -10,6 +10,7 @@ import { SupportNotice } from './SupportNotice'
 import { projectKey, useBookshelfStore, type LibrarySort, type RemovedLibraryItem } from '../stores/bookshelfStore'
 import { useProjectStore, type RecentProjectDto } from '../stores/projectStore'
 import { useShellStore } from '../stores/shellStore'
+import { clearProjectOpenView, requestProjectOpenView } from './paneWindowState'
 import { MotionPresence } from './MotionPresence'
 import { useContentTransition } from './useContentTransition'
 import './bookshelf.css'
@@ -118,8 +119,16 @@ function useProjectLibrary({ recentProjects, onOpenPath, openingState }: Project
   }
   const openFolder = (): Promise<void> => runOpening(() => useProjectStore.getState().pickAndOpenProject())
   const open = (project: RecentProjectDto, book: LibraryBook, view?: 'codex' | 'series'): Promise<void> => runOpening(async () => {
-    await onOpenPath(project.path, book.id)
-    if (view && useProjectStore.getState().isLoaded) useShellStore.getState().setMainView(view)
+    if (view) requestProjectOpenView(project.path, view)
+    else clearProjectOpenView()
+    try {
+      await onOpenPath(project.path, book.id)
+      if (view && useProjectStore.getState().isLoaded) useShellStore.getState().setMainView(view)
+      else if (!useProjectStore.getState().isLoaded) clearProjectOpenView(project.path)
+    } catch (error) {
+      clearProjectOpenView(project.path)
+      throw error
+    }
   })
   const finishSelectionClick = (event: MouseEvent<HTMLDivElement>): void => {
     const first = selectionClick.current

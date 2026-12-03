@@ -406,6 +406,10 @@ public class EpubConformanceTests : IDisposable
     [InlineData("ar", 1, 0, true, false, "نص قابل لإعادة التدفق مع جدول محتويات. تحمل الصور الأوصاف التي كتبها المؤلف. صورة الغلاف بلا وصف نصي.")]
     [InlineData("ar", 1, 2, false, false, "نص قابل لإعادة التدفق مع جدول محتويات. بعض الصور بلا وصف نصي.")]
     [InlineData("ar", 0, 1, false, false, "نص قابل لإعادة التدفق مع جدول محتويات. الصور بلا أوصاف نصية.")]
+    [InlineData("ru", 0, 0, false, false, "Перекомпонуемый текст с оглавлением. Изображений, требующих описания, нет.")]
+    [InlineData("ru-RU", 2, 0, true, true, "Перекомпонуемый текст с оглавлением. Изображения снабжены описаниями, которые написал автор. У изображения обложки есть текстовое описание.")]
+    [InlineData("ru", 1, 1, false, false, "Перекомпонуемый текст с оглавлением. У некоторых изображений нет текстового описания.")]
+    [InlineData("ru", 0, 2, true, false, "Перекомпонуемый текст с оглавлением. У изображений нет текстовых описаний. У изображения обложки нет текстового описания.")]
     public void Summary_DescribesWhatTheBookContainsInItsLanguage(
         string language, int described, int undescribed, bool cover, bool coverDescribed, string expected)
     {

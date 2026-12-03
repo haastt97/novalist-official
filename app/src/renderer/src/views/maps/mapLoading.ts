@@ -2,6 +2,7 @@ import { type MapViewState } from './mapViewState'
 import { IMAGE_BASE_URL, type MapRefDto, type EntityOption } from './mapViewTypes'
 import { useCallback, useEffect } from 'react'
 import { rpc } from '../../rpc/client'
+import { useProjectStore } from '../../stores/projectStore'
 import { useShellStore } from '../../stores/shellStore'
 import { firstLeafId } from './LayerPanel'
 import { buildMapStrings, type MapDataT } from './mapModel'
@@ -51,22 +52,29 @@ export function useMapStrings(context: MapStringsContext) {
 }
 
 type MapLoadingContext = Pick<ReturnType<typeof useMapPersistence>, 'getWin'> &
-  Pick<MapViewState, 'readyRef' | 'activeId' | 'editMode' | 'setMapModel' | 'maps' | 'setSelectedNodeId' | 'pendingFocusPinRef' | 't'>
+  Pick<MapViewState, 'ownsScope' | 'readyRef' | 'activeId' | 'editMode' | 'setMapModel' | 'maps' | 'setSelectedNodeId' | 'pendingFocusPinRef' | 't'>
 
 export function useMapLoading(context: MapLoadingContext) {
   const {
-    getWin, readyRef, activeId, editMode, setMapModel, maps, setSelectedNodeId,
+    getWin, ownsScope, readyRef, activeId, editMode, setMapModel, maps, setSelectedNodeId,
     pendingFocusPinRef, t
   } = context
   const pushMap = useCallback(async (): Promise<void> => {
     const win = getWin()
-    if (!win || !readyRef.current || !activeId) return
+    if (!win || !readyRef.current || !activeId || !ownsScope()) return
     const loaded = await rpc.request<{ json: string } | null>('maps/load', [activeId])
-    if (!loaded) return
-    // Map image paths are book-root-relative; prefix the active book folder so
-    // the project-rooted protocol resolves them (same scope fix as entity images).
+    if (!loaded || !ownsScope()) return
+    // Map image paths are book-root-relative (or WorldBible/ ./ project-relative);
+    // prefix the active book folder with per-segment encoding so the project protocol
+    // resolves book images while image-rendering / map3d resolve World Bible images
+    // against the project root.
     const base = await rpc.request<string>('maps/imageBase').catch(() => '')
-    win.setImageBaseUrl(base ? `${IMAGE_BASE_URL}${encodeURI(base)}/` : IMAGE_BASE_URL)
+    if (!ownsScope()) return
+    const encodedBase =
+      base && base !== '.'
+        ? base.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')
+        : ''
+    win.setImageBaseUrl(encodedBase ? `${IMAGE_BASE_URL}${encodedBase}/` : IMAGE_BASE_URL)
     win.setMapData(loaded.json)
     win.setMode(editMode ? 'edit' : 'view')
     let data: MapDataT | null = null
@@ -105,6 +113,7 @@ export function useMapLoading(context: MapLoadingContext) {
       /* ignore */
     }
     window.setTimeout(() => {
+      if (!ownsScope()) return
       const w = getWin()
       try {
         w?.dispatchEvent(new Event('resize'))
@@ -120,30 +129,37 @@ export function useMapLoading(context: MapLoadingContext) {
       }
     }, 600)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [getWin, activeId, editMode, t])
+  }, [getWin, ownsScope, activeId, editMode, t])
   return { pushMap }
 }
 
-type MapSubscriptionsContext = Pick<MapViewState, 'setMaps' | 'setActiveId' | 'entityOptionsRef' | 'readyRef' | 'setSelectedNodeId' | 'setSelection' | 'setIsolated' | 'activeId' | 'editMode' | 'pendingFocusPinRef'> &
+type MapSubscriptionsContext = Pick<MapViewState, 'ownsScope' | 'setMaps' | 'setActiveId' | 'entityOptionsRef' | 'readyRef' | 'setSelectedNodeId' | 'setSelection' | 'setIsolated' | 'activeId' | 'editMode' | 'pendingFocusPinRef'> &
   Pick<ReturnType<typeof useMapPersistence>, 'getWin'> &
   Pick<ReturnType<typeof useMapLoading>, 'pushMap'>
 
 export function useMapSubscriptions(context: MapSubscriptionsContext) {
   const {
-    setMaps, setActiveId, entityOptionsRef, getWin, readyRef, setSelectedNodeId, setSelection,
+    ownsScope, setMaps, setActiveId, entityOptionsRef, getWin, readyRef, setSelectedNodeId, setSelection,
     setIsolated, pushMap, activeId, editMode, pendingFocusPinRef
   } = context
+  const workspaceKey = useProjectStore(
+    (s) => `${s.projectPath ?? ''}|${s.activeBookId ?? ''}|${s.activeDraftId ?? ''}|${s.workspaceEpoch}`
+  )
   useEffect(() => {
+    let alive = true
     void rpc.request<MapRefDto[]>('maps/list').then((list) => {
+      if (!alive || !ownsScope()) return
       setMaps(list)
-      setActiveId((prev) => prev ?? (list.length > 0 ? list[0].id : null))
+      setActiveId((prev) => (prev && list.some((m) => m.id === prev) ? prev : (list.length > 0 ? list[0].id : null)))
     })
     void loadEntityOptions().then((opts) => {
+      if (!alive || !ownsScope()) return
       entityOptionsRef.current = opts
       const win = getWin()
       if (win && readyRef.current) win.setEntityOptions(JSON.stringify(opts))
     })
-  }, [getWin])
+    return () => { alive = false }
+  }, [getWin, ownsScope, workspaceKey])
 
   useEffect(() => {
     setSelectedNodeId(null)

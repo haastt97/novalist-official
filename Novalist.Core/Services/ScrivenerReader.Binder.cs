@@ -152,14 +152,18 @@ public static partial class ScrivenerReader
             case ScrivenerDestination.Book:
                 // The folder names the draft or the book; what is inside it is
                 // that draft's manuscript, so the folder is a container exactly
-                // as Scrivener's own draft folder is.
+                // as Scrivener's own draft folder is. A leaf document mapped
+                // directly to a draft or book is imported itself rather than dropped.
                 ctx.Target = new ScrivenerTarget(
                     destination == ScrivenerDestination.Draft
                         ? ScrivenerTargetKind.Draft
                         : ScrivenerTargetKind.Book,
                     KeyOf(item, ctx),
                     TitleOf(item));
-                foreach (var child in childItems) WalkDraft(child, ctx, Node.Empty, Node.Empty);
+                if (childItems.Count > 0)
+                    foreach (var child in childItems) WalkDraft(child, ctx, Node.Empty, Node.Empty);
+                else
+                    WalkDraft(item, ctx, Node.Empty, Node.Empty);
                 ctx.Target = ScrivenerTarget.Manuscript;
                 return;
 
@@ -213,13 +217,14 @@ public static partial class ScrivenerReader
                 nextChapter = self;
             }
 
-            foreach (var child in childItems)
-                WalkDraft(child, ctx, nextPart, nextChapter);
-
-            // A folder can carry text of its own - a chapter with an epigraph.
+            // A folder can carry text of its own - a chapter with an epigraph or
+            // intro prose, which precedes its child scenes.
             var folderText = ReadRtf(item, ctx, "content.rtf", ".rtf");
             if (!folderText.IsEmpty)
                 AddScene(item, ctx, nextPart, nextChapter.IsEmpty ? self : nextChapter, title, folderText);
+
+            foreach (var child in childItems)
+                WalkDraft(child, ctx, nextPart, nextChapter);
 
             return;
         }

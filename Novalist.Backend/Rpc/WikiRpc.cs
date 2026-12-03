@@ -141,7 +141,7 @@ public sealed partial class WikiRpc
                 cached.GeneratedAt);
 
         Log.Info(
-            $"wiki/article type={type} id={id} appearances={appearances.Length} " +
+            $"wiki/article type={SafeEntityType(type)} id={id} appearances={appearances.Length} " +
             $"refBy={referencedBy.Length} coApp={appearsWith.Length} pins={mapPins.Length} " +
             $"plots={plotlines.Length} overrides={overrides.Length} " +
             $"genAvail={generatorAvailable} cached={cached != null}.");
@@ -161,6 +161,9 @@ public sealed partial class WikiRpc
             (_workspace.Projects.CurrentProject?.Books.Count ?? 0) > 1,
             generatorAvailable, generated);
     }
+
+    internal static string SafeEntityType(string type) =>
+        type is "character" or "location" or "item" or "lore" ? type : "custom";
 }
 
 public sealed record WikiIndexDto(WikiScopeGroupDto[] Scopes);

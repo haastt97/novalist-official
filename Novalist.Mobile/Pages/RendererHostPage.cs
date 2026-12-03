@@ -44,7 +44,8 @@ public sealed partial class RendererHostPage : ContentPage, IDisposable
     private readonly Stream _bridge;
     private readonly MobileDocumentRequests _collaborationDocuments;
     private readonly CancellationTokenSource _cts = new();
-    private int _closing;
+    private readonly object _closeGate = new();
+    private Task? _closeTask;
 
     public RendererHostPage()
     {
@@ -187,10 +188,12 @@ public sealed partial class RendererHostPage : ContentPage, IDisposable
 
     private sealed record HostResult(int Id, bool Ok, object? Result, string? Error, string? ErrorCode);
 
-    public void Dispose()
+    public void Dispose() => _ = DisposeAsync();
+
+    internal Task DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
-        _ = CloseHostAsync();
+        lock (_closeGate)
+            return _closeTask ??= CloseHostAsync();
     }
 
     private async Task CloseHostAsync()

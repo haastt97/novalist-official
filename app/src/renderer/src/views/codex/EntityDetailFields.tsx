@@ -115,11 +115,13 @@ export function EntityDetailFields({
   entityType,
   record,
   customDef,
+  sheetVersion = 0,
   updateField
 }: {
   entityType: string
   record: Record<string, unknown>
   customDef: CustomTypeDefinition | undefined
+  sheetVersion?: number
   updateField: (key: string, value: string) => Promise<void>
 }): React.JSX.Element {
   const { t } = useTranslation()
@@ -138,10 +140,11 @@ export function EntityDetailFields({
       .request<{ hidden: string[]; order: string[] }>('sheets/get', [entityType])
       .then(setSheet)
       .catch(() => setSheet({ hidden: [], order: [] }))
-  }, [entityType])
+  }, [entityType, sheetVersion])
 
   const custom = !['character', 'location', 'item', 'lore'].includes(entityType)
   const customFields = record.fields as Record<string, string> | undefined
+  const locked = record.locked === true
 
   const readValue = (key: string, isCustom: boolean): string => {
     if (key === 'name') return String(record.name ?? '')
@@ -162,31 +165,32 @@ export function EntityDetailFields({
     const itemId = shared?.fields[key]
     if (control === 'refList') {
       if (shared && itemId) return <SharedEntityReferenceList key={itemId} binding={{ sessionId: shared.sessionId, itemId }}
-        label={label ?? key} targetType={refType ?? 'character'} value={value} disabled={record.locked === true} />
+        label={label ?? key} targetType={refType ?? 'character'} value={value} disabled={locked} />
       return <EntityReferenceList key={`${record.id}:${key}`} label={label ?? key}
-        targetType={refType ?? 'character'} value={value} onChange={(next) => updateField(key, next)} />
+        targetType={refType ?? 'character'} value={value} editable={!locked} onChange={(next) => updateField(key, next)} />
     }
     const commit = (v: string): void => {
-      if (v !== value) void updateField(key, v)
+      if (!locked && v !== value) void updateField(key, v)
     }
     if (control === 'textarea') {
       const prose = proseBinding(record, key)
-      if (prose) return <MarkdownEditor key={prose.itemId} value={value} ariaLabel={label} shared={prose} onChange={() => {}} />
-      return <MarkdownField key={key} value={value} ariaLabel={label} onCommit={commit} />
+      if (prose) return <MarkdownEditor key={prose.itemId} value={value} ariaLabel={label} shared={prose} readOnly={locked} onChange={() => {}} />
+      return <MarkdownField key={key} value={value} ariaLabel={label} readOnly={locked} onCommit={commit} />
     }
     if (control === 'plainText') {
       if (shared && itemId) return <SharedFieldControl key={itemId} binding={{ sessionId: shared.sessionId, itemId }}
-        value={value} label={label} multiline disabled={record.locked === true} />
+        value={value} label={label} multiline disabled={locked} />
       return <textarea dir={contentDirection(value)} className="dialog-input codex-field-input" aria-label={label} rows={5}
-        key={`${record.id}:${key}:${value}`} defaultValue={value} onInput={event => syncContentDirection(event.currentTarget)} onBlur={(event) => commit(event.target.value)} />
+        key={`${record.id}:${key}:${value}`} defaultValue={value} disabled={locked} onInput={event => syncContentDirection(event.currentTarget)} onBlur={(event) => commit(event.target.value)} />
     }
     if (control === 'category' || (options && options.length > 0)) {
       const opts = options ?? LORE_CATEGORIES.map(category => ({ value: category, label: category }))
-      if (shared && itemId) return <SharedFieldControl key={itemId} binding={{ sessionId: shared.sessionId, itemId }} value={value} label={label} options={opts} type={control} disabled={record.locked === true} />
+      if (shared && itemId) return <SharedFieldControl key={itemId} binding={{ sessionId: shared.sessionId, itemId }} value={value} label={label} options={opts} type={control} disabled={locked} />
       return (
         <ContentSelect
           className="dialog-input codex-field-input"
           aria-label={label}
+          disabled={locked}
           value={selectedFieldChoice(value, opts, control === 'bool')}
           onChange={(e) => commit(e.target.value)}
         >
@@ -211,12 +215,13 @@ export function EntityDetailFields({
     return (
       <>
         {shared && itemId ? <SharedFieldControl key={itemId} binding={{ sessionId: shared.sessionId, itemId }}
-          value={value} label={label} type={inputType} list={listId} disabled={record.locked === true}
+          value={value} label={label} type={inputType} list={listId} disabled={locked}
           onFocus={listId ? () => suggestions.load(suggestionType) : undefined} /> : <input
           dir={contentDirection(value)} className="outliner-input codex-field-input"
           type={inputType}
           aria-label={label}
           list={listId}
+          disabled={locked}
           defaultValue={value}
           onInput={event => syncContentDirection(event.currentTarget)}
           key={`${key}:${value}`}
@@ -369,10 +374,12 @@ export function EntityDetailFields({
 function MarkdownField({
   value,
   ariaLabel,
+  readOnly = false,
   onCommit
 }: {
   value: string
   ariaLabel?: string
+  readOnly?: boolean
   onCommit: (next: string) => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState(value)
@@ -382,6 +389,7 @@ function MarkdownField({
     <MarkdownEditor
       value={draft}
       ariaLabel={ariaLabel}
+      readOnly={readOnly}
       onChange={setDraft}
       onBlur={() => onCommit(draft)}
     />

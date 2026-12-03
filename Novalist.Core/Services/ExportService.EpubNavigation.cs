@@ -34,10 +34,22 @@ public partial class ExportService
 
             if (chapters[i].IsVolume)
             {
-                if (inVolume) CloseVolume(items);
-                items.AppendLine($"      <li><a href=\"{href}\">{EscapeXml(chapters[i].Title)}</a>");
-                items.AppendLine("        <ol>");
-                inVolume = true;
+                if (inVolume)
+                {
+                    CloseVolume(items);
+                    inVolume = false;
+                }
+                var hasChildren = i + 1 < chapters.Count && !chapters[i + 1].IsVolume;
+                if (hasChildren)
+                {
+                    items.AppendLine($"      <li><a href=\"{href}\">{EscapeXml(chapters[i].Title)}</a>");
+                    items.AppendLine("        <ol>");
+                    inVolume = true;
+                }
+                else
+                {
+                    items.AppendLine($"      <li><a href=\"{href}\">{EscapeXml(chapters[i].Title)}</a></li>");
+                }
                 continue;
             }
 
@@ -174,31 +186,63 @@ public partial class ExportService
         ListMatter("Front");
 
         var deepest = 1;
+        var inVolume = false;
         for (var i = 0; i < chapters.Count; i++)
         {
+            if (chapters[i].IsVolume)
+            {
+                if (inVolume)
+                {
+                    navPoints.AppendLine("    </navPoint>");
+                    inVolume = false;
+                }
+
+                var hasChildren = i + 1 < chapters.Count && !chapters[i + 1].IsVolume;
+                navPoints.AppendLine($"""
+                        <navPoint id="chapter-{i + 1}" playOrder="{playOrder}">
+                          <navLabel><text>{EscapeXml(chapters[i].Title)}</text></navLabel>
+                          <content src="chapter-{i + 1}.xhtml"/>
+                    """);
+                playOrder++;
+                if (hasChildren)
+                {
+                    inVolume = true;
+                    deepest = Math.Max(deepest, 2);
+                }
+                else
+                {
+                    navPoints.AppendLine("    </navPoint>");
+                }
+                continue;
+            }
+
+            var chapterOrder = playOrder++;
             var nested = NavigableScenes(chapters[i], options);
             var inner = new StringBuilder();
+            var indent = inVolume ? "  " : string.Empty;
             foreach (var (number, title) in nested)
             {
-                playOrder++;
-                deepest = 2;
+                deepest = Math.Max(deepest, inVolume ? 3 : 2);
                 inner.AppendLine($"""
-                        <navPoint id="chapter-{i + 1}-scene-{number}" playOrder="{playOrder}">
-                          <navLabel><text>{EscapeXml(title)}</text></navLabel>
-                          <content src="chapter-{i + 1}.xhtml#scene-{number}"/>
-                        </navPoint>
+                    {indent}      <navPoint id="chapter-{i + 1}-scene-{number}" playOrder="{playOrder}">
+                    {indent}        <navLabel><text>{EscapeXml(title)}</text></navLabel>
+                    {indent}        <content src="chapter-{i + 1}.xhtml#scene-{number}"/>
+                    {indent}      </navPoint>
                     """);
+                playOrder++;
             }
 
             navPoints.AppendLine($"""
-                    <navPoint id="chapter-{i + 1}" playOrder="{playOrder - nested.Count}">
-                      <navLabel><text>{EscapeXml(chapters[i].Title)}</text></navLabel>
-                      <content src="chapter-{i + 1}.xhtml"/>
-                    {inner.ToString().TrimEnd()}
-                    </navPoint>
+                {indent}    <navPoint id="chapter-{i + 1}" playOrder="{chapterOrder}">
+                {indent}      <navLabel><text>{EscapeXml(chapters[i].Title)}</text></navLabel>
+                {indent}      <content src="chapter-{i + 1}.xhtml"/>
                 """);
-            playOrder++;
+            if (inner.Length > 0)
+                navPoints.Append(inner);
+            navPoints.AppendLine($"{indent}    </navPoint>");
         }
+        if (inVolume)
+            navPoints.AppendLine("    </navPoint>");
 
         ListMatter("Back");
 

@@ -5,6 +5,9 @@ import { useContentTransition } from '../../shell/useContentTransition'
 import { useTranslation } from 'react-i18next'
 import { ArrowDownToLine, ArrowUpFromLine, Minus, Plus, RefreshCw, Undo2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
+import { useProjectStore, type ProjectStateDto } from '../../stores/projectStore'
+import { useManuscriptStore } from '../../stores/manuscriptStore'
+import { flushPendingWrites } from '../../stores/pendingWrites'
 import { ConfirmDialog } from '../../shell/ConfirmDialog'
 import { InputDialog } from '../../shell/InputDialog'
 import './git.css'
@@ -115,7 +118,7 @@ export function GitView(): React.JSX.Element {
             className="toolbar-button toolbar-action"
             disabled={busy || !status.hasRemote}
             onClick={() =>
-              void act(() => rpc.request<string | null>('git/pull'), t('git.pullSuccess'))
+              void act(() => runWorkspaceGitMutation(() => rpc.request<string | null>('git/pull')), t('git.pullSuccess'))
             }
           >
             <ArrowDownToLine size={14} strokeWidth={2} />
@@ -150,7 +153,7 @@ export function GitView(): React.JSX.Element {
                 className={`git-inline-btn${branch.isCurrent ? ' active' : ''}`}
                 disabled={busy || branch.isCurrent}
                 onClick={() =>
-                  void mutate(() => rpc.request<string | null>('git/switchBranch', [branch.name]))
+                  void mutate(() => runWorkspaceGitMutation(() => rpc.request<string | null>('git/switchBranch', [branch.name])))
                 }
               >
                 {branch.name}
@@ -182,7 +185,7 @@ export function GitView(): React.JSX.Element {
           onCancel={() => setConfirmDiscard(false)}
           onConfirm={() => {
             setConfirmDiscard(false)
-            void mutate(() => rpc.request<string | null>('git/discard', [unstagedPaths]))
+            void mutate(() => runWorkspaceGitMutation(() => rpc.request<string | null>('git/discard', [unstagedPaths])))
           }}
         />
       )}</MotionPresence>
@@ -245,14 +248,30 @@ interface GitActionContext {
   setCommitFiles(files: string[]): void
 }
 
+async function runWorkspaceGitMutation(action: () => Promise<string | null>): Promise<string | null> {
+  await flushPendingWrites()
+  await useProjectStore.getState().flushPendingSave()
+  await useManuscriptStore.getState().flushPendingSave()
+  const error = await action()
+  if (error === null) {
+    useProjectStore.getState().applyState(await rpc.request<ProjectStateDto>('project/getState'), true)
+    useManuscriptStore.setState({ loaded: false, sections: [], composed: null })
+  }
+  return error
+}
+
 function createGitActions({setBusy, setFeedback, refresh, setDiff, openCommit, setOpenCommit, setCommitFiles}: GitActionContext) {
   // Surfaces the backend error string only; refreshes on success.
-  const mutate = async (action: () => Promise<string | null>): Promise<void> => {
+  const mutate = async (action: () => Promise<string | null>): Promise<boolean> => {
     setBusy(true)
     try {
       const error = await action()
       if (error) setFeedback(error)
       await refresh()
+      return error === null
+    } catch (error) {
+      setFeedback(String(error))
+      return false
     } finally {
       setBusy(false)
     }
@@ -262,13 +281,17 @@ function createGitActions({setBusy, setFeedback, refresh, setDiff, openCommit, s
   const act = async (
     action: () => Promise<string | null>,
     successMessage: string
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     setBusy(true)
     setFeedback(null)
     try {
       const error = await action()
       setFeedback(error ?? successMessage)
       await refresh()
+      return error === null
+    } catch (error) {
+      setFeedback(String(error))
+      return false
     } finally {
       setBusy(false)
     }
@@ -376,7 +399,7 @@ function GitChanges({ status, t, staged, unstaged, busy, mutate, message, setMes
                 void act(
                   () => rpc.request<string | null>('git/commitStaged', [message.trim()]),
                   t('git.commitSuccess')
-                ).then(() => setMessage(''))
+                ).then((ok) => { if (ok) setMessage('') })
               }
             >
               {t('git.commitStaged')}
@@ -388,7 +411,7 @@ function GitChanges({ status, t, staged, unstaged, busy, mutate, message, setMes
                 void act(
                   () => rpc.request<string | null>('git/commit', [allPaths, message.trim()]),
                   t('git.commitSuccess')
-                ).then(() => setMessage(''))
+                ).then((ok) => { if (ok) setMessage('') })
               }
             >
               {t('git.commitAll')}

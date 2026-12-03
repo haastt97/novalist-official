@@ -326,7 +326,7 @@ public static class DialogueScanner
     }
 
     private static bool IsQuoteMark(char ch)
-        => ch is '"' or '\'' or '‘' or '’' or '“' or '”' or '„' or '«' or '»' or '‹' or '›' or '‚' or '‘';
+        => ch is '"' or '\'' or '‘' or '’' or '“' or '”' or '„' or '«' or '»' or '‹' or '›' or '‚' or '「' or '」' or '『' or '』';
 
     /// <summary>
     /// Whether the markup behind a spoken range is literal text — no tags and no

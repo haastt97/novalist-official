@@ -53,6 +53,7 @@ export function CanvasConnectorLabels({
                 else connectorInputRefs.current.delete(connector.id)
               }}
               className="canvas-connector-label-input"
+              dir="auto"
               value={connector.label}
               aria-label={inputName}
               placeholder={t('canvas.addConnectorLabel')}
@@ -165,6 +166,7 @@ export function CanvasCards({
             </button>
             <input
               className="canvas-card-title"
+              dir="auto"
               value={card.title}
               placeholder={t('canvas.titlePlaceholder')}
               onChange={(event) => updateCard(card.id, { title: event.target.value })}
@@ -177,6 +179,7 @@ export function CanvasCards({
             />
             <textarea
               className="canvas-card-text"
+              dir="auto"
               value={card.text}
               placeholder={t('canvas.textPlaceholder')}
               onChange={(event) => updateCard(card.id, { text: event.target.value })}

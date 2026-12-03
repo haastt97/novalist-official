@@ -28,8 +28,10 @@ test('selecting a backup folder refreshes existing versions without restarting',
     await expect(h.page.locator('.backup-row', { hasText: 'Version 1' })).toBeVisible()
 
     await h.page.locator('#set-backup-folder').fill(empty)
+    await h.page.locator('#set-backup-folder').press('Enter')
     await expect(h.page.locator('.backup-row')).toHaveCount(0)
     await h.page.locator('#set-backup-folder').fill(populated)
+    await h.page.locator('#set-backup-folder').press('Enter')
     await expect(h.page.locator('.backup-row', { hasText: 'Version 1' })).toBeVisible()
   } finally {
     await h.close()

@@ -49,7 +49,7 @@ public sealed class NarrationClipCache
         var name = Name(audio, format);
         var path = Path.Combine(_root, name);
         if (!File.Exists(path))
-            await File.WriteAllBytesAsync(path, audio);
+            await WriteAtomicAsync(path, audio);
         return name;
     }
 
@@ -75,8 +75,23 @@ public sealed class NarrationClipCache
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, name);
         if (!File.Exists(path))
-            await File.WriteAllBytesAsync(path, audio);
+            await WriteAtomicAsync(path, audio);
         return name;
+    }
+
+    private static async Task WriteAtomicAsync(string path, byte[] audio)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(temp, audio);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                NarrationFileCleanup.Delete(temp);
+        }
     }
 
     /// <summary>
@@ -142,7 +157,7 @@ public sealed class NarrationClipCache
             {
                 NarrationFileCleanup.Delete(file);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Being played right now. It will go with the next clear rather
                 // than taking the stop with it.

@@ -1,11 +1,11 @@
 import { pointOnCard } from './canvasGeometry'
-import { useCanvasState, useCanvasSaving, useCanvasConnectorCommit, useCanvasLifecycle } from './canvasState'
+import { useCanvasState, useCanvasSaving, useCanvasConnectorCommit, useCanvasLifecycle, type CanvasOwnerScope } from './canvasState'
 import { createCanvasSelection, createCanvasBoards, createCanvasCards } from './canvasActions'
 import { createCanvasConnectorEditing, createCanvasConnection } from './canvasConnections'
 import { createCanvasCoordinates, createCanvasCardDragging, createCanvasConnectorDragging } from './canvasGestures'
 
-export function useCanvasView() {
-  const state = useCanvasState()
+export function useCanvasView(ownerScope?: CanvasOwnerScope) {
+  const state = useCanvasState(ownerScope)
   const saving = useCanvasSaving(state)
   const commit = useCanvasConnectorCommit({ ...state, ...saving })
   const editingContext = { ...state, ...saving, ...commit }

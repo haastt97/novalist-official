@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Plus, Trash2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
 import { persistPendingWrite } from '../../stores/pendingWrites'
-import { useBookScope } from '../../stores/projectStore'
+import { useBookScope, useProjectStore } from '../../stores/projectStore'
 
 import type { CalendarConfig } from './calendarDates'
+import { duplicateEraStartYears, nextUniqueEraStartYear } from './calendarEraHelpers'
 type CalendarEra = CalendarConfig['eras'][number]
 
 /** What a brand-new custom calendar starts from, so the editor is never empty. */
@@ -168,16 +169,27 @@ export function CalendarConfigPanel({ onSaved }: { onSaved?(config: CalendarConf
 function useCalendarConfiguration(onSaved?: (config: CalendarConfig) => void) {
   const [config, setConfig] = useState<CalendarConfig | null>(null)
   const [busy, setBusy] = useState(false)
-  const scope = useBookScope()
+  const bookScope = useBookScope()
+  const epoch = useProjectStore((s) => s.workspaceEpoch)
+  const scope = `${bookScope}|${epoch}`
   const saveRevision = useRef(0)
 
   useEffect(() => {
-    void rpc.request<CalendarConfig>('calendar/getConfig').then(setConfig)
-  }, [])
+    let active = true
+    void rpc.request<CalendarConfig>('calendar/getConfig').then((loaded) => {
+      if (active) setConfig(loaded)
+    })
+    return () => {
+      active = false
+    }
+  }, [scope])
 
   const save = async (next: CalendarConfig): Promise<void> => {
     const revision = ++saveRevision.current
     setConfig(next)
+    // Hold persistence while two eras share a start year so the backend never
+    // silently drops an era mid-edit.
+    if (duplicateEraStartYears(next.eras).size > 0) return
     setBusy(true)
     try {
       await persistPendingWrite(`calendar-config:${scope}`, async () => {
@@ -207,6 +219,7 @@ function CalendarEras({ config, save }: {
   save: (next: CalendarConfig) => Promise<void>
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const duplicates = duplicateEraStartYears(config.eras)
   const setEra = (index: number, patch: Partial<CalendarEra>): void =>
     void save({
       ...config,
@@ -216,6 +229,11 @@ function CalendarEras({ config, save }: {
   return <>
           <h4>{t('calendarConfig.eras')}</h4>
           <div className="settings-hint">{t('calendarConfig.erasDesc')}</div>
+          {duplicates.size > 0 && (
+            <div className="settings-hint" role="alert">
+              {t('calendarConfig.eraStart')} — {t('layout.duplicate')}: {[...duplicates].join(', ')}
+            </div>
+          )}
           {config.eras.map((era, index) => (
             <div key={index} className="calendar-config-row">
               <input
@@ -229,6 +247,7 @@ function CalendarEras({ config, save }: {
                 className="inspector-input"
                 type="number"
                 aria-label={t('calendarConfig.eraStart')}
+                aria-invalid={duplicates.has(era.startYear) || undefined}
                 value={era.startYear}
                 onChange={(e) => setEra(index, { startYear: Number(e.target.value) || 0 })}
               />
@@ -258,7 +277,10 @@ function CalendarEras({ config, save }: {
             onClick={() =>
               void save({
                 ...config,
-                eras: [...config.eras, { name: '', startYear: 0, countsDown: false }]
+                eras: [
+                  ...config.eras,
+                  { name: '', startYear: nextUniqueEraStartYear(config.eras), countsDown: false }
+                ]
               })
             }
           >

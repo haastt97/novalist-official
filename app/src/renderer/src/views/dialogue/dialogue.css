@@ -21,7 +21,7 @@
   min-width: 0;
   overflow-y: auto;
   padding: var(--nl-space-md);
-  border-right: 1px solid var(--nl-border);
+  border-inline-end: 1px solid var(--nl-border);
   background: var(--nl-surface-sidebar);
 }
 
@@ -234,8 +234,9 @@
   justify-content: space-between;
   gap: var(--nl-space-md);
   padding: var(--nl-space-sm) var(--nl-space-sm);
-  border-left: 2px solid var(--nl-border);
-  border-radius: 0 var(--nl-radius-sm) var(--nl-radius-sm) 0;
+  border-inline-start: 2px solid var(--nl-border);
+  border-start-end-radius: var(--nl-radius-sm);
+  border-end-end-radius: var(--nl-radius-sm);
 }
 
 .dialogue-line:hover {
@@ -374,5 +375,5 @@
 }
 
 .dialogue-line.locked {
-  border-left-color: transparent;
+  border-inline-start-color: transparent;
 }

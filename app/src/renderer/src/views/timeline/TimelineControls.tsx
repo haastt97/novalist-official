@@ -19,9 +19,9 @@ export function TimelineFilters({ availableCharacters, characterFilter, t, avail
                 onChange={(e) => useFilterStore.getState().set({ character: e.target.value })}
               >
                 <option value="">{t('timeline.filterCharacter')}</option>
-                {availableCharacters.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
+                {availableCharacters.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
@@ -33,9 +33,9 @@ export function TimelineFilters({ availableCharacters, characterFilter, t, avail
                 onChange={(e) => useFilterStore.getState().set({ location: e.target.value })}
               >
                 <option value="">{t('timeline.filterLocation')}</option>
-                {availableLocations.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
+                {availableLocations.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>

@@ -372,7 +372,7 @@ export function HelpOverlay({ onClose, initialTarget }: HelpOverlayProps): React
           <button className="help-close" onClick={onClose} aria-label={t('help.close')}>
             <X size={18} strokeWidth={1.75} />
           </button>
-          <div className="help-content" ref={contentRef}>
+          <div className="help-content" dir="ltr" ref={contentRef}>
             {current && (
               <HelpArticle current={current} pages={pages} navigate={navigate} />
             )}

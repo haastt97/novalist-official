@@ -144,3 +144,9 @@ export const useSettingsStore = create<SettingsState>((set) => {
     resetAllHotkeys: () => applyResponse(rpc.request<SettingsView>('settings/resetAllHotkeys'))
   }
 })
+
+// Keep detached pane windows and floating Scene Notes synchronized whenever
+// another window updates settings, theme tokens, language, Page View or hotkeys.
+rpc.onNotification?.('settings/changed', () => {
+  void useSettingsStore.getState().load().catch(() => {})
+})

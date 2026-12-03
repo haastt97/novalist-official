@@ -7,25 +7,27 @@ namespace Novalist.Backend.Rpc;
 public sealed class GrammarRpc
 {
     private readonly Workspace _workspace;
-    private readonly GrammarCheckService _service;
+    private readonly HttpClient? _http;
 
     public GrammarRpc(Workspace workspace, HttpClient? http = null)
     {
         _workspace = workspace;
-        _service = new GrammarCheckService(http);
+        _http = http;
     }
 
-    private void Configure()
+    private GrammarCheckService CreateService()
     {
+        var service = new GrammarCheckService(_http);
         var effective = _workspace.Settings.Effective;
         if (!string.IsNullOrWhiteSpace(effective.GrammarCheckApiUrl))
         {
-            _service.ApiUrl = effective.GrammarCheckApiUrl;
+            service.ApiUrl = effective.GrammarCheckApiUrl;
         }
-        _service.ApiKey = effective.GrammarCheckApiKey;
-        _service.Username = effective.GrammarCheckUsername;
-        _service.PickyMode = effective.GrammarCheckPickyMode;
-        _service.MotherTongue = effective.GrammarCheckMotherTongue;
+        service.ApiKey = effective.GrammarCheckApiKey;
+        service.Username = effective.GrammarCheckUsername;
+        service.PickyMode = effective.GrammarCheckPickyMode;
+        service.MotherTongue = effective.GrammarCheckMotherTongue;
+        return service;
     }
 
     [JsonRpcMethod("grammar/check")]
@@ -39,10 +41,10 @@ public sealed class GrammarRpc
         var results = new List<GrammarIssueDto>();
         if (effective.GrammarCheckProvider != "harper")
         {
-            Configure();
+            var service = CreateService();
             var language = GrammarCheckService.ResolveLanguageCode(
                 effective.AutoReplacementLanguage, effective.SpellCheckLanguages);
-            var coreIssues = await _service.CheckAsync(text, language, cancellationToken);
+            var coreIssues = await service.CheckAsync(text, language, cancellationToken);
             results.AddRange(coreIssues.Select(i => new GrammarIssueDto(
                 i.Message, i.Offset, i.Length,
                 i.Type.ToString().ToLowerInvariant(), i.Replacements.Take(5).ToArray())));
@@ -54,7 +56,8 @@ public sealed class GrammarRpc
         // The free endpoint cannot store a personal dictionary. Respect the
         // writer's local words on every response, without hiding grammar or
         // style findings about those same words.
-        var words = _workspace.Settings.Settings.SpellCheckCustomWords.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var snapshot = _workspace.Settings.Settings.SpellCheckCustomWords;
+        var words = snapshot.ToHashSet(StringComparer.OrdinalIgnoreCase);
         results.RemoveAll(issue => issue.Type == "spelling"
             && issue.Offset >= 0 && issue.Length > 0 && issue.Offset <= text.Length - issue.Length
             && words.Contains(text.Substring(issue.Offset, issue.Length)));
@@ -68,10 +71,10 @@ public sealed class GrammarRpc
     {
         var host = _workspace.ExtensionHostOrNull;
         if (host == null) return [];
-        var contributors = host.GrammarCheckContributors
+        var contributors = host.GrammarCheckContributors.ToArray()
             .Where(c => c.IsGrammarCheckEnabled)
-            .ToList();
-        if (contributors.Count == 0) return [];
+            .ToArray();
+        if (contributors.Length == 0) return [];
 
         var uiLanguage = _workspace.Settings.Effective.Language;
         var merged = new List<GrammarIssueDto>();
@@ -102,8 +105,8 @@ public sealed class GrammarRpc
         // A previously configured LanguageTool account must not receive words
         // after the writer has selected the offline provider.
         if (_workspace.Settings.Effective.GrammarCheckProvider == "harper") return false;
-        Configure();
-        return await _service.AddToDictionaryAsync(word, cancellationToken);
+        var service = CreateService();
+        return await service.AddToDictionaryAsync(word, cancellationToken);
     }
 }
 

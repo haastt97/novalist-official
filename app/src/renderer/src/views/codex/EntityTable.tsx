@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rpc } from '../../rpc/client'
 import { useCodexStore, type EntitySummary } from '../../stores/codexStore'
+import { useHostBridgeStore } from '../../stores/hostBridgeStore'
+import type { CustomTypeDefinition } from './CustomTypeManager'
 import { SharedFieldControl } from './SharedFieldControl'
 import { metadataBinding, SharedMetadataField } from '../../collaboration/SharedMetadataField'
 import { proseBinding } from '../../collaboration/sharedMarkdown'
@@ -15,10 +18,11 @@ import { CodexPresence } from '../../collaboration/CodexPresence'
  * the list calls it: every type reports a "detail", and that detail is a role
  * on a character and a description on everything else.
  */
-interface Column {
+export interface Column {
   key: string
   field: string
   labelKey: string
+  label?: string
   /** Reads the current value out of a list row. */
   read: (entity: EntitySummary) => string
 }
@@ -30,6 +34,20 @@ const NAME: Column = {
   read: (e) => e.name
 }
 
+const CHARACTER_FIRST_NAME: Column = {
+  key: 'name',
+  field: 'name',
+  labelKey: 'entityEditor.name',
+  read: (e) => (e.surname ? (e.firstName ?? '') : e.name)
+}
+
+const CHARACTER_SURNAME: Column = {
+  key: 'surname',
+  field: 'surname',
+  labelKey: 'entityEditor.surname',
+  read: (e) => e.surname ?? ''
+}
+
 const GROUP: Column = {
   key: 'group',
   field: 'group',
@@ -38,20 +56,22 @@ const GROUP: Column = {
 }
 
 /**
- * The columns for a type. Characters get a role, places get a parent, and the
- * rest get a description - which is the same column under three names, so it is
- * built per type rather than pretending one label fits.
+ * The columns for a type. Characters get separate first name + surname + role
+ * (so editing a character's name in place never duplicates their surname),
+ * places get a parent, items/lore get a description, and custom types edit
+ * their actual first non-reference field instead of a phantom 'description'.
  */
-function columnsFor(type: string): Column[] {
-  const detail = (field: string, labelKey: string): Column => ({
+export function columnsFor(type: string, customDef?: CustomTypeDefinition): Column[] {
+  const detail = (field: string, labelKey: string, label?: string): Column => ({
     key: 'detail',
     field,
     labelKey,
+    label,
     read: (e) => e.detail ?? ''
   })
 
   if (type === 'character') {
-    return [NAME, detail('role', 'codexTable.role'), GROUP]
+    return [CHARACTER_FIRST_NAME, CHARACTER_SURNAME, detail('role', 'codexTable.role'), GROUP]
   }
   if (type === 'location') {
     return [
@@ -61,8 +81,13 @@ function columnsFor(type: string): Column[] {
       GROUP
     ]
   }
-  // Items, lore and every custom type: a name, what it is, and its faction.
-  return [NAME, detail('description', 'codexTable.description'), GROUP]
+  if (type === 'item' || type === 'lore') {
+    return [NAME, detail('description', 'codexTable.description'), GROUP]
+  }
+  const primary = customDef?.defaultFields.find((f) => f.type !== 'EntityRefList')
+  return primary
+    ? [NAME, detail(primary.key, '', primary.displayName), GROUP]
+    : [NAME, GROUP]
 }
 
 /**
@@ -73,17 +98,25 @@ function columnsFor(type: string): Column[] {
  * entries meant remembering the first one. A table is the shape that work
  * actually has.
  */
-export function EntityTable(): React.JSX.Element {
+export function EntityTable({ customDef }: { customDef?: CustomTypeDefinition } = {}): React.JSX.Element {
   const { t } = useTranslation()
   const entityType = useCodexStore((s) => s.entityType)
   const entities = useCodexStore((s) => s.entities)
-  const columns = columnsFor(entityType)
+  const [resetVersion, setResetVersion] = useState(0)
+  const columns = columnsFor(entityType, customDef)
 
   const commit = (entity: EntitySummary, column: Column, value: string): void => {
     if (column.read(entity) === value) return
     void rpc
       .request('entities/update', [entityType, entity.id, { [column.field]: value }])
       .then(() => useCodexStore.getState().refresh())
+      .catch((error: unknown) => {
+        setResetVersion((v) => v + 1)
+        const message = String(error)
+        useHostBridgeStore.getState().pushToast(
+          message.includes('entity-locked') ? t('codexHub.lockedNotice') : message
+        )
+      })
   }
 
   if (entities.length === 0) {
@@ -96,20 +129,24 @@ export function EntityTable(): React.JSX.Element {
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.key}>{t(column.labelKey)}</th>
+              <th key={column.key}>{column.label ?? t(column.labelKey)}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {entities.map((entity) => (
             <tr key={entity.id}>
-              {columns.map((column) => (
-                <td key={column.key}>
-                  <TableCell entity={entity} column={column} label={`${entity.name} ${t(column.labelKey)}`}
-                    commit={value => commit(entity, column, value)} />
-                  {column.key === 'name' && <CodexPresence fields={entity.sharedFields} prose={entity.sharedProse} compact />}
-                </td>
-              ))}
+              {columns.map((column) => {
+                const heading = column.label ?? t(column.labelKey)
+                return (
+                  <td key={column.key}>
+                    <TableCell entity={entity} column={column} label={`${entity.name} ${heading}`}
+                      resetVersion={resetVersion}
+                      commit={value => commit(entity, column, value)} />
+                    {column.key === 'name' && <CodexPresence fields={entity.sharedFields} prose={entity.sharedProse} compact />}
+                  </td>
+                )
+              })}
             </tr>
           ))}
         </tbody>
@@ -118,8 +155,8 @@ export function EntityTable(): React.JSX.Element {
   )
 }
 
-function TableCell({ entity, column, label, commit }: {
-  entity: EntitySummary; column: Column; label: string; commit(value: string): void
+function TableCell({ entity, column, label, resetVersion, commit }: {
+  entity: EntitySummary; column: Column; label: string; resetVersion: number; commit(value: string): void
 }): React.JSX.Element {
   const shared = entity.sharedFields
   const itemId = shared?.fields[column.field]
@@ -134,7 +171,7 @@ function TableCell({ entity, column, label, commit }: {
   </SharedMetadataField>
   if (shared && itemId) return <SharedFieldControl binding={{ sessionId: shared.sessionId, itemId }}
     value={value} label={label} disabled={entity.locked} />
-  return <input dir={contentDirection(value)} className="codex-table-input" defaultValue={value} aria-label={label}
+  return <input key={`${entity.id}:${column.key}:${value}:${resetVersion}`} dir={contentDirection(value)} className="codex-table-input" defaultValue={value} aria-label={label}
     readOnly={!!shared} disabled={entity.locked} onInput={event => syncContentDirection(event.currentTarget)} onBlur={event => commit(event.target.value)}
     onKeyDown={event => {
       if (event.key === 'Enter') event.currentTarget.blur()

@@ -33,12 +33,15 @@ export function createCanvasSelection(context: CanvasSelectionContext) {
 export function createCanvasBoards(context: CanvasBoardsContext) {
   const {
     commitActiveConnectorEdit, flushPendingSave, clearTransientGestures, clearSelection,
-    replaceCanvas, loadBoards, canvasRef, setBoards, t, saveTimer, pendingSave
+    replaceCanvas, loadBoards, canvasRef, setBoards, t, saveTimer, pendingSave, pendingTitles, inFlightSave, ownsScope
   } = context
   const createBoard = async (name: string): Promise<void> => {
+    if (!ownsScope()) return
     commitActiveConnectorEdit()
     await flushPendingSave()
+    if (!ownsScope()) return
     const created = await rpc.request<Canvas>('canvas/create', [name])
+    if (!ownsScope()) return
     clearTransientGestures()
     clearSelection()
     replaceCanvas(created)
@@ -46,39 +49,54 @@ export function createCanvasBoards(context: CanvasBoardsContext) {
   }
 
   const renameBoard = async (name: string): Promise<void> => {
+    if (!ownsScope()) return
     commitActiveConnectorEdit()
     const current = canvasRef.current
     if (!current) return
     await flushPendingSave()
+    if (!ownsScope()) return
     const renamed = { ...current, name }
     replaceCanvas(renamed)
-    await persistPendingWrite(`canvas:${renamed.id}`, () => rpc.request('canvas/save', [renamed]))
+    await persistPendingWrite(`canvas:${renamed.id}`, () =>
+      ownsScope() ? rpc.request('canvas/save', [renamed]) : Promise.resolve()
+    )
+    if (!ownsScope()) return
     setBoards(await rpc.request<CanvasSummary[]>('canvas/list'))
   }
 
   const switchBoard = async (id: string): Promise<void> => {
+    if (!ownsScope()) return
     commitActiveConnectorEdit()
     await flushPendingSave()
+    pendingTitles.current.clear()
+    if (!ownsScope()) return
     clearTransientGestures()
     clearSelection(false)
-    replaceCanvas(await rpc.request<Canvas | null>('canvas/load', [id]))
+    const loaded = await rpc.request<Canvas | null>('canvas/load', [id])
+    if (ownsScope()) replaceCanvas(loaded)
   }
 
   const deleteBoard = async (): Promise<void> => {
     const current = canvasRef.current
-    if (!current) return
+    if (!current || !ownsScope()) return
     if (!window.confirm(t('canvas.deleteBoardConfirm', { name: current.name }))) return
     if (saveTimer.current) window.clearTimeout(saveTimer.current)
     saveTimer.current = null
     pendingSave.current = null
+    pendingTitles.current.clear()
+    if (inFlightSave.current) {
+      await inFlightSave.current.catch(() => {})
+    }
+    if (!ownsScope()) return
     clearTransientGestures()
     clearSelection(false)
     await rpc.request<boolean>('canvas/delete', [current.id])
+    if (!ownsScope()) return
     const list = await rpc.request<CanvasSummary[]>('canvas/list')
+    if (!ownsScope()) return
     setBoards(list)
-    replaceCanvas(
-      list.length > 0 ? await rpc.request<Canvas | null>('canvas/load', [list[0].id]) : null
-    )
+    const next = list.length > 0 ? await rpc.request<Canvas | null>('canvas/load', [list[0].id]) : null
+    if (ownsScope()) replaceCanvas(next)
   }
   return { createBoard, renameBoard, switchBoard, deleteBoard }
 }
@@ -116,7 +134,10 @@ export function createCanvasCards(context: CanvasCardsContext) {
   const updateCard = (id: string, patch: Partial<CanvasCard>): void => {
     const current = canvasRef.current
     if (!current) return
-    if (patch.title !== undefined) pendingTitles.current.set(id, patch.title)
+    if (patch.title !== undefined) {
+      if (patch.title.trim().length > 0) pendingTitles.current.set(id, patch.title.trim())
+      else pendingTitles.current.delete(id)
+    }
     queueSave({
       ...current,
       cards: current.cards.map((card) => (card.id === id ? { ...card, ...patch } : card))
@@ -177,7 +198,7 @@ type CanvasSelectionContext = Pick<ReturnType<typeof useCanvasState>, 'dragFrame
 type CanvasBoardsContext = Pick<ReturnType<typeof useCanvasConnectorCommit>, 'commitActiveConnectorEdit'> &
   Pick<ReturnType<typeof useCanvasSaving>, 'flushPendingSave'> &
   Pick<ReturnType<typeof createCanvasSelection>, 'clearTransientGestures' | 'clearSelection'> &
-  Pick<ReturnType<typeof useCanvasState>, 'replaceCanvas' | 'loadBoards' | 'canvasRef' | 'setBoards' | 't' | 'saveTimer' | 'pendingSave'>
+  Pick<ReturnType<typeof useCanvasState>, 'replaceCanvas' | 'loadBoards' | 'canvasRef' | 'setBoards' | 't' | 'saveTimer' | 'pendingSave' | 'pendingTitles' | 'inFlightSave' | 'ownsScope'>
 
 type CanvasCardsContext = Pick<ReturnType<typeof useCanvasConnectorCommit>, 'commitActiveConnectorEdit'> &
   Pick<ReturnType<typeof useCanvasState>, 'canvasRef' | 'setSelectedId' | 'setSelectedConnectorId' | 'pendingTitles' | 'setKeyboardConnectFrom' | 'setConnectorPreview' | 'chapters' | 'replaceCanvas'> &

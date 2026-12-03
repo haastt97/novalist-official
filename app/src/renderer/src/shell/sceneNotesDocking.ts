@@ -22,16 +22,21 @@ export const useNotesDocking = create<{
 const report = (): void => useHostBridgeStore.getState().pushToast(i18n.t('sceneChecklist.saveFailed'))
 const hasNotes = (): boolean => paneLeaves(useShellStore.getState().panes).some((pane) => pane.view === 'sceneNotes')
 
-async function restoreNotesLayout(): Promise<void> {
+async function restoreNotesLayout(desiredVisible = true): Promise<void> {
   if (useNotesDocking.getState().transferring) return
   useNotesDocking.setState({ transferring: true })
   try {
     await flushWindowWrites()
     if (!hasNotes()) return
+    const current = useNotesDocking.getState().state
+    if (!desiredVisible && current.docked) {
+      if (current.visible) await window.novalist.hideSceneNotes?.()
+      return
+    }
     await window.novalist.dockSceneNotes?.()
-    // A newer layout can remove the slot while the floating editor is saving.
-    // Finish the handoff once, then obey the latest arrangement.
-    if (!hasNotes()) await window.novalist.hideSceneNotes?.()
+    // A newer layout can remove the slot while the floating editor is saving,
+    // or a saved layout can restore a docked slot in its hidden state.
+    if (!hasNotes() || !desiredVisible) await window.novalist.hideSceneNotes?.()
   } catch { report() }
   finally { useNotesDocking.setState({ transferring: false }) }
 }
@@ -123,7 +128,7 @@ export function useSceneNotesDocking(): void {
       if (next.panes === previous.panes || useNotesDocking.getState().transferring) return
       const before = paneLeaves(previous.panes).find((pane) => pane.view === 'sceneNotes')
       const after = paneLeaves(next.panes).find((pane) => pane.view === 'sceneNotes')
-      if (after && before?.id !== after.id) void restoreNotesLayout()
+      if (after && before?.id !== after.id) void restoreNotesLayout(next.notesDockVisible)
       if (before && !after && useNotesDocking.getState().state.docked) void hideDockedNotes()
     })
     return () => { active = false; stopState?.(); stopRequest?.(); stopLayout() }

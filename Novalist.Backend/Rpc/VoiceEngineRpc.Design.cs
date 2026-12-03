@@ -70,8 +70,11 @@ public sealed partial class VoiceEngineRpc
     {
         // No project, nowhere to keep the audio - and no point asking an engine
         // to spend a minute designing something that cannot be stored.
-        if (_workspace.Projects.ActiveBook == null)
+        var book = _workspace.Projects.ActiveBook;
+        if (book == null)
             return VoiceDesignDto.Failed("NoProject");
+        var projectPath = _workspace.Projects.ProjectRoot;
+        var bookId = book.Id;
 
         var engine = Find(engineId);
         if (engine == null)
@@ -132,7 +135,7 @@ public sealed partial class VoiceEngineRpc
             designed.Seed,
             designed.ReferenceText);
 
-        return await OfferAsync(stored, designed, characterId, where);
+        return await OfferAsync(stored, designed, characterId, where, projectPath, bookId);
     }
 
     /// <summary>
@@ -150,10 +153,15 @@ public sealed partial class VoiceEngineRpc
         DesignedVoice stored,
         VoiceDesignResult designed,
         string? characterId,
-        VoiceScope? where = null)
+        VoiceScope? where = null,
+        string? projectPath = null,
+        string? bookId = null)
     {
         var clip = await _clips.WriteAsync(designed.ReferenceAudio, designed.AudioFormat);
-        _candidate = new VoiceCandidate(stored, designed.ReferenceAudio, characterId, where);
+        lock (_candidateGate)
+        {
+            _candidate = new VoiceCandidate(stored, designed.ReferenceAudio, characterId, where, projectPath, bookId);
+        }
 
         Log.Info(
             $"voiceEngines/design offered bytes={designed.ReferenceAudio.Length} " +
@@ -169,7 +177,16 @@ public sealed partial class VoiceEngineRpc
     [JsonRpcMethod("voiceEngines/keepVoice")]
     public async Task<bool> KeepVoiceAsync()
     {
-        if (_candidate is not { } candidate)
+        VoiceCandidate? candidate;
+        lock (_candidateGate)
+        {
+            candidate = _candidate;
+            _candidate = null;
+        }
+        if (candidate is null)
+            return false;
+        if (!string.Equals(candidate.ProjectPath, _workspace.Projects.ProjectRoot, StringComparison.Ordinal) ||
+            !string.Equals(candidate.BookId, _workspace.Projects.ActiveBook?.Id, StringComparison.Ordinal))
             return false;
 
         await _voices.SaveAsync(candidate.Stored, candidate.Audio);
@@ -188,7 +205,6 @@ public sealed partial class VoiceEngineRpc
         {
             await _cast.SetVoiceAsync(candidate.CharacterId, candidate.Stored.VoiceId);
         }
-        _candidate = null;
 
         Log.Info($"voiceEngines/keepVoice ok scoped={scoped}.");
         return true;
@@ -202,16 +218,22 @@ public sealed partial class VoiceEngineRpc
     [JsonRpcMethod("voiceEngines/discardVoice")]
     public bool DiscardVoice()
     {
-        var had = _candidate != null;
-        _candidate = null;
+        bool had;
+        lock (_candidateGate)
+        {
+            had = _candidate != null;
+            _candidate = null;
+        }
         Log.Info($"voiceEngines/discardVoice had={had}.");
         return had;
     }
 
     /// <param name="CharacterId">Who it was designed for; null for the narrator.</param>
     private sealed record VoiceCandidate(
-        DesignedVoice Stored, byte[] Audio, string? CharacterId, VoiceScope? Where = null);
+        DesignedVoice Stored, byte[] Audio, string? CharacterId, VoiceScope? Where = null,
+        string? ProjectPath = null, string? BookId = null);
 
+    private readonly object _candidateGate = new();
     private VoiceCandidate? _candidate;
 
     /// <summary>

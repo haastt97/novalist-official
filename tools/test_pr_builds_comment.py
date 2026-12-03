@@ -659,7 +659,8 @@ class WorkflowContractTests(unittest.TestCase):
     def test_every_uploaded_build_has_exactly_one_row(self):
         previews = self.workflow(builds.PREVIEWS)
         self.assertIn(
-            "name: novalist-preview-${{ matrix.platform }}-${{ github.sha }}"
+            "name: novalist-preview-${{ matrix.platform }}-"
+            "${{ github.event.pull_request.head.sha || github.sha }}"
             "-${{ github.run_attempt }}",
             previews,
         )
@@ -682,6 +683,13 @@ class WorkflowContractTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 matched += rows
         self.assertEqual(set(matched), set(builds.BUILDS))
+
+    def test_desktop_preview_workflow_runs_on_pull_requests(self):
+        previews = self.workflow(builds.PREVIEWS)
+        self.assertRegex(previews, r"(?m)^  pull_request:\n")
+        self.assertNotIn("pull_request_target", previews)
+        self.assertRegex(previews, r"(?m)^permissions:\n  contents: read\n")
+        self.assertIn("cancel-in-progress: true", previews)
 
     def test_each_listed_workflow_has_a_guide_that_exists(self):
         self.assertEqual(set(builds.GUIDES), {build.workflow for build in builds.BUILDS})

@@ -172,7 +172,7 @@ public sealed class GroupsRpc
     {
         foreach (var entity in await AllAsync())
         {
-            if (!string.Equals(entity.Group, from, StringComparison.OrdinalIgnoreCase)) continue;
+            if (entity.Locked || !string.Equals(entity.Group, from, StringComparison.OrdinalIgnoreCase)) continue;
             entity.Group = to;
             await SaveAsync(entity);
         }

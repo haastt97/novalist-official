@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import { rpc } from '../rpc/client'
+import i18n from '../i18n'
 import { useProjectStore } from './projectStore'
+import { useHostBridgeStore } from './hostBridgeStore'
+import { flushPendingWrites } from './pendingWrites'
 import type { SharedEntityFields } from '../collaboration/FocusedField'
 import type { SharedEntityProse } from '../collaboration/sharedMarkdown'
 
@@ -15,6 +18,8 @@ export interface EntitySummary {
   group: string | null
   gender: string | null
   parent: string | null
+  firstName?: string | null
+  surname?: string | null
   /** True for a place that is a world: top of the tree, never inside anything. */
   isWorld?: boolean
   /** True when the entry is settled: the save path refuses writes to it. */
@@ -40,6 +45,26 @@ interface CodexState {
 
 let listRevision = 0
 let selectionRevision = 0
+
+/** Every relationship write is keyed under this, followed by the entry's type and id. */
+export const RELATIONSHIP_WRITES = 'entity-relationships:'
+
+/**
+ * Resolves once the relationship rows the Codex still holds have been written.
+ *
+ * A row is written a moment after the writer leaves it, and writing it also
+ * authors the other half on the entry it names. Anything that reads entries
+ * back in that moment - the entry opened next, the graph - was answered from
+ * before the write and never asked again, so the other entry showed no
+ * reciprocal row and its own next save erased the one that had just arrived.
+ *
+ * A write that fails stays with the registry that retries it. The reader goes
+ * ahead regardless: waiting is for ordering, and an entry whose save failed
+ * still has to be something the writer can leave.
+ */
+export function relationshipsWritten(): Promise<void> {
+  return flushPendingWrites(RELATIONSHIP_WRITES).catch(() => {})
+}
 
 export function applySharedCodexField(change: { sessionId: string; itemId: string; value: string }): void {
   useCodexStore.setState(state => {
@@ -89,6 +114,9 @@ export const useCodexStore = create<CodexState>((set, get) => ({
     const revision = ++selectionRevision
     const entityType = get().entityType
     const scope = bookScope()
+    await relationshipsWritten()
+    // Something else was picked while the entry being left was still writing.
+    if (revision !== selectionRevision) return
     const record = await rpc.request<Record<string, unknown>>('entities/get', [
       entityType,
       id
@@ -102,15 +130,25 @@ export const useCodexStore = create<CodexState>((set, get) => ({
     const { entityType, selectedId } = get()
     if (!selectedId) return
     const scope = bookScope()
-    const record = await rpc.request<Record<string, unknown>>('entities/update', [
-      entityType,
-      selectedId,
-      { [key]: value }
-    ])
-    if (get().entityType === entityType && get().selectedId === selectedId && bookScope() === scope) {
-      set({ selectedRecord: record })
+    try {
+      const record = await rpc.request<Record<string, unknown>>('entities/update', [
+        entityType,
+        selectedId,
+        { [key]: value }
+      ])
+      if (get().entityType === entityType && get().selectedId === selectedId && bookScope() === scope) {
+        set({ selectedRecord: record })
+      }
+      await get().refresh()
+    } catch (error) {
+      if (get().entityType === entityType && get().selectedId === selectedId && bookScope() === scope) {
+        set((state) => ({ restoredRevision: state.restoredRevision + 1 }))
+      }
+      const message = String(error)
+      useHostBridgeStore.getState().pushToast(
+        message.includes('entity-locked') ? i18n.t('codexHub.lockedNotice') : message
+      )
     }
-    await get().refresh()
   },
 
   create: async (name, templateId = null) => {
@@ -129,9 +167,16 @@ export const useCodexStore = create<CodexState>((set, get) => ({
   },
 
   remove: async (id, isWorldBible) => {
-    await rpc.request('entities/delete', [get().entityType, id, isWorldBible])
-    if (get().selectedId === id) set({ selectedId: null, selectedRecord: null })
-    await get().refresh()
+    try {
+      await rpc.request('entities/delete', [get().entityType, id, isWorldBible])
+      if (get().selectedId === id) set({ selectedId: null, selectedRecord: null })
+      await get().refresh()
+    } catch (error) {
+      const message = String(error)
+      useHostBridgeStore.getState().pushToast(
+        message.includes('entity-locked') ? i18n.t('codexHub.lockedNotice') : message
+      )
+    }
   },
 
   moveWorldBible: async (id, toWorldBible) => {

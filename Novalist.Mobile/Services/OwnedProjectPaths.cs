@@ -13,27 +13,30 @@ public sealed class OwnedProjectPaths(string documents, string storePath)
     public Task RecordAsync(string projectPath) => Task.Run(() =>
     {
         if (!Contained(documents, projectPath)) return;
-        var id = ReadId(projectPath);
+        var canonical = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectPath));
+        var id = ReadId(canonical);
         if (string.IsNullOrEmpty(id)) return;
         lock (RegistryGate)
         {
             var entries = Load();
-            entries[projectPath] = new Entry(Path.GetRelativePath(documents, projectPath), id);
+            entries[canonical] = new Entry(Path.GetRelativePath(documents, canonical), id);
             Save(entries);
         }
     });
 
     public string? Resolve(string storedPath)
     {
+        if (string.IsNullOrWhiteSpace(storedPath)) return null;
         lock (RegistryGate)
         {
             var entries = Load();
-            if (!entries.TryGetValue(storedPath, out var entry)
-                || entry is not { RelativePath.Length: > 0, ProjectId.Length: > 0 }) return null;
             try
             {
-                var candidate = Path.GetFullPath(Path.Combine(documents, entry.RelativePath));
-                if (!Contained(documents, candidate) || string.Equals(candidate, storedPath, StringComparison.Ordinal)
+                var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(storedPath));
+                if ((!entries.TryGetValue(storedPath, out var entry) && !entries.TryGetValue(normalized, out entry))
+                    || entry is not { RelativePath.Length: > 0, ProjectId.Length: > 0 }) return null;
+                var candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(documents, entry.RelativePath)));
+                if (!Contained(documents, candidate) || string.Equals(candidate, normalized, StringComparison.Ordinal)
                     || !string.Equals(ReadId(candidate), entry.ProjectId, StringComparison.Ordinal)) return null;
                 // Recents can publish this path without opening the book. Persist its
                 // exact authorization first, so another container move can resolve it.

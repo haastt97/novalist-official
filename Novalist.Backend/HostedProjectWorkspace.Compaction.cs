@@ -10,9 +10,12 @@ internal sealed partial class HostedProjectWorkspace
     internal TimeSpan CompactionCheckInterval { get; set; } = TimeSpan.FromMinutes(15);
     internal TimeSpan CompactionCheckJitter { get; set; } = TimeSpan.FromMinutes(5);
     internal Func<HostedProjectHistory, DateTimeOffset, bool> CompactionDue { get; set; } = CompactionPolicy.IsDue;
+    internal Func<HostedTransport, Guid, CancellationToken, Task<HostedProjectHistory>> ReadCompactionHistory { get; set; } =
+        (transport, project, ct) => transport.GetProjectHistoryAsync(project, ct);
 
     private void StartCompactionChecks(Runtime runtime) => runtime.CompactionChecks = Task.Run(async () =>
     {
+        using var context = WorkspaceRequestContext.Enter(null, null);
         var token = runtime.Stopping.Token;
         while (!token.IsCancellationRequested)
         {
@@ -34,7 +37,7 @@ internal sealed partial class HostedProjectWorkspace
         if (runtime.CompactionUnsupported || current != runtime || runtime.Session.Status.State != SessionConnectionState.Connected ||
             runtime.Session.Updates.HasPendingUpdates) return false;
         HostedProjectHistory history;
-        try { history = await runtime.Session.Transport.GetProjectHistoryAsync(runtime.Access.ProjectId, ct); }
+        try { history = await ReadCompactionHistory(runtime.Session.Transport, runtime.Access.ProjectId, ct); }
         catch (HubException)
         {
             // Servers before contracts 1.11 do not know the method; compaction stays off for this session.
@@ -42,17 +45,27 @@ internal sealed partial class HostedProjectWorkspace
             Extensions.Log.Info("Persistent compaction unavailable on this server.");
             return false;
         }
+        catch (Exception error) when (IsTransientCompactionError(error, ct))
+        {
+            Extensions.Log.Warn($"Persistent compaction check skipped type={error.GetType().Name}.");
+            return false;
+        }
         if (!CompactionDue(history, DateTimeOffset.UtcNow)) return false;
         try
         {
             var latest = await CompactAsync(runtime, ct);
-            runtime.Checkpoint = latest.Reference;
-            runtime.CheckpointStart = latest.FirstServerSequence;
-            await RememberAsync(runtime, workspace.Projects.ProjectRoot ?? throw new InvalidOperationException("The shared project closed."), ct);
+            await RunCoordinatedAsync(async () =>
+            {
+                if (current != runtime) throw new InvalidOperationException("The collaboration session ended.");
+                runtime.Checkpoint = latest.Reference;
+                runtime.CheckpointStart = latest.FirstServerSequence;
+                await RememberAsync(runtime, workspace.Projects.ProjectRoot ?? throw new InvalidOperationException("The shared project closed."), ct);
+            }, ct);
             Extensions.Log.Info($"Persistent history compacted bytes={history.BytesSinceBoundary} checkpoint={history.CheckpointBytes?.ToString() ?? "none"}.");
             return true;
         }
-        catch (Exception error) when (error is HubException or InvalidOperationException or InvalidDataException or IOException or AggregateException)
+        catch (Exception error) when (IsTransientCompactionError(error, ct)
+            || error is HubException or InvalidDataException or AggregateException or StreamJsonRpc.RemoteRpcException)
         {
             // Another writer won the reservation, the log moved on, or the upload failed: the next check retries.
             Extensions.Log.Warn($"Persistent compaction skipped type={error.GetType().Name}.");
@@ -60,9 +73,20 @@ internal sealed partial class HostedProjectWorkspace
         }
     }
 
+    private static bool IsTransientCompactionError(Exception error, CancellationToken ct) =>
+        error is HttpRequestException or IOException or TimeoutException or UnauthorizedAccessException or InvalidOperationException
+            || (error is OperationCanceledException && !ct.IsCancellationRequested);
+
+    private Task RunCoordinatedAsync(Func<Task> action, CancellationToken ct) =>
+        workspace.Coordinator is { } coordinator ? coordinator.RunWritingAsync(async () => { await action(); return true; }, ct) : action();
+
     private async Task<LatestCheckpoint> CompactAsync(Runtime runtime, CancellationToken ct)
     {
-        await workspace.FlushSharedProjectFilesAsync();
+        await RunCoordinatedAsync(async () =>
+        {
+            if (current != runtime) throw new InvalidOperationException("The collaboration session ended.");
+            await workspace.FlushSharedProjectFilesAsync();
+        }, ct);
         await runtime.Session.Updates.SynchronizeAsync(false, ct);
         var directory = Path.Combine(storage, "compactions", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -74,11 +98,15 @@ internal sealed partial class HostedProjectWorkspace
                 var archive = new FileStream(Path.Combine(directory, "checkpoint.zip"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
                 try
                 {
-                    await runtime.Session.Updates.CaptureSnapshotAsync(async (sequence, captureToken) =>
+                    await RunCoordinatedAsync(async () =>
                     {
-                        if (sequence != boundary) throw new InvalidOperationException("The checkpoint does not match the reserved project history.");
-                        await workspace.CaptureActiveSharedProjectAsync(archive, captureToken);
-                        return true;
+                        if (current != runtime) throw new InvalidOperationException("The collaboration session ended.");
+                        await runtime.Session.Updates.CaptureSnapshotAsync(async (sequence, captureToken) =>
+                        {
+                            if (sequence != boundary) throw new InvalidOperationException("The checkpoint does not match the reserved project history.");
+                            await workspace.CaptureActiveSharedProjectAsync(archive, captureToken);
+                            return true;
+                        }, token);
                     }, token);
                     await archive.FlushAsync(token);
                     archive.Flush(true);

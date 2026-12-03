@@ -43,41 +43,37 @@ public sealed class RelationshipsRpc
     public async Task<RelationshipCharacterDto[]> GetGraphAsync(
         string? rootId = null, int depth = 2, bool includeScenes = false)
     {
-        var nodes = new List<RelationshipCharacterDto>();
-
-        foreach (var c in await _entities.LoadCharactersAsync())
-        {
-            nodes.Add(new RelationshipCharacterDto(
-                c.Id, c.Name, c.DisplayName, c.Surname, c.Group, c.Role, c.IsWorldBible,
-                Edges(c.Relationships), "character"));
-        }
-        foreach (var l in await _entities.LoadLocationsAsync())
-        {
-            nodes.Add(new RelationshipCharacterDto(
-                l.Id, l.Name, l.Name, string.Empty, l.Type, string.Empty, l.IsWorldBible,
-                Edges(l.Relationships), "location"));
-        }
-        foreach (var i in await _entities.LoadItemsAsync())
-        {
-            nodes.Add(new RelationshipCharacterDto(
-                i.Id, i.Name, i.Name, string.Empty, i.Type, string.Empty, i.IsWorldBible,
-                Edges(i.Relationships), "item"));
-        }
-        foreach (var lo in await _entities.LoadLoreAsync())
-        {
-            nodes.Add(new RelationshipCharacterDto(
-                lo.Id, lo.Name, lo.Name, string.Empty, lo.Category, string.Empty, lo.IsWorldBible,
-                Edges(lo.Relationships), "lore"));
-        }
+        var characters = await _entities.LoadCharactersAsync();
+        var locations = await _entities.LoadLocationsAsync();
+        var items = await _entities.LoadItemsAsync();
+        var lore = await _entities.LoadLoreAsync();
+        var custom = new List<(CustomEntityTypeDefinition Type, CustomEntityData Entry)>();
         foreach (var type in _entities.GetCustomEntityTypes())
-        {
-            foreach (var e in await _entities.LoadCustomEntitiesAsync(type.TypeKey))
-            {
-                nodes.Add(new RelationshipCharacterDto(
-                    e.Id, e.Name, e.Name, string.Empty, type.DisplayName, string.Empty,
-                    e.IsWorldBible, Edges(e.Relationships), type.TypeKey));
-            }
-        }
+            custom.AddRange((await _entities.LoadCustomEntitiesAsync(type.TypeKey)).Select(e => (type, e)));
+
+        // Which entries a row names is decided once, here, against every entry
+        // of every kind - the same reading the write-back uses. The canvas
+        // used to match names itself, among whichever kinds were on screen, and
+        // so could draw a line to somebody the Codex had written nothing on.
+        var targets = new RelationshipTargets([
+            .. characters, .. locations, .. items, .. lore, .. custom.Select(c => (IEntityData)c.Entry)]);
+        IReadOnlyList<RelationshipEdgeDto> Edges(IEntityData entry) => [.. entry.Relationships.Select(r =>
+            new RelationshipEdgeDto(r.Role, r.Target, r.Category, [.. targets.Resolve(r.Target)
+                .Where(target => !string.Equals(target.Id, entry.Id, StringComparison.Ordinal))
+                .Select(target => target.Id)]))];
+
+        var nodes = new List<RelationshipCharacterDto>();
+        nodes.AddRange(characters.Select(c => new RelationshipCharacterDto(
+            c.Id, c.Name, c.DisplayName, c.Surname, c.Group, c.Role, c.IsWorldBible, Edges(c), "character")));
+        nodes.AddRange(locations.Select(l => new RelationshipCharacterDto(
+            l.Id, l.Name, l.Name, string.Empty, l.Type, string.Empty, l.IsWorldBible, Edges(l), "location")));
+        nodes.AddRange(items.Select(i => new RelationshipCharacterDto(
+            i.Id, i.Name, i.Name, string.Empty, i.Type, string.Empty, i.IsWorldBible, Edges(i), "item")));
+        nodes.AddRange(lore.Select(lo => new RelationshipCharacterDto(
+            lo.Id, lo.Name, lo.Name, string.Empty, lo.Category, string.Empty, lo.IsWorldBible, Edges(lo), "lore")));
+        nodes.AddRange(custom.Select(c => new RelationshipCharacterDto(
+            c.Entry.Id, c.Entry.Name, c.Entry.Name, string.Empty, c.Type.DisplayName, string.Empty,
+            c.Entry.IsWorldBible, Edges(c.Entry), c.Type.TypeKey)));
 
         if (includeScenes) nodes.AddRange(await SceneNodesAsync());
 
@@ -142,7 +138,7 @@ public sealed class RelationshipsRpc
         var index = await new AppearanceIndexService(_workspace.Projects).BuildAsync(characters);
 
         // The index is keyed by entity; the graph wants it keyed by scene.
-        var byScene = new Dictionary<string, (SceneAppearance Scene, List<string> Names)>(
+        var byScene = new Dictionary<string, (SceneAppearance Scene, List<(string Id, string Name)> Cast)>(
             StringComparer.Ordinal);
         var names = await NamesByIdAsync();
 
@@ -153,7 +149,7 @@ public sealed class RelationshipsRpc
             {
                 if (!byScene.TryGetValue(appearance.SceneId, out var entry))
                     byScene[appearance.SceneId] = entry = (appearance, []);
-                entry.Names.Add(name);
+                entry.Cast.Add((entityId, name));
             }
         }
 
@@ -165,8 +161,10 @@ public sealed class RelationshipsRpc
             entry.Scene.ChapterTitle,
             string.Empty,
             false,
-            [.. entry.Names.Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(n => new RelationshipEdgeDto("in scene", n, string.Empty))],
+            // A scene knows who is in it by id, so its edges have no name to
+            // read: two entries called the same thing are both in the scene.
+            [.. entry.Cast.DistinctBy(member => member.Id, StringComparer.Ordinal)
+                .Select(member => new RelationshipEdgeDto("in scene", member.Name, string.Empty, [member.Id]))],
             "scene",
             entry.Scene.ChapterGuid))];
     }
@@ -188,26 +186,15 @@ public sealed class RelationshipsRpc
     /// <summary>
     /// The root and everything within <paramref name="depth"/> hops of it.
     ///
-    /// Edges name their target by display name rather than by id - that is how
-    /// relationships have always been stored - so the walk resolves names back
-    /// to nodes, and an edge naming something that is not in the Codex simply
-    /// leads nowhere, which is what it does on the canvas too.
+    /// An edge leads to the entries its row was found to name, and an edge
+    /// naming something that is not in the Codex leads nowhere - on the canvas
+    /// and here alike, because both follow the same ids.
     /// </summary>
     internal static List<RelationshipCharacterDto> Neighbourhood(
         List<RelationshipCharacterDto> nodes, string rootId, int depth)
     {
         var byId = nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         if (!byId.ContainsKey(rootId)) return [];
-
-        var byName = new Dictionary<string, List<RelationshipCharacterDto>>(
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var node in nodes)
-        {
-            if (string.IsNullOrWhiteSpace(node.DisplayName)) continue;
-            if (!byName.TryGetValue(node.DisplayName, out var list))
-                byName[node.DisplayName] = list = [];
-            list.Add(node);
-        }
 
         // Edges run both ways for reachability: a node nothing points at but
         // which points at the root is still one hop from it.
@@ -220,12 +207,11 @@ public sealed class RelationshipsRpc
 
         foreach (var node in nodes)
             foreach (var edge in node.Relationships)
-                if (byName.TryGetValue(edge.Target ?? string.Empty, out var targets))
-                    foreach (var target in targets)
-                    {
-                        Connect(node.Id, target.Id);
-                        Connect(target.Id, node.Id);
-                    }
+                foreach (var target in edge.TargetIds.Where(byId.ContainsKey))
+                {
+                    Connect(node.Id, target);
+                    Connect(target, node.Id);
+                }
 
         var reached = new HashSet<string>(StringComparer.Ordinal) { rootId };
         var frontier = new List<string> { rootId };
@@ -241,8 +227,6 @@ public sealed class RelationshipsRpc
         return [.. nodes.Where(n => reached.Contains(n.Id))];
     }
 
-    private static RelationshipEdgeDto[] Edges(List<EntityRelationship>? relationships)
-        => [.. (relationships ?? []).Select(r => new RelationshipEdgeDto(r.Role, r.Target, r.Category))];
 }
 
 /// <summary>
@@ -268,8 +252,13 @@ public sealed record RelationshipCharacterDto(
 /// One tie. <c>Category</c> is what kind it is, and is empty on ties written
 /// before edges could be typed - those draw in the neutral colour rather than
 /// being guessed at.
+///
+/// <c>Target</c> is the text of the row; <c>TargetIds</c> is which entries it
+/// was found to name. The canvas draws to the ids and never reads the text
+/// for itself.
 /// </summary>
-public sealed record RelationshipEdgeDto(string Role, string Target, string Category);
+public sealed record RelationshipEdgeDto(
+    string Role, string Target, string Category, IReadOnlyList<string> TargetIds);
 
 /// <summary>
 /// One person's relationship to the one the view is centred on. Shape rather

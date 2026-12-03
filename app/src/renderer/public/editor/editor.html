@@ -29,6 +29,13 @@
     --scrollbar-thumb: rgb(255 255 255 / 0.16);
     --scrollbar-thumb-hover: rgb(255 255 255 / 0.3);
     --scrollbar-thumb-active: rgb(255 255 255 / 0.42);
+    /* Semantic annotation and proofing inks: adapt automatically to light/dark
+       color-scheme so underlines, footnote markers and status icons keep contrast
+       on Light theme and Page View as well as Dark themes. */
+    --editor-spelling: light-dark(#b4233c, #f38ba8);
+    --editor-grammar: light-dark(#1d4ed8, #89b4fa);
+    --editor-style: light-dark(#1e6f3b, #a6e3a1);
+    --editor-accent: var(--nl-accent, light-dark(#825c10, #d2a74f));
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /*
@@ -214,9 +221,9 @@ body.dim-others #editor > .nv-page > .nv-focus-block { opacity: 1; }
     text-decoration-skip-ink: none;
     cursor: pointer;
 }
-.grammar-issue[data-issue-type="spelling"] { text-decoration-color: #f38ba8; }
-.grammar-issue[data-issue-type="grammar"] { text-decoration-color: #89b4fa; }
-.grammar-issue[data-issue-type="style"] { text-decoration-color: #a6e3a1; }
+.grammar-issue[data-issue-type="spelling"] { text-decoration-color: var(--editor-spelling); }
+.grammar-issue[data-issue-type="grammar"] { text-decoration-color: var(--editor-grammar); }
+.grammar-issue[data-issue-type="style"] { text-decoration-color: var(--editor-style); }
 
 /* Grammar popup */
 #grammar-popup {
@@ -351,7 +358,7 @@ body.dim-others #editor > .nv-page > .nv-focus-block { opacity: 1; }
     padding: 5px 14px;
     cursor: pointer;
     font-weight: 600;
-    color: #89b4fa;
+    color: var(--editor-grammar);
 }
 #context-menu .cm-suggestion:hover {
     background: color-mix(in srgb, var(--fg) 10%, transparent 90%);
@@ -419,7 +426,7 @@ body.dim-others #editor > .nv-page > .nv-focus-block { opacity: 1; }
     cursor: pointer;
 }
 .nv-fn {
-    color: #89b4fa;
+    color: var(--editor-grammar);
     cursor: pointer;
     font-size: 0.7em;
     padding: 0 1px;
@@ -470,7 +477,7 @@ body.mobile #context-menu .cm-suggestion { padding: 8px 14px; }
     pointer-events: auto;
     background: color-mix(in srgb, var(--bg) 88%, white 12%);
     border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent 75%);
-    border-left: 0.2em solid #f9c46a;
+    border-left: 0.2em solid var(--editor-accent);
     border-radius: 0.4em;
     padding: 0.5em 1.5em 0.5em 0.625em;
     box-shadow: 0 0.125em 0.5em rgba(0,0,0,0.25);
@@ -479,8 +486,8 @@ body.mobile #context-menu .cm-suggestion { padding: 8px 14px; }
     transition: top 0.12s ease;
 }
 .nv-cc-card.active {
-    border-left-color: #ffd76a;
-    box-shadow: 0 0.125em 0.75em rgba(255, 200, 60, 0.35);
+    border-left-color: var(--editor-accent);
+    box-shadow: 0 0.125em 0.75em color-mix(in srgb, var(--editor-accent) 35%, transparent);
 }
 .nv-cc-anchor {
     font-size: 0.85em;
@@ -535,7 +542,7 @@ body.mobile #context-menu .cm-suggestion { padding: 8px 14px; }
 }
 .nv-entity-mention.nv-mention-missing {
     border-bottom-style: dashed;
-    border-bottom-color: rgba(243, 139, 168, 0.7);
+    border-bottom-color: color-mix(in srgb, var(--editor-spelling) 75%, transparent);
 }
 .nv-mention-pending {
     background: color-mix(in srgb, var(--fg) 12%, transparent 88%);
@@ -569,7 +576,7 @@ body.mobile #context-menu .cm-suggestion { padding: 8px 14px; }
 }
 .nv-mp-row.selected {
     background: color-mix(in srgb, var(--fg) 14%, transparent 86%);
-    border-left-color: #89b4fa;
+    border-left-color: var(--editor-accent);
 }
 .nv-mp-row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent 90%); }
 .nv-mp-name { font-weight: 500; color: var(--fg); }
@@ -589,6 +596,45 @@ body.mobile #context-menu .cm-suggestion { padding: 8px 14px; }
 }
 .nv-mp-create:hover { background: color-mix(in srgb, var(--fg) 10%, transparent 90%); }
 .nv-mp-empty { padding: 0.5em 0.7em; opacity: 0.6; font-style: italic; }
+
+/* Completion and slash-command pickers (fixed overlay, never part of body flex flow) */
+#completion-picker,
+#slash-picker {
+    position: fixed;
+    display: none;
+    z-index: 9998;
+    min-width: 14em;
+    max-width: 22em;
+    max-height: 18em;
+    overflow-y: auto;
+    background: color-mix(in srgb, var(--bg) 92%, var(--fg) 8%);
+    border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent 75%);
+    border-radius: var(--nl-radius-sm);
+    box-shadow: var(--page-shadow, 0 var(--nl-space-tightest) var(--nl-space-lg) color-mix(in srgb, var(--bg) 70%, transparent));
+    font-size: var(--chrome-font-sm);
+    padding: var(--nl-space-tightest) 0;
+}
+#completion-picker.visible,
+#slash-picker.visible { display: block; }
+#completion-picker .mention-item,
+#slash-picker .mention-item {
+    padding: var(--nl-space-tighter) var(--nl-space-md);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nl-space-hairline);
+    border-left: var(--nl-space-hairline) solid transparent;
+    color: var(--fg);
+}
+#completion-picker .mention-item.selected,
+#slash-picker .mention-item.selected {
+    background: color-mix(in srgb, var(--fg) 14%, transparent 86%);
+    border-left-color: var(--accent, var(--fg));
+}
+#completion-picker .mention-item:hover,
+#slash-picker .mention-item:hover { background: color-mix(in srgb, var(--fg) 10%, transparent 90%); }
+#slash-picker .mention-name { font-weight: 500; color: var(--fg); }
+#slash-picker .mention-detail { opacity: 0.65; font-size: var(--chrome-font-sm); }
 
 /* Typewriter scroll virtual top + bottom padding so caret can reach any anchor */
 body.typewriter-on #editor { padding-top: 70vh; }
@@ -734,7 +780,7 @@ body.proofing-status-hosted #grammar-status-bar { display: none; }
     display: none;
     align-items: center;
     justify-content: center;
-    color: #a6e3a1; /* green */
+    color: var(--editor-style);
     width: 14px;
     height: 14px;
     margin-right: 2px;
@@ -773,10 +819,10 @@ body.proofing-status-hosted #grammar-status-bar { display: none; }
     height: 14px;
 }
 .grammar-icon svg {
-    color: #89b4fa; /* blue */
+    color: var(--editor-grammar);
 }
 .spelling-icon svg {
-    color: #f38ba8; /* red */
+    color: var(--editor-spelling);
 }
 .status-count {
     font-weight: 600;
@@ -901,6 +947,7 @@ body.proofing-status-hosted #grammar-status-bar { display: none; }
 <script src="writing-drag-drop.js"></script>
 <script src="layout-events.js"></script>
 <script src="typing-events.js"></script>
+<script src="prose-tab.js"></script>
 <script src="comment-gutter-events.js"></script>
 <script src="entity-events.js"></script>
 <script src="clipboard-focus-events.js"></script>

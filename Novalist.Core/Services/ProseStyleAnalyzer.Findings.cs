@@ -67,7 +67,7 @@ public static partial class ProseStyleAnalyzer
     {
         if (list == null || list.Count == 0)
             return null;
-        var set = new HashSet<string>(list, StringComparer.Ordinal);
+        var set = new HashSet<string>(list, StringComparer.OrdinalIgnoreCase);
         return word => set.Contains(word);
     }
 

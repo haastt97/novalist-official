@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilePlus, Trash2 } from 'lucide-react'
 import { rpc } from '../../rpc/client'
 import { MarkdownEditor } from '../../shell/MarkdownEditor'
+import { persistPendingWrite, registerPendingWrite } from '../../stores/pendingWrites'
 
 export interface WikiPage {
   id: string
@@ -87,25 +88,83 @@ export function WikiPageArticle(props: {
   page: WikiPage
   pages: WikiPage[]
   onChanged: (pages: WikiPage[]) => void
+  onCreateChild?: (parentId: string) => void
   onClosed: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [title, setTitle] = useState(props.page.title)
   const [body, setBody] = useState(props.page.body)
+  const onChangedRef = useRef(props.onChanged)
+  onChangedRef.current = props.onChanged
+  const draftRef = useRef({
+    id: props.page.id,
+    title: props.page.title,
+    body: props.page.body,
+    parentId: props.page.parentId
+  })
+  const dirtyRef = useRef(false)
+
+  const saveDraft = useCallback((draft: { id: string; title: string; body: string; parentId: string }): Promise<void> => {
+    dirtyRef.current = false
+    return persistPendingWrite(`wiki-page:${draft.id}`, async () => {
+      const next = await rpc.request<WikiPage[]>('pages/save', [
+        draft.id,
+        draft.title,
+        draft.body,
+        draft.parentId
+      ])
+      onChangedRef.current(next)
+    })
+  }, [])
+
+  const flush = useCallback((): Promise<void> => {
+    if (!dirtyRef.current) return Promise.resolve()
+    return saveDraft({ ...draftRef.current })
+  }, [saveDraft])
+
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+
+  // Flush unsaved edits when switching to another page or unmounting the view.
+  useEffect(() => {
+    return () => {
+      if (dirtyRef.current) void flushRef.current().catch(() => {})
+    }
+  }, [props.page.id])
+
+  useEffect(() => registerPendingWrite(flush, undefined, 'wiki-page:'), [flush])
 
   useEffect(() => {
+    dirtyRef.current = false
+    draftRef.current = {
+      id: props.page.id,
+      title: props.page.title,
+      body: props.page.body,
+      parentId: props.page.parentId
+    }
     setTitle(props.page.title)
     setBody(props.page.body)
-  }, [props.page.id, props.page.title, props.page.body])
+  }, [props.page.id, props.page.title, props.page.body, props.page.parentId])
 
   const save = useCallback(
     (nextTitle: string, nextBody: string, parentId: string) => {
-      void rpc
-        .request<WikiPage[]>('pages/save', [props.page.id, nextTitle, nextBody, parentId])
-        .then(props.onChanged)
+      draftRef.current = { id: props.page.id, title: nextTitle, body: nextBody, parentId }
+      void saveDraft({ ...draftRef.current }).catch(() => {})
     },
-    [props.page.id, props.onChanged]
+    [props.page.id, saveDraft]
   )
+
+  const editTitle = (next: string): void => {
+    setTitle(next)
+    draftRef.current = { ...draftRef.current, title: next }
+    dirtyRef.current = true
+  }
+
+  const editBody = (next: string): void => {
+    setBody(next)
+    draftRef.current = { ...draftRef.current, body: next }
+    dirtyRef.current = true
+  }
 
   // A page cannot be filed under itself or under anything below it, so those
   // are not offered rather than being offered and refused.
@@ -119,8 +178,8 @@ export function WikiPageArticle(props: {
         className="wiki-page-title"
         value={title}
         placeholder={t('pages.titlePlaceholder')}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => save(title, body, props.page.parentId)}
+        onChange={(e) => editTitle(e.target.value)}
+        onBlur={() => void flush().catch(() => {})}
       />
 
       <div className="wiki-page-toolbar">
@@ -131,7 +190,7 @@ export function WikiPageArticle(props: {
           id="wiki-page-parent"
           className="inspector-input"
           value={props.page.parentId}
-          onChange={(e) => save(title, body, e.target.value)}
+          onChange={(e) => save(draftRef.current.title, draftRef.current.body, e.target.value)}
         >
           <option value="">{t('pages.topLevel')}</option>
           {props.pages
@@ -146,7 +205,16 @@ export function WikiPageArticle(props: {
         <button
           type="button"
           className="btn-secondary"
-          onClick={() => rpc.request<WikiPage[]>('pages/save', [null, '', '', props.page.id]).then(props.onChanged)}
+          onClick={() => {
+            if (props.onCreateChild) {
+              void flush().catch(() => {}).then(() => props.onCreateChild!(props.page.id))
+            } else {
+              void flush()
+                .catch(() => {})
+                .then(() => rpc.request<WikiPage[]>('pages/save', [null, '', '', props.page.id]))
+                .then(props.onChanged)
+            }
+          }}
         >
           <FilePlus size={12} strokeWidth={2} /> {t('pages.createChild')}
         </button>
@@ -157,12 +225,13 @@ export function WikiPageArticle(props: {
           className="binder-row-action"
           aria-label={t('pages.delete')}
           title={t('pages.delete')}
-          onClick={() =>
+          onClick={() => {
+            dirtyRef.current = false
             void rpc.request<WikiPage[]>('pages/delete', [props.page.id]).then((next) => {
               props.onChanged(next)
               props.onClosed()
             })
-          }
+          }}
         >
           <Trash2 size={12} strokeWidth={2} />
         </button>
@@ -175,8 +244,8 @@ export function WikiPageArticle(props: {
         minRows={16}
         placeholder={t('pages.bodyPlaceholder')}
         ariaLabel={t('pages.body')}
-        onChange={setBody}
-        onBlur={() => save(title, body, props.page.parentId)}
+        onChange={editBody}
+        onBlur={() => void flush().catch(() => {})}
       />
     </article>
   )

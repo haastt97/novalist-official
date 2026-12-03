@@ -56,17 +56,36 @@ public sealed partial class TimelineRpc
                 : [])
             .ToDictionary(StringComparer.Ordinal);
 
+        var custom = book.Calendar is { Type: InWorldCalendarType.Custom } ? book.Calendar : null;
+        var calendarService = new InWorldCalendarService();
+        var chapterStatuses = book.Chapters.ToDictionary(
+            c => c.Guid, c => c.Status.ToString(), StringComparer.Ordinal);
+
         if (manuscriptShown)
-            events.AddRange(ManuscriptEvents(book, manifest, (characterNames, locationNames), resolved));
+            events.AddRange(ManuscriptEvents(book, manifest, (characterNames, locationNames), resolved, custom, calendarService));
 
         var active = timeline.ActiveTimelineId;
         foreach (var manual in timeline.ManualEvents)
         {
             if (!string.IsNullOrEmpty(active) && !OnTimeline(manual, timeline, active)) continue;
-            events.Add(ManualEvent(manual));
+            events.Add(ManualEvent(manual, custom, calendarService, chapterStatuses));
         }
 
-        var custom = book.Calendar is { Type: InWorldCalendarType.Custom } ? book.Calendar : null;
+        var entityLinks = await BuildEntityLinksAsync(events);
+        if (entityLinks.Count > 0)
+        {
+            var linkByName = entityLinks.ToDictionary(l => l.Name, StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < events.Count; i++)
+            {
+                if (!events[i].IsManual) continue;
+                events[i] = events[i] with
+                {
+                    CharacterIds = ResolveLinkIds(events[i].Characters, "character", linkByName),
+                    LocationIds = ResolveLinkIds(events[i].Locations, "location", linkByName)
+                };
+            }
+        }
+
         var groups = custom == null
             ? [.. events
                 .OrderBy(e => Iso(ParseDate(e.DateStr)) == null ? 1 : 0)
@@ -77,20 +96,41 @@ public sealed partial class TimelineRpc
             : GroupByInWorldYear(events, custom);
 
         return new TimelineDto(
-            timeline.ViewMode, zoom, groups, await BuildEntityLinksAsync(events),
+            timeline.ViewMode, zoom, groups, entityLinks,
             [.. timeline.Timelines.Select(l => new TimelineTrackDto(l.Id, l.Name))],
             timeline.ActiveTimelineId);
     }
 
+    private static string? SortableDate(
+        string? raw, InWorldCalendar? customCalendar, InWorldCalendarService calendarService)
+    {
+        if (customCalendar != null)
+            return calendarService.Parse(raw, customCalendar) is { } ordinal
+                ? $"ord:{ordinal.ToString(CultureInfo.InvariantCulture)}"
+                : null;
+        return Iso(ParseDate(raw));
+    }
+
+    private static string[] ResolveLinkIds(
+        IReadOnlyList<string> names, string typeKey,
+        IReadOnlyDictionary<string, TimelineEntityLinkDto> links)
+        => [.. names
+            .Select(EntityResolveIndex.Normalize)
+            .Where(n => links.TryGetValue(n, out var link) && link.TypeKey == typeKey)
+            .Select(n => links[n].EntityId)
+            .Distinct(StringComparer.Ordinal)];
+
     private static List<TimelineEventDto> ManuscriptEvents(BookData book, ScenesManifest? manifest,
         (IReadOnlyDictionary<string, string> Characters, IReadOnlyDictionary<string, string> Locations) names,
-        IReadOnlyDictionary<string, string> resolved)
+        IReadOnlyDictionary<string, string> resolved,
+        InWorldCalendar? customCalendar, InWorldCalendarService calendarService)
     {
         var events = new List<TimelineEventDto>();
         var seenActs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var readingIndex = 0;
         foreach (var chapter in book.Chapters.OrderBy(c => c.Order))
         {
+            var chapterStatus = chapter.Status.ToString();
             if (!string.IsNullOrEmpty(chapter.Act) && seenActs.Add(chapter.Act))
             {
                 var act = book.Acts.FirstOrDefault(a =>
@@ -99,9 +139,9 @@ public sealed partial class TimelineRpc
                     ? act.DateRange : StoryDateResolver.Resolve(null, chapter, book.Acts);
                 var date = range?.Start ?? string.Empty;
                 events.Add(new TimelineEventDto(
-                    $"act-{chapter.Act}", chapter.Act, date, Iso(ParseDate(date)), "", "act",
+                    $"act-{chapter.Act}", chapter.Act, date, SortableDate(date, customCalendar, calendarService), "", "act",
                     null, null, null, chapter.Order - 0.5, [], [], false, string.Empty, [],
-                    string.Empty, 0, range?.End ?? string.Empty, Iso(ParseDate(range?.End ?? string.Empty))));
+                    string.Empty, 0, range?.End ?? string.Empty, SortableDate(range?.End, customCalendar, calendarService)));
             }
 
             var chapterRange = StoryDateResolver.Resolve(null, chapter, book.Acts);
@@ -109,10 +149,11 @@ public sealed partial class TimelineRpc
             if (!string.IsNullOrEmpty(chapterDate))
             {
                 events.Add(new TimelineEventDto(
-                    $"ch-{chapter.Guid}", chapter.Title, chapterDate, Iso(ParseDate(chapterDate)),
+                    $"ch-{chapter.Guid}", chapter.Title, chapterDate, SortableDate(chapterDate, customCalendar, calendarService),
                     "", "chapter", null, chapter.Guid, null, chapter.Order, [], [], false,
                     string.Empty, [], string.Empty, 0, chapterRange?.End ?? string.Empty,
-                    Iso(ParseDate(chapterRange?.End ?? string.Empty))));
+                    SortableDate(chapterRange?.End, customCalendar, calendarService),
+                    ChapterStatus: chapterStatus));
             }
 
             var scenes = (manifest?.Chapters.GetValueOrDefault(chapter.Guid) ?? [])
@@ -126,12 +167,14 @@ public sealed partial class TimelineRpc
                 var end = (derived == null ? range?.End : scene.DateRange?.End) ?? string.Empty;
                 if (string.IsNullOrEmpty(date)) continue;
                 var cast = scene.Cast ?? [];
+                var charIds = cast.Where(names.Characters.ContainsKey).ToArray();
+                var locIds = cast.Where(names.Locations.ContainsKey).ToArray();
                 events.Add(new TimelineEventDto(
                     $"sc-{chapter.Guid}-{scene.Id}", $"{chapter.Title}: {scene.Title}", date,
-                    Iso(ParseDate(date)), scene.Synopsis ?? "", "scene",
+                    SortableDate(date, customCalendar, calendarService), scene.Synopsis ?? "", "scene",
                     null, chapter.Guid, scene.Id, chapter.Order,
-                    [.. cast.Where(names.Characters.ContainsKey).Select(id => names.Characters[id])],
-                    [.. cast.Where(names.Locations.ContainsKey).Select(id => names.Locations[id])],
+                    [.. charIds.Select(id => names.Characters[id])],
+                    [.. locIds.Select(id => names.Locations[id])],
                     false,
                     scene.AnalysisOverrides?.Pov ?? string.Empty,
                     scene.PlotlineIds ?? [],
@@ -139,26 +182,40 @@ public sealed partial class TimelineRpc
                     // Reading order is what a reader meets, whatever the dates
                     // say; numbered here so the two orders can be compared.
                     ++readingIndex,
-                    end, Iso(ParseDate(end))));
+                    end, SortableDate(end, customCalendar, calendarService),
+                    CharacterIds: charIds,
+                    LocationIds: locIds,
+                    Stage: scene.Stage ?? string.Empty,
+                    ChapterStatus: chapterStatus));
             }
         }
 
         return events;
     }
 
-    private static TimelineEventDto ManualEvent(TimelineManualEvent manual) => new(
-        $"manual-{manual.Id}", manual.Title, manual.Date, Iso(ParseDate(manual.Date)),
-        manual.Description, "manual", manual.CategoryId,
-        string.IsNullOrEmpty(manual.LinkedChapterGuid) ? null : manual.LinkedChapterGuid,
-        string.IsNullOrEmpty(manual.LinkedSceneId) ? null : manual.LinkedSceneId,
-        double.MaxValue, manual.Characters.ToArray(), manual.Locations.ToArray(), true,
-        string.Empty, [], string.Empty, 0,
-        manual.EndDate, Iso(ParseDate(manual.EndDate)),
-        [.. manual.TimelineIds ?? []],
-        manual.DependsOnEventId ?? string.Empty,
-        manual.DependsOnOffsetDays,
-        manual.DependsOnFrom ?? TimelineDependencies.FromStart,
-        manual.DateLocked);
+    private static TimelineEventDto ManualEvent(
+        TimelineManualEvent manual, InWorldCalendar? customCalendar,
+        InWorldCalendarService calendarService, IReadOnlyDictionary<string, string> chapterStatuses)
+    {
+        var linkedGuid = string.IsNullOrEmpty(manual.LinkedChapterGuid) ? null : manual.LinkedChapterGuid;
+        var chapterStatus = linkedGuid != null && chapterStatuses.TryGetValue(linkedGuid, out var status)
+            ? status
+            : string.Empty;
+        return new(
+            $"manual-{manual.Id}", manual.Title, manual.Date, SortableDate(manual.Date, customCalendar, calendarService),
+            manual.Description, "manual", manual.CategoryId,
+            linkedGuid,
+            string.IsNullOrEmpty(manual.LinkedSceneId) ? null : manual.LinkedSceneId,
+            double.MaxValue, manual.Characters.ToArray(), manual.Locations.ToArray(), true,
+            string.Empty, [], string.Empty, 0,
+            manual.EndDate, SortableDate(manual.EndDate, customCalendar, calendarService),
+            [.. manual.TimelineIds ?? []],
+            manual.DependsOnEventId ?? string.Empty,
+            manual.DependsOnOffsetDays,
+            manual.DependsOnFrom ?? TimelineDependencies.FromStart,
+            manual.DateLocked,
+            ChapterStatus: chapterStatus);
+    }
 
     /// <summary>
     /// Whether an event belongs on a timeline. An event naming none is on the
@@ -265,4 +322,12 @@ public sealed record TimelineEventDto(
     /// <summary>"start" or "end" of the anchor.</summary>
     string DependsOnFrom = "start",
     /// <summary>The writer pinned this date, so a cascade leaves it.</summary>
-    bool DateLocked = false);
+    bool DateLocked = false,
+    /// <summary>Codex character entity ids associated with this event.</summary>
+    IReadOnlyList<string>? CharacterIds = null,
+    /// <summary>Codex location entity ids associated with this event.</summary>
+    IReadOnlyList<string>? LocationIds = null,
+    /// <summary>Scene stage key, or empty for non-scene events.</summary>
+    string Stage = "",
+    /// <summary>Chapter status name for chapter/scene/chapter-linked events.</summary>
+    string ChapterStatus = "");

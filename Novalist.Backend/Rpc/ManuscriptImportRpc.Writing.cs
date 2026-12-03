@@ -43,36 +43,43 @@ public sealed partial class ManuscriptImportRpc
         foreach (var target in GroupTargets(project))
         {
             setStage($"write-{target.Kind.ToString().ToLowerInvariant()}");
-            switch (target.Kind)
+            var switchedDraft = false;
+            var switchedBook = false;
+            try
             {
-                case ScrivenerTargetKind.Draft:
-                    var draft = await projects.CreateDraftAsync(NameFor(target.Title, "Draft"));
-                    await projects.SwitchDraftAsync(draft.Id);
-                    draftsCreated++;
-                    break;
+                switch (target.Kind)
+                {
+                    case ScrivenerTargetKind.Draft:
+                        var draft = await projects.CreateDraftAsync(NameFor(target.Title, "Draft"));
+                        await projects.SwitchDraftAsync(draft.Id);
+                        switchedDraft = true;
+                        draftsCreated++;
+                        break;
 
-                case ScrivenerTargetKind.Book:
-                    var created = await projects.CreateBookAsync(NameFor(target.Title, "Book"));
-                    await projects.SwitchBookAsync(created.Id);
-                    booksCreated++;
-                    break;
+                    case ScrivenerTargetKind.Book:
+                        var created = await projects.CreateBookAsync(NameFor(target.Title, "Book"));
+                        await projects.SwitchBookAsync(created.Id);
+                        switchedBook = true;
+                        booksCreated++;
+                        break;
+                }
+
+                var filled = await FillAsync(target, project);
+                chapters += filled.Chapters;
+                scenes += filled.Scenes;
+                words += filled.Words;
+
+                if (switchedDraft || switchedBook)
+                    await projects.SaveScenesAsync();
             }
-
-            var filled = await FillAsync(target, project);
-            chapters += filled.Chapters;
-            scenes += filled.Scenes;
-            words += filled.Words;
-
-            // Back where the writer was, before the next target moves again.
-            if (target.Kind == ScrivenerTargetKind.Draft)
+            finally
             {
-                await projects.SaveScenesAsync();
-                await projects.SwitchDraftAsync(homeDraftId);
-            }
-            else if (target.Kind == ScrivenerTargetKind.Book)
-            {
-                await projects.SaveScenesAsync();
-                await projects.SwitchBookAsync(homeBookId);
+                // Back where the writer was, before the next target moves again
+                // or if writing this target threw.
+                if (switchedDraft)
+                    await projects.SwitchDraftAsync(homeDraftId);
+                else if (switchedBook)
+                    await projects.SwitchBookAsync(homeBookId);
             }
         }
 

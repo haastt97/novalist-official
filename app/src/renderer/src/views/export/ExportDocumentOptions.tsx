@@ -130,13 +130,13 @@ export function ExportCodexOptions({ model }: { model: ExportModel }): React.JSX
 
 export function ExportRetailerOptions({ model }: { model: ExportModel }): React.JSX.Element {
   const { t } = useTranslation()
-  const { retailers, isCodex, isData, retailerKey, setRetailerKey } = model
+  const { retailers, isCodex, isData, isEditableMarkdown, retailerKey, setRetailerKey } = model
   return (
     <>
       {/* A build for one shop. Back matter written with <$storename> and
         <$storelink> resolves to that shop, so a reader is sent back where
         they bought it rather than to a competitor. */}
-      {retailers.length > 0 && !isCodex && !isData && (
+      {retailers.length > 0 && !isCodex && !isData && !isEditableMarkdown && (
         <label className="export-field">
           <span className="export-field-label">{t('export.buildFor')}</span>
           <select

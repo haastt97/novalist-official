@@ -25,10 +25,19 @@ could encounter in a previously released version.
 
 - **Timeline outlines** — import manual events from a CSV using the new Outline controls in the Timeline heading.
 - **Timeline management** — add or rename timelines from the heading. When removing a timeline, move its events to another timeline, delete them, or move them to a new **Orphaned** timeline.
+- **Editable Markdown** — export selected chapters and scenes with their names for editing outside Novalist and re-importing without publication-layout markers.
+- **Copy local scene link** from a scene’s binder menu to jump back to it in the named book and draft.
 
 ### Changed
 
 - **Export Outline** now saves manual timeline events as a CSV instead of a Markdown file.
+- Folder Import suggests destinations for folders whose structured JSON files agree on a target. You can still change the selection or skip the folder.
+- **Project metadata (JSON)** is now labelled as a metadata export, not a backup.
+
+### Fixed
+
+- Scene-stage filters appear when you open Export without visiting Write first.
+- An empty desktop binder offers **Add first chapter** instead of asking you to open a project that is already open.
 
 ---
 

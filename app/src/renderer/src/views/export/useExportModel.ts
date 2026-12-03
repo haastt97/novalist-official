@@ -90,6 +90,7 @@ function useExportOptions() {
   }, [])
 
   const isData = content === 'data' || content === 'report'
+  const isEditableMarkdown = format === 'EditableMarkdown'
   const chaptersVisible = content !== 'codex'
   const activePreset = presets.find((preset) => preset.id === presetId)
   return {
@@ -98,7 +99,7 @@ function useExportOptions() {
     includeTitlePage, setIncludeTitlePage, includeCover, setIncludeCover, ...useCoverAltText(),
     forReaders, setForReaders, tocDepth, setTocDepth, tocTitle, setTocTitle,
     referenceDoc, setReferenceDoc, retailers, retailerKey, setRetailerKey,
-    reviewOpen, setReviewOpen, isData, chaptersVisible, activePreset
+    reviewOpen, setReviewOpen, isData, isEditableMarkdown, chaptersVisible, activePreset
   }
 }
 
@@ -107,6 +108,8 @@ function useExportSelection(options: ReturnType<typeof useExportOptions>) {
   const chapters = useProjectStore((s) => s.chapters)
   const pendingChapter = useShellStore((s) => s.pendingExportChapter)
   const bookScope = useBookScope()
+  const projectPath = useProjectStore((s) => s.projectPath)
+  const workspaceBusy = useProjectStore((s) => s.workspaceBusy)
   const books = useProjectStore((s) => s.books)
   const activeBookId = useProjectStore((s) => s.activeBookId)
   const otherBooks = books.filter((b) => b.id !== activeBookId)
@@ -115,6 +118,14 @@ function useExportSelection(options: ReturnType<typeof useExportOptions>) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [initializedScope, setInitializedScope] = useState<string | null>(null)
   const [extraBooks, setExtraBooks] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (projectPath && !workspaceBusy) void useStageStore.getState().load().catch(() => { })
+  }, [bookScope, projectPath, workspaceBusy])
+
+  useEffect(() => {
+    setStageFilter((filter) => filter.size === 0 ? filter : new Set())
+  }, [bookScope])
   // A binder action selects just that chapter, even when Export is already open.
   useEffect(() => {
     if (pendingChapter) {

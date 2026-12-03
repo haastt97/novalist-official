@@ -104,7 +104,7 @@ Everything is also in the **Go** menu and in the command palette (`Ctrl+Shift+P`
 
 ## Creating a chapter and a scene
 
-1. In the toolbar at the top, click **Chapter**. A dialog asks for a chapter name — type `Chapter 1` and confirm.
+1. Choose **Add first chapter** in the empty desktop binder, or click **Chapter** in the toolbar. A dialog asks for a chapter name — type `Chapter 1` and confirm.
 2. The new chapter appears in the binder tree. Click **Scene** in the toolbar, name it `Opening`, and confirm. The scene is added to the chapter of the currently open scene (or the last chapter when nothing is open).
 3. Click the scene in the binder — it opens in the **Editor**.
 

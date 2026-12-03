@@ -170,6 +170,7 @@ The dialog groups three ways to work: **Import existing files** contains folder 
 1. Choose a source folder. Novalist counts `.md`, `.markdown`, `.txt`, and Novalist import `.json` files and lists their folders before importing anything. Tool state folders such as `.obsidian`, `.git`, `.trash`, and `.novalist`, as well as symbolic links and `.schema.json` files, are skipped. Other file formats are counted and left out.
 2. Choose the **Default target** for files in the main folder and any subfolders without their own choice. The File menu starts with **Skip**, so you can import only the folders you select.
 3. Choose a target beside each subfolder: **Scenes**, **Characters**, **Locations**, **Items**, **Lore**, **Research notes**, a custom Codex type, or **Skip**. Nested folders inherit their parent's target. Override a nested folder to give it a different target, or choose **Same as parent** to clear that override. A parent folder's skip can also be overridden for a nested folder.
+   Novalist suggests a destination when all files directly in a folder are valid structured JSON with the same `target`. Suggestions never opt child folders in automatically; you can change the destination or choose **Skip** before importing. Text files and ambiguous folders still need a choice.
 4. Optionally add a tag for the whole import, then press **Import files**.
 
 The folder list is searchable and shows 30 folders per page. Choices stay in place when you search or change pages; you never need to select each file individually.

@@ -107,6 +107,9 @@ public partial class ExportService
             case ExportFormat.Markdown:
                 await ExportToMarkdownAsync(chapters, options, outputPath);
                 break;
+            case ExportFormat.EditableMarkdown:
+                await ExportToEditableMarkdownAsync(chapters, outputPath);
+                break;
             case ExportFormat.FinalDraft:
                 await ExportToFinalDraftAsync(chapters, options, outputPath);
                 break;

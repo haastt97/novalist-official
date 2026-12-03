@@ -15,7 +15,8 @@ public sealed class FolderImportRpc(Workspace workspace)
         await Task.Run(() => service.Scan(root));
         _import = service;
         _sessionId = Guid.NewGuid().ToString();
-        return new FolderImportScanDto(_sessionId, service.Total, service.Unsupported, service.Folders.Count - 1);
+        return new FolderImportScanDto(_sessionId, service.Total, service.Unsupported, service.Folders.Count - 1,
+            service.Folders[0], service.Folders.Count(folder => folder.SuggestedTarget != null));
     }
 
     [JsonRpcMethod("folderImport/folders")]
@@ -56,5 +57,6 @@ public sealed class FolderImportRpc(Workspace workspace)
             : throw new InvalidOperationException("Choose the folder again before importing.");
 }
 
-public sealed record FolderImportScanDto(string SessionId, int Total, int Unsupported, int Folders);
+public sealed record FolderImportScanDto(string SessionId, int Total, int Unsupported, int Folders,
+    ImportFolder Root, int Suggestions);
 public sealed record FolderImportPageDto(int Total, ImportFolder[] Items);

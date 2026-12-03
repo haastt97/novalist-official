@@ -182,6 +182,44 @@ public partial class ExportService
         await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
     }
 
+    private static async Task ExportToEditableMarkdownAsync(
+        List<ChapterExportContent> chapters, string outputPath)
+    {
+        var sb = new StringBuilder();
+        var notes = new List<string>();
+        foreach (var chapter in chapters.Where(c => !c.IsVolume))
+        {
+            sb.AppendLine("# " + EditableMarkdownTitle(chapter.Title));
+            sb.AppendLine();
+            foreach (var scene in chapter.Scenes)
+            {
+                sb.AppendLine("## " + EditableMarkdownTitle(scene.Title));
+                sb.AppendLine();
+                var firstNote = notes.Count;
+                var prose = new StringBuilder();
+                AppendMarkdownScene(prose, scene, notes);
+                foreach (var line in prose.ToString().ReplaceLineEndings("\n").Split('\n'))
+                {
+                    // Headings and ornament lines in prose are not manuscript boundaries.
+                    if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^#{1,6}\s|^\s*#\s*$|^\s*(\*\s*){3,}\s*$|^\s*-{3,}\s*$|^\s*_{3,}\s*$"))
+                        sb.Append('\\');
+                    sb.AppendLine(line);
+                }
+                for (var i = firstNote; i < notes.Count; i++)
+                    sb.AppendLine($"[^{i + 1}]: {notes[i].ReplaceLineEndings(" ")}");
+                if (notes.Count > firstNote) sb.AppendLine();
+            }
+        }
+        await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
+    }
+
+    private static string EditableMarkdownTitle(string title)
+    {
+        var encoded = System.Net.WebUtility.HtmlEncode(title)
+            .Replace("\r", "&#13;").Replace("\n", "&#10;");
+        return encoded.Length == 0 ? "&#32;" : encoded;
+    }
+
     /// <summary>
     /// Markdown footnote syntax: a <c>[^n]</c> reference where the anchor sat,
     /// with the note itself collected for the definition list at the end of the

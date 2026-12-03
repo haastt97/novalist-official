@@ -10,10 +10,15 @@
  * checking, and none of it should require an app to be running to reason about.
  */
 
+import { DEEP_LINK_SCHEME } from '../shared/deepLinkScheme'
+
 /** What a link asked for. */
 export interface ProjectDeepLink {
   /** The project folder to open. Always present on a valid link. */
   project: string
+  /** Optional book and draft scope for a copied scene link. */
+  book?: string
+  draft?: string
   /** Chapter to open, when the link points at a scene. */
   chapter?: string
   /** Scene to open. Meaningless without a chapter, and dropped without one. */
@@ -22,8 +27,6 @@ export interface ProjectDeepLink {
 
 export type DeepLink = ProjectDeepLink | { steamInvite: string }
 
-export const SCHEME = 'novalist'
-
 /**
  * Reads one link, or returns null.
  *
@@ -31,7 +34,7 @@ export const SCHEME = 'novalist'
  * half-understood one that opened the wrong project would be worse than one
  * that did nothing at all.
  */
-export function parseDeepLink(raw: string | undefined | null): DeepLink | null {
+export function parseDeepLink(raw: string | undefined | null, scheme = DEEP_LINK_SCHEME): DeepLink | null {
   if (!raw) return null
 
   let url: URL
@@ -41,7 +44,7 @@ export function parseDeepLink(raw: string | undefined | null): DeepLink | null {
     return null
   }
 
-  if (url.protocol !== `${SCHEME}:`) return null
+  if (url.protocol !== `${scheme}:`) return null
   if (url.hostname === 'collaboration' && url.pathname === '/steam-invite') {
     if (url.username || url.password || url.port || url.search || !/^#[A-Za-z0-9_-]{159}$/.test(url.hash)) return null
     return { steamInvite: raw }
@@ -50,15 +53,17 @@ export function parseDeepLink(raw: string | undefined | null): DeepLink | null {
   // naming a verb this build does not have must not be guessed at.
   if (url.hostname !== 'open') return null
 
-  const project = url.searchParams.get('project')?.trim()
-  if (!project) return null
+  const project = url.searchParams.get('project')
+  if (!project?.trim()) return null
 
   const chapter = url.searchParams.get('chapter')?.trim() || undefined
   const scene = url.searchParams.get('scene')?.trim() || undefined
+  const book = url.searchParams.get('book')?.trim()
+  const draft = url.searchParams.get('draft')?.trim()
 
   // A scene id means nothing without the chapter that holds it, and opening the
   // project while silently ignoring half the link is the confusing outcome.
-  return { project, chapter, scene: chapter ? scene : undefined }
+  return { project, chapter, scene: chapter ? scene : undefined, ...(book && { book }), ...(draft && { draft }) }
 }
 
 /**

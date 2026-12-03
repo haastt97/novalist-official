@@ -14,8 +14,9 @@ On **iPhone**, open **Write** and tap **Export** above the chapter list. On **iP
 
 - **What to export** — **The manuscript** or **The codex (world bible)**. What comes out and what kind of file it comes out as are two different questions, so they are two drop-downs. The codex export writes your codex entries as a world bible, with images written to a folder beside a Markdown file or drawn into the document for a PDF.
 - **Format** — the file the export produces. Which formats are listed depends on what you are exporting:
-  - The manuscript: **EPUB (e-book)**, **DOCX (Word)**, **PDF**, **Markdown**, **Final Draft (.fdx)**, **LaTeX**, plus any formats contributed by installed [extensions](24-extensions.md).
+  - The manuscript: **EPUB (e-book)**, **DOCX (Word)**, **PDF**, **Markdown**, **Editable Markdown**, **Final Draft (.fdx)**, **LaTeX**, plus any formats contributed by installed [extensions](24-extensions.md).
   - The codex: **Markdown** or **PDF**.
+  - Use **Editable Markdown** for a text handoff to a reader, editor, or agent when you expect to import their file back. It writes chapter and scene names as Markdown headings, without a generated title page or publishing-layout separators. Chapter and stage selections still apply. Use **File → Import a manuscript…** to append the resulting chapters; this does not replace the old scenes or restore project metadata and rich formatting.
 - **Preset** — the layout that sets fonts, spacing, and margins. The drop-down lists the built-in layouts, marked `(built-in)`, followed by every layout you have authored yourself (see [Export layouts](#export-layouts) below) — one list, so anything you can make is something you can pick. Built-in layouts are:
   - **Default** — Georgia 12pt, 1.5 line spacing; a readable PDF/EPUB.
   - **Shunn Manuscript Format** — the industry-standard submission format: Courier 12pt, double-spaced, with the Shunn header.
@@ -458,11 +459,11 @@ A store you have not given a link for resolves to nothing rather than to the wro
 
 ## The book as data
 
-Every other export answers *what the book says*. Under **The book as data** at the foot of the Export view are three that answer *what is in it*, in a shape a spreadsheet or a script can read.
+Under **What to export → Data (metadata)**, choose a format that describes what is in the book rather than delivering its manuscript prose.
 
 - **Scenes (CSV)** — one row per scene: chapter and chapter order, scene and scene order, stage, point of view, words, word target, date, synopsis, goal, conflict, outcome, tags, threads and cast. Scenes you have set aside and scenes held back from the book are columns rather than omissions, because an outline that hides them cannot answer why an act is short.
 - **Codex (CSV)** — one row per *field*, not per entry: kind, name, field, value. Entries do not share a shape — a character has eyes and a build, a piece of lore has a category, and your own types have whatever you asked for — so a column per field would be mostly empty and would change width with the project. This stays the same shape whatever is in the book, and pivots back into a wide sheet in one step.
-- **Everything (JSON)** — both of the above in one document, with each entry's sections and relationships kept whole.
+- **Project metadata (JSON)** — scenes, Codex, and other project information in one document. It has scene titles and planning data, not manuscript prose, and is not a restorable backup or a Folder Import file. Use [Backups](35-backups.md) for a restorable project copy.
 
 Ids never leave the project: cast, threads and every reference come out as names. An entry you deleted from the Codex leaves its id behind on the scenes that referenced it, and that id is written rather than dropped — the row says something is there and is no longer resolvable.
 

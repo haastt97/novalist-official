@@ -7,6 +7,7 @@ import { useTargetStore } from '../stores/targetStore'
 
 import type { SceneMenuContext } from './binderSceneMenuContext'
 import { setSceneMetadata } from './sceneMetadataActions'
+import { DEEP_LINK_SCHEME } from '../../../shared/deepLinkScheme'
 export function sceneMergeItems(context: SceneMenuContext): ContextMenuItem[] {
   const { chapter, scene, sceneIndex, state } = context
   const { t, store } = state
@@ -66,9 +67,19 @@ export function sceneExportItems(context: SceneMenuContext): ContextMenuItem[] {
 
 export function sceneBookmarkItems(context: SceneMenuContext): ContextMenuItem[] {
   const { chapter, scene, state } = context
-  const { t, togglePin } = state
+  const { t, togglePin, projectPath, isMobile, store } = state
   return [
 
+    ...(!isMobile && projectPath ? [{
+      label: t('shell.copyLocalSceneLink'),
+      onClick: () => {
+        const { activeBookId, activeDraftId } = store.getState()
+        const params = new URLSearchParams({ project: projectPath, chapter: chapter.guid, scene: scene.id })
+        if (activeBookId) params.set('book', activeBookId)
+        if (activeDraftId) params.set('draft', activeDraftId)
+        window.novalist.copyText(`${DEEP_LINK_SCHEME}://open?${params}`)
+      }
+    }] : []),
           {
             // Top of the binder, whatever the sort and wherever the chapter. The
             // flag has been on the model and saved to disk for years with no way

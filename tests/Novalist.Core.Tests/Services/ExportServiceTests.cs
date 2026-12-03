@@ -121,6 +121,37 @@ public class ExportServiceTests : IDisposable
         Assert.Contains(ExportServiceTestConstants.SceneBreak, md); // scene break between S1/S2
     }
 
+    [Fact]
+    public async Task EditableMarkdown_RoundTripsNamesEmptyScenesAndHeadingShapedProse()
+    {
+        var (chapter, scenes) = SetupChapter("A & <B>",
+            ("Opening #1", "<p class=\"nv-style-heading\">A heading in the scene</p><p>Words.</p><p>***</p>"),
+            ("Empty", ""),
+            ("Excluded", "<p>Must not export.</p>"),
+            ("Wrong stage", "<p>Must not export either.</p>"));
+        scenes[2].ExcludeFromExport = true;
+        scenes[0].Stage = scenes[1].Stage = "Draft";
+        scenes[3].Stage = "Done";
+        var options = Opts(ExportFormat.EditableMarkdown, [chapter.Guid]);
+        options.IncludedStages = ["Draft"];
+        var path = Out(".md");
+
+        await Build().ExportAsync(options, path);
+
+        var markdown = await File.ReadAllTextAsync(path);
+        Assert.DoesNotContain("# My Title", markdown);
+        Assert.DoesNotContain("page-break", markdown);
+        Assert.DoesNotContain("Excluded", markdown);
+        Assert.DoesNotContain("Wrong stage", markdown);
+        var plan = ManuscriptSplitter.Split(ManuscriptReader.Read(path));
+        var imported = Assert.Single(plan.Chapters);
+        Assert.Equal("A & <B>", imported.Title);
+        Assert.Equal(new[] { "Opening #1", "Empty" }, imported.Scenes.Select(s => s.Title));
+        Assert.Contains("A heading in the scene", imported.Scenes[0].Html);
+        Assert.Contains("***", imported.Scenes[0].Html);
+        Assert.Empty(imported.Scenes[1].Html);
+    }
+
     // ── Final Draft ──
 
     [Fact]

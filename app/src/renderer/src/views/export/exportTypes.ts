@@ -29,6 +29,12 @@ export const FORMATS: { format: string; extension: string; labelKey: string; con
     content: 'manuscript'
   },
   {
+    format: 'EditableMarkdown',
+    extension: '.md',
+    labelKey: 'export.formatEditableMarkdown',
+    content: 'manuscript'
+  },
+  {
     format: 'FinalDraft',
     extension: '.fdx',
     labelKey: 'export.formatFinalDraft',

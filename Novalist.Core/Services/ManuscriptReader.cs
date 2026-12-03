@@ -284,7 +284,7 @@ public static partial class ManuscriptReader
         {
             if (buffer.Length == 0)
                 return;
-            paragraphs.Add(Build(buffer.ToString(), 0));
+            paragraphs.Add(new ImportedParagraph { Text = buffer.ToString() });
             buffer.Clear();
         }
 
@@ -302,7 +302,12 @@ public static partial class ManuscriptReader
             if (heading.Success)
             {
                 FlushBuffer();
-                paragraphs.Add(Build(heading.Groups[2].Value, heading.Groups[1].Value.Length));
+                paragraphs.Add(new ImportedParagraph
+                {
+                    Text = heading.Groups[2].Value == "&#32;"
+                        ? string.Empty : System.Net.WebUtility.HtmlDecode(heading.Groups[2].Value),
+                    HeadingLevel = heading.Groups[1].Value.Length
+                });
                 continue;
             }
 
@@ -316,7 +321,8 @@ public static partial class ManuscriptReader
             // A wrapped paragraph continues until a blank line.
             if (buffer.Length > 0)
                 buffer.Append(' ');
-            buffer.Append(line.Trim());
+            var text = line.Trim();
+            buffer.Append(Regex.Replace(text, @"^\\(?=[#*_\-\s])", ""));
         }
 
         FlushBuffer();
@@ -371,7 +377,7 @@ public static partial class ManuscriptReader
         new()
         {
             Paragraphs = paragraphs
-                .Where(p => p.IsSceneBreak || p.Text.Length > 0)
+                .Where(p => p.IsSceneBreak || p.HeadingLevel > 0 || p.Text.Length > 0)
                 .ToList(),
             Format = format
         };

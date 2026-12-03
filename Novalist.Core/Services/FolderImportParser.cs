@@ -168,6 +168,25 @@ internal sealed partial class FolderImportParser(FolderImportSchema schema)
     [GeneratedRegex(@"(?<!\\)\|")]
     private static partial Regex TableCells();
 
+    internal string? SuggestedTarget(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'), new JsonDocumentOptions { MaxDepth = 32 });
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("target", out var property)
+                || property.ValueKind != JsonValueKind.String) return null;
+            var target = property.GetString();
+            if (target == null || !schema.Targets.Contains(target)) return null;
+            ParseJson(text, target);
+            return target;
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException)
+        {
+            return null;
+        }
+    }
+
     public ParsedFolderImport Parse(string relative, string text, string target)
     {
         if (Path.GetExtension(relative).Equals(".json", StringComparison.OrdinalIgnoreCase)) return ParseJson(text, target);

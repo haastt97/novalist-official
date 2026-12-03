@@ -36,7 +36,8 @@ import { applyMenuTemplate, installAppMenu, type MenuLabels, type MenuNode } fro
 import { registerUpdateHandlers } from './update-handlers'
 import { createSplashWindow, setSplashStatus } from './splash'
 import { registerProtocolSchemes, registerProtocolHandlers } from './protocols'
-import { SCHEME, parseDeepLink, deepLinkFromArgv, type DeepLink } from './deeplink'
+import { parseDeepLink, deepLinkFromArgv, type DeepLink } from './deeplink'
+import { DEEP_LINK_SCHEME } from '../shared/deepLinkScheme'
 import { installFocusWindow } from './focus-window'
 import { registerSceneNotesWindow } from './scene-notes-window'
 import { linuxPasswordStoreSwitch, sessionBusNames } from './linux-password-store'
@@ -132,7 +133,7 @@ function closingAllWindows(): void {
 const paneWindows = new PaneWindowRegistry<BrowserWindow>((bounds) => screen.getDisplayMatching(bounds).workArea, recordPaneWindows)
 
 function prepareWindowClose(win: BrowserWindow, quit: boolean): void {
-  void closeRequests.request(win, quit).catch(() => {})
+  void closeRequests.request(win, quit).catch(() => { })
 }
 
 ipcMain.on('novalist:close-handler-ready', (event, ready: boolean) => {
@@ -160,8 +161,10 @@ ipcMain.handle('novalist:workspace-snapshot', async (event) => {
   if (workspaceId && !writingSearchLeases.hasLease) await writingPublications.recover({ workspaceId, workspaceEpoch: snapshot.epoch })
   if (writingRecoveryPending && writingSearchLeases.hasLease && workspaceId) {
     writingRecoveryPending = false
-    setTimeout(() => { void writingSearchLeases.recover({ workspaceId, workspaceEpoch: snapshot.epoch })
-      .catch(() => backend.requireResync('A writing replacement is waiting for recovery.')) }, 0)
+    setTimeout(() => {
+      void writingSearchLeases.recover({ workspaceId, workspaceEpoch: snapshot.epoch })
+        .catch(() => backend.requireResync('A writing replacement is waiting for recovery.'))
+    }, 0)
   }
   return snapshot
 })
@@ -440,14 +443,14 @@ ipcMain.handle('novalist:restart-for-ui-direction', async (event) => {
   if (event.sender !== win?.webContents || win.isDestroyed()) return
   const launched = launchedDirection(process.platform, explicitUiDirection, appliedUiDirection, () => app.getLocale())
   if (!currentUiDirection || !restartNeeded(launched, currentUiDirection)) return
-  await uiDirectionRestart.request(() => closeRequests.request(win, true)).catch(() => {})
+  await uiDirectionRestart.request(() => closeRequests.request(win, true)).catch(() => { })
 })
 
 // The window controls are the system's own again now that Windows and Linux
 // keep their native title bar, so there is nothing here to repaint. Kept as a
 // no-op rather than removed from the preload, so an older renderer talking to a
 // newer main process does not throw on a channel that has gone.
-ipcMain.on('novalist:set-titlebar-colors', () => {})
+ipcMain.on('novalist:set-titlebar-colors', () => { })
 
 /**
  * One explicit whole-interface scale. Native menu shortcuts, Settings and
@@ -547,7 +550,7 @@ void app.whenReady().then(() => {
   installAppMenu(showMainWindow)
   // Registered on every start: an install, a move or a reinstall all leave the
   // registration pointing somewhere else or nowhere.
-  if (app.isPackaged && !isForkBuild) app.setAsDefaultProtocolClient(SCHEME)
+  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME)
   // Dock icon for the dev run (packaged builds get it from the app bundle).
   if (process.platform === 'darwin' && !app.isPackaged) {
     const iconPath = resolveIconPath()

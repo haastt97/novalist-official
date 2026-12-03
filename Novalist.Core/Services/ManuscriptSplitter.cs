@@ -79,31 +79,31 @@ public static partial class ManuscriptSplitter
         var chapters = new List<ImportedChapter>();
         var scenes = new List<ImportedScene>();
         var body = new List<ImportedParagraph>();
-        var chapterTitle = string.Empty;
-        var sceneTitle = string.Empty;
+        string? chapterTitle = null;
+        string? sceneTitle = null;
 
         void FlushScene()
         {
-            if (body.Count == 0)
+            if (body.Count == 0 && sceneTitle == null)
                 return;
             scenes.Add(BuildScene(sceneTitle, body, scenes.Count));
             body.Clear();
-            sceneTitle = string.Empty;
+            sceneTitle = null;
         }
 
         void FlushChapter()
         {
             FlushScene();
-            if (scenes.Count == 0 && chapterTitle.Length == 0)
+            if (scenes.Count == 0 && chapterTitle == null)
                 return;
 
             chapters.Add(new ImportedChapter
             {
-                Title = chapterTitle.Length > 0 ? chapterTitle : $"Chapter {chapters.Count + 1}",
+                Title = chapterTitle ?? $"Chapter {chapters.Count + 1}",
                 Scenes = scenes.ToList()
             });
             scenes.Clear();
-            chapterTitle = string.Empty;
+            chapterTitle = null;
         }
 
         foreach (var paragraph in document.Paragraphs)
@@ -140,7 +140,7 @@ public static partial class ManuscriptSplitter
 
             // A very long run with no breaks becomes several scenes rather than
             // one the editor struggles to open.
-            if (CountWords(body) >= MaxWordsPerScene)
+            if (sceneTitle == null && CountWords(body) >= MaxWordsPerScene)
                 FlushScene();
         }
 
@@ -167,11 +167,11 @@ public static partial class ManuscriptSplitter
         return ChapterHeadingRegex().IsMatch(trimmed) || BareNumberRegex().IsMatch(trimmed);
     }
 
-    private static ImportedScene BuildScene(string title, List<ImportedParagraph> paragraphs, int index)
+    private static ImportedScene BuildScene(string? title, List<ImportedParagraph> paragraphs, int index)
     {
         return new ImportedScene
         {
-            Title = title.Length > 0 ? title : $"Scene {index + 1}",
+            Title = title ?? $"Scene {index + 1}",
             Html = ImportedRichText.ToHtml(paragraphs),
             WordCount = CountWords(paragraphs)
         };

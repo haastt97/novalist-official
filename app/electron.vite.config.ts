@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => {
     },
     preload: { define },
     renderer: {
+      define,
       plugins: [react(), manualPlugin(resolve(__dirname, '..'))]
     }
   }

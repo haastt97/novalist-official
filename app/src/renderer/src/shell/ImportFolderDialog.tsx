@@ -14,11 +14,14 @@ interface Scan {
   total: number
   unsupported: number
   folders: number
+  root: Folder
+  suggestions: number
 }
 interface Folder {
   path: string
   files: number
   total: number
+  suggestedTarget: string | null
 }
 interface FolderPage {
   total: number
@@ -127,6 +130,14 @@ export function ImportFolderDialog({ onClose, initialTarget = 'skip' }: {
     ...customTypes.map(type => ({ value: type.typeKey, label: type.displayNamePlural }))
   ]
   const labelFor = (target: string): string => options.find(option => option.value === target)?.label ?? target
+  const folderTarget = (item: Folder): string => {
+    const inherited = inheritedTarget(item.path, rules, '')
+    return rules[item.path] ?? (inherited ? '' : item.suggestedTarget ?? '')
+  }
+  const setFolderTarget = (path: string, value: string): void => {
+    setRules(previous => ({ ...previous, [path]: value }))
+  }
+
 
   const exportSchema = async (): Promise<void> => {
     setExporting(true)
@@ -204,7 +215,7 @@ export function ImportFolderDialog({ onClose, initialTarget = 'skip' }: {
     }
   }
 
-  const hasTarget = defaultTarget !== 'skip' || Object.values(rules).some(target => target !== 'skip')
+  const hasTarget = defaultTarget !== 'skip' || Object.values(rules).some(target => target !== 'skip' && target !== '') || (scan?.suggestions ?? 0) > 0
   return (
     <div className="dialog-overlay" onPointerDown={event => {
       if (event.target === event.currentTarget && !busy && !exporting) onClose()
@@ -239,6 +250,14 @@ export function ImportFolderDialog({ onClose, initialTarget = 'skip' }: {
                   </select>
                 </label>
                 <p className="folder-import-help">{t('folderImport.inheritHint')}</p>
+                {scan.root.files > 0 && <label className="folder-import-row">
+                  <span className="folder-import-path" title={folder}>{folder}</span>
+                  <select className="dialog-input" aria-label={folder} value={folderTarget(scan.root)} disabled={locked}
+                    onChange={event => setFolderTarget('', event.target.value)}>
+                    <option value="">{t('folderImport.inherit', { target: labelFor(defaultTarget) })}</option>
+                    {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>}
                 {scan.folders > 0 && <>
                   <input className="dialog-input" value={query} aria-label={t('folderImport.search')} placeholder={t('folderImport.search')}
                     disabled={busy} onChange={event => { setQuery(event.target.value); setOffset(0) }} />
@@ -248,13 +267,8 @@ export function ImportFolderDialog({ onClose, initialTarget = 'skip' }: {
                         <span title={item.path}>{item.path}</span>
                         <span className="folder-import-help">{t('folderImport.fileCount', { count: item.files, total: item.total })}</span>
                       </span>
-                      <select className="dialog-input" aria-label={item.path} value={rules[item.path] ?? ''} disabled={locked || loadingFolders}
-                        onChange={event => setRules(previous => {
-                          const next = { ...previous }
-                          if (event.target.value) next[item.path] = event.target.value
-                          else delete next[item.path]
-                          return next
-                        })}>
+                      <select className="dialog-input" aria-label={item.path} value={folderTarget(item)} disabled={locked || loadingFolders}
+                        onChange={event => setFolderTarget(item.path, event.target.value)}>
                         <option value="">{t('folderImport.inherit', { target: labelFor(inheritedTarget(item.path, rules, defaultTarget)) })}</option>
                         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>

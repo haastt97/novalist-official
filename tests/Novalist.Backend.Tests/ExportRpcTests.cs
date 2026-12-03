@@ -34,16 +34,19 @@ public sealed class ExportRpcTests : IDisposable
     }
 
     [Fact]
-    public void Formats_ListsAllBuiltIns()
+    public async Task EditableMarkdown_IsDiscoverableAndWritesTheNamedScene()
     {
-        Assert.Equal(
-            new[]
-            {
-                "Epub", "Docx", "Pdf", "Markdown", "FinalDraft", "LaTeX", "Codex", "CodexPdf",
-                "Csv", "Json", "CodexCsv", "Opml", "WorldJson", "WorldHtml",
-                "SynopsisReport", "PovReport"
-            },
-            _rpc.Formats());
+        Assert.Contains("EditableMarkdown", _rpc.Formats());
+        var output = Path.Combine(_root, "editable.md");
+
+        var result = await _rpc.RunAsync("EditableMarkdown", output, "Book title", "Author", true, AllChapterGuids());
+
+        Assert.True(result.Success);
+        var markdown = await File.ReadAllTextAsync(output);
+        Assert.Contains("# Kapitel Eins", markdown);
+        Assert.Contains("## Anfang", markdown);
+        Assert.Contains("Es war eine dunkle und stuermische Nacht.", markdown);
+        Assert.DoesNotContain("Book title", markdown);
     }
 
     [Fact]

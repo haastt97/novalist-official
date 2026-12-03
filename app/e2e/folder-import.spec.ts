@@ -92,6 +92,36 @@ test('File menu imports mixed folders using inherited targets and skips repeated
   }
 })
 
+test('structured folder suggestions stay local and manual choices win', async () => {
+  const h = await launchApp('nl-folder-import-suggestions-')
+  try {
+    await seedBook(h, {})
+    await dismissTour(h.page)
+    const root = join(h.workDir, 'source')
+    const character = (name: string): string => JSON.stringify({ novalistImport: 1, target: 'character', data: { name } })
+    write(root, 'root.json', character('Root'))
+    write(root, 'Cast/a.json', character('Ada'))
+    write(root, 'Cast/b.json', character('Ben'))
+    write(root, 'Cast/Child/note.md', '# Not a character')
+    write(root, 'Mixed/a.json', character('Mixed'))
+    write(root, 'Mixed/b.txt', 'Notes')
+    write(root, 'Skip/a.json', character('Skipped'))
+    await chooseFolder(h, root)
+    const dialog = h.page.getByRole('dialog', { name: 'Import a folder', exact: true })
+    await expect(dialog.getByLabel(root, { exact: true })).toHaveValue('character')
+    await expect(dialog.getByLabel('Cast', { exact: true })).toHaveValue('character')
+    await expect(dialog.getByLabel('Cast/Child', { exact: true })).toHaveValue('')
+    await expect(dialog.getByLabel('Mixed', { exact: true })).toHaveValue('')
+    await dialog.getByLabel('Skip', { exact: true }).selectOption('skip')
+    await dialog.getByRole('button', { name: 'Import files', exact: true }).click()
+    await expect(dialog.getByText('Import complete.', { exact: true })).toBeVisible()
+    const characters = await h.rpc<{ name: string }[]>('entities/list', ['character'])
+    expect(characters.map(character => character.name).sort()).toEqual(['Ada', 'Ben', 'Root'])
+  } finally {
+    await h.close()
+  }
+})
+
 test('folder choices survive pagination and search while only one page is rendered', async () => {
   const h = await launchApp('nl-folder-import-pages-')
   try {

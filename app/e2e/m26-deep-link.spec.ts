@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { evaluateWhenReady, waitForAppReady } from './appReady'
 import { parseDeepLink, deepLinkFromArgv } from '../src/main/deeplink'
+import { copiedText, enterWriting, launchApp, seedBook } from './harness'
 
 /**
  * novalist:// links, so something outside the app can point at a place in it.
@@ -59,6 +60,14 @@ test.describe('reading a link', () => {
     expect(deepLinkFromArgv(['C:/app/Novalist.exe', '--flag'])).toBeNull()
     expect(deepLinkFromArgv([])).toBeNull()
   })
+
+  test('the official and fork schemes do not accept each other’s project links', () => {
+    const official = 'novalist://open?project=/books/main'
+    const fork = 'novalist-fork://open?project=/books/fork'
+    expect(parseDeepLink(official, 'novalist-fork')).toBeNull()
+    expect(parseDeepLink(fork, 'novalist')).toBeNull()
+    expect(parseDeepLink(fork, 'novalist-fork')).toMatchObject({ project: '/books/fork' })
+  })
 })
 
 test('a link that arrives while the app is open follows it', async () => {
@@ -109,4 +118,56 @@ test('a link that arrives while the app is open follows it', async () => {
     .toBe('Linked')
 
   await app.close()
+})
+
+test('the empty binder creates the first chapter, and a copied scene link reopens its draft', async () => {
+  const h = await launchApp('nl-binder-link-')
+  try {
+    const { page } = h
+    await seedBook(h, {}, 'Glass & Ferry', false)
+    await enterWriting(page)
+    const binder = page.locator('.binder')
+    await binder.getByRole('button', { name: 'Add first chapter', exact: true }).click()
+    const create = page.getByRole('dialog')
+    await create.getByRole('textbox').first().fill('The Crossing')
+    await create.getByRole('button', { name: 'OK', exact: true }).click()
+    await expect(binder.getByText('The Crossing', { exact: true }).first()).toBeVisible()
+
+    const target = await page.evaluate(async () => {
+      const store = window.novalistStores.project
+      const before = store.getState()
+      const chapter = before.chapters.find((row) => row.title === 'The Crossing')!
+      const state = await window.novalistRpc.request('project/createScene', [chapter.guid, 'Lantern at the quay'])
+      store.getState().applyState(state as never)
+      await store.getState().loadDrafts()
+      const after = store.getState()
+      const scene = after.chapters.find((row) => row.guid === chapter.guid)!
+        .scenes.find((row) => row.title === 'Lantern at the quay')!
+      return { project: after.projectPath, chapter: chapter.guid, scene: scene.id, book: after.activeBookId, draft: after.activeDraftId }
+    })
+    await binder.getByRole('button', { name: /Lantern at the quay/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy local scene link', exact: true }).click()
+    const scheme = process.env.VITE_NOVALIST_FORK === '1' ? 'novalist-fork' : 'novalist'
+    await expect.poll(async () => (await copiedText(h)).startsWith(`${scheme}://open?`)).toBe(true)
+    const link = parseDeepLink(await copiedText(h), scheme)
+    expect(link).toEqual(target)
+    expect(target.draft).toBeTruthy()
+
+    await page.evaluate(async () => {
+      const store = window.novalistStores.project
+      await store.getState().createDraft('Another pass')
+      await store.getState().switchDraft(store.getState().drafts.find((draft) => draft.name === 'Another pass')!.id)
+      await store.getState().loadDrafts()
+    })
+    expect(await page.evaluate(() => window.novalistStores.project.getState().activeDraftId)).not.toBe(target.draft)
+    await h.app.evaluate(({ BrowserWindow }, destination) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('novalist:deep-link', destination)
+    }, link)
+    await expect.poll(() => page.evaluate(() => {
+      const { activeDraftId, openSceneId } = window.novalistStores.project.getState()
+      return { draft: activeDraftId, scene: openSceneId }
+    })).toEqual({ draft: target.draft, scene: target.scene })
+  } finally {
+    await h.close()
+  }
 })

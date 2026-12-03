@@ -8,7 +8,7 @@ import { hasSeenTour } from './FirstRunTour'
 import { runUpdateCheck } from './appUpdateActions'
 import type { AppUpdateState } from './appUpdateState'
 import { refreshExternalScenes } from '../stores/externalSceneRefresh'
-import type { DeepLink } from '../../../main/deeplink'
+import type { DeepLink, ProjectDeepLink } from '../../../main/deeplink'
 import { useSteamInvitations } from '../collaboration/steamInvitations'
 import { useHostBridgeStore } from '../stores/hostBridgeStore'
 
@@ -63,10 +63,7 @@ export function useShellStartup(updates: AppUpdateState): void {
           await receiveSteamInvitation(waiting.steamInvite)
           return
         }
-        await useProjectStore.getState().openProject(waiting.project)
-        if (waiting.chapter && waiting.scene) {
-          await useProjectStore.getState().openScene(waiting.chapter, waiting.scene)
-        }
+        await openProjectDeepLink(waiting)
       })
       .catch(() => {})
       .finally(() => window.novalist.updatesChecked())
@@ -112,12 +109,7 @@ export function useDeepLinks(updates: AppUpdateState): void {
       }
       if (installingRef.current || useProjectStore.getState().workspaceBusy || useProjectStore.getState().changingSceneStructure) return
       try {
-        await useProjectStore.getState().openProject(link.project)
-        // A scene id means nothing without the chapter that holds it, so the
-        // link carries both or neither.
-        if (link.chapter && link.scene) {
-          await useProjectStore.getState().openScene(link.chapter, link.scene)
-        }
+        await openProjectDeepLink(link)
       } catch {
         // A link to a project that has moved should do nothing rather than
         // leave the app half-open on it.
@@ -126,6 +118,20 @@ export function useDeepLinks(updates: AppUpdateState): void {
 
     window.novalist.onDeepLink((link) => void follow(link))
   }, [])
+}
+
+async function openProjectDeepLink({ project, book, draft, chapter, scene }: ProjectDeepLink): Promise<void> {
+  await useProjectStore.getState().openProject(project, book)
+  if (!chapter || !scene) return
+
+  const opened = useProjectStore.getState()
+  if (!opened.isLoaded || (book && opened.activeBookId !== book)) return
+  if (draft && opened.activeDraftId !== draft) {
+    await opened.switchDraft(draft)
+    await opened.loadDrafts()
+    if (useProjectStore.getState().activeDraftId !== draft) return
+  }
+  await useProjectStore.getState().openScene(chapter, scene)
 }
 
 async function receiveSteamInvitation(connectString: string): Promise<void> {

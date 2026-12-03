@@ -5,7 +5,7 @@ import { CONTENTS, FORMATS, type Content } from './exportTypes'
 export function ExportFormatFields({ model }: { model: ExportModel }): React.JSX.Element {
   const { t } = useTranslation()
   const {
-    content, setContent, format, setFormat, extFormats, isData, presetId, setPresetId, presets,
+    content, setContent, format, setFormat, extFormats, isData, isEditableMarkdown, presetId, setPresetId, presets,
     activePreset
   } = model
   return (
@@ -52,11 +52,11 @@ export function ExportFormatFields({ model }: { model: ExportModel }): React.JSX
               </option>
             ))}
         </select>
+        {format === 'WorldJson' && <p className="settings-hint">{t('export.worldJsonHint')}</p>}
       </div>
 
-      {/* A layout is page geometry and typography; a metadata file has
-        neither, so offering one would be a control that changes nothing. */}
-      {!isData && (
+      {/* A layout only changes output intended for publication. */}
+      {!isData && !isEditableMarkdown && (
         <div className="export-field">
           <label className="inspector-label" htmlFor="export-preset">
             {t('export.preset')}

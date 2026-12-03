@@ -1,3 +1,9 @@
+# Novalist Fork
+
+An independent fork of [Novalist](https://github.com/Novalist-Project/novalist-official) with CSV import and export for manual Timeline events and controls to add, rename, and remove timelines. The fork installs separately and does not use the upstream desktop updater.
+
+[Download the latest Novalist Fork release](https://github.com/haastt97/novalist-official/releases/latest)
+
 <p align="center">
   <img src="docs/manual/images/interface-overview.png" alt="Novalist" width="820" />
 </p>
@@ -5,19 +11,16 @@
 <h3 align="center">A desktop novel-writing application for authors who want to stay organized.</h3>
 
 <p align="center">
+  Upstream project status (not fork build results)<br />
   <a href="https://github.com/Drommedhar/novalist-official/actions/workflows/ci.yml">
-    <img src="https://github.com/Drommedhar/novalist-official/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    <img src="https://github.com/Drommedhar/novalist-official/actions/workflows/ci.yml/badge.svg" alt="Upstream CI" />
   </a>
-  <!-- Live: CI publishes coverage.json to the `badges` branch (eng/Publish-CoverageBadge.ps1).
-       Gated at 100% by eng/Check-Coverage.ps1, so the build fails below that. -->
-  <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Drommedhar/novalist-official/badges/coverage.json" alt="Coverage" />
+  <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Drommedhar/novalist-official/badges/coverage.json" alt="Upstream coverage" />
 </p>
 
 ---
 
-> **Disclaimer**
->
-> Novalist Standalone is provided as is. It was originally developed to help me write my book and may occasionally be updated from my internal version. However, there is no guarantee of ongoing maintenance of the project. Users are free to open pull requests to be merged into the repository or fork it to customise it to their liking.
+> This fork is provided as is. The upstream maintainers do not publish or support its builds.
 
 ---
 
@@ -101,6 +104,7 @@ For extension authors, the [Extension Guide](docs/extension-guide.md) walks thro
 - **Writing sprints** — a status-bar timer with words-this-sitting, live pace, and a per-project history.
 - **Manuscript import** — bring an existing book in from Word, OpenDocument, EPUB, Markdown, plain text, RTF, or a **Scrivener** project. Chapters and scenes are worked out from the document's own heading styles, with a preview of the whole plan before anything is written; imports append rather than replace. Rich text and Scrivener keep the formatting that carries meaning — emphasis inside a sentence, headings, block quotations, verse, lists and alignment — along with the smart punctuation of whatever platform and language the file was written on. A Scrivener project comes across whole: parts become acts, the draft becomes chapters and scenes with their synopsis cards, notes, statuses, labels and custom fields, character and setting sketches become Codex entries, and research — notes, PDFs, pictures, recordings — is copied into the project. Scrivener marks only its draft, its trash and its template sheets, so where the rest of the binder goes is **yours to say**: every folder gets a row you can point at the manuscript, at a draft or book of its own, at the Codex, at research, or at nothing.
 - **Folder import** — bring Markdown, text, or structured JSON files into scenes, characters, locations, items, lore, research, or custom Codex types. Explicit labels and structure fill built-in and custom fields, including character-sheet appearance, linked images, and chapter overrides. Choose a target per subfolder, with inherited choices, searchable pages, batch progress, stop and continue, and duplicate protection. Export a book-specific [import schema with examples and an agent prompt](docs/import/README.md) to transform data using your own external AI agent.
+  Structured JSON files that agree on a target suggest a destination for their folder; review those choices before importing.
 - **Local import API** — give an external agent your source folder and copied connection instructions. It can discover types and custom fields, upload portable Codex images, validate records, and [import batches directly](docs/import/rest-api.md), with progress and safe retries. Add missing pictures to existing imports while keeping edited fields. Use the on/off switch in the folder import dialog's agent section.
 - **Filesystem is the source of truth** — add, move, rename, or delete scenes and chapters with any file manager and Novalist reconciles the changes, both on open and live while running. Scene identity travels in a one-line comment in each file; chapter identity in a hidden folder marker.
 
@@ -145,6 +149,7 @@ English and German **dictation** writes directly at the editor caret. Built-in s
 ### Output
 
 - Export to **EPUB**, **DOCX**, **PDF**, **Markdown**, **Final Draft**, **LaTeX**, **Audiobook** (M4B/MP3/WAV), and the codex world bible as **Markdown** or a self-contained **PDF** with inlined images.
+- **Editable Markdown** keeps chapter and scene names for a text handoff and later re-import, without publication layout. **Project metadata (JSON)** is a separate data export, not a backup.
 - **Publishing metadata** — ISBN, publisher, series and position, description, subjects, rights and date, written into the EPUB the way retailers read it.
 - **Front and back matter** as typed book elements — half title, copyright, dedication, epigraph, foreword, prologue, epilogue, acknowledgments, about the author, also-by and custom pages, each laid out per kind rather than faked as a chapter. EPUB gets the correct `epub:type` per page; DOCX starts each on a new page.
 - **Layout presets** — Default, **Shunn Manuscript Format** (industry-standard submission format), Ebook Flow, and **Normseiten** (German standard pages: 60 characters per line, 30 lines per page, exact page count) set fonts, spacing, and margins, alongside any layout you author yourself.
@@ -169,6 +174,7 @@ English and German **dictation** writes directly at the editor caret. Built-in s
 
 - **Hotkeys** — every action is rebindable; defaults documented in [`docs/manual/26-hotkeys.md`](docs/manual/26-hotkeys.md).
 - **Command Palette** (`Ctrl+Shift+P`) — every action by name.
+- **Copy local scene link** from the binder to point a task or note at a scene in the current book and draft.
 - **Localization** — English, German, Simplified Chinese, and Arabic ship in the box. Choosing Arabic enables a right-to-left interface while prose follows its own language and direction. Drop a JSON locale file into your `Locales/` folder to add a language or patch a bundled one; anything a partial translation omits falls back to English.
 - **Theme** — the default palette is Novalist's own: deep "Ink Night" paper, parchment text, and gilt accents, set in Fraunces, Newsreader, and Courier Prime (all three ship with the app, so it looks the same offline and on every machine). Bundled Discord, High Contrast and Catppuccin Mocha palettes and a custom accent color are also available; on macOS 26+ the window uses native Liquid Glass, with a vibrancy fallback on older macOS.
 - **Custom themes** — write your own palette as a JSON design-token map or a CSS stylesheet, drop it into your `Themes/` folder, and it joins the theme picker. Extensions can contribute themes the same way. See [`docs/manual/34-custom-themes-and-languages.md`](docs/manual/34-custom-themes-and-languages.md).
@@ -229,7 +235,9 @@ The **Mac App Store edition has no extension feature** - no gallery, no installi
 
 ## Packages
 
-Installers for Windows, macOS, and Linux are attached to every [GitHub release](https://github.com/Drommedhar/novalist-official/releases). Novalist is also packaged by these distributions:
+Get the Windows, macOS, and Linux installers from the [fork’s releases](https://github.com/haastt97/novalist-official/releases). Each release lists the available platforms and testing status; use `SHA256SUMS.txt` to verify its downloads.
+
+For the original project, use [upstream Novalist releases](https://github.com/Novalist-Project/novalist-official/releases). The distribution packages below are for upstream Novalist, not this fork.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/novalist.svg)](https://repology.org/project/novalist/versions)
 
@@ -241,7 +249,7 @@ Building and running the checks requires the .NET 10 SDK and Node.js 22.22.2+ on
 
 The Android 13+ phone/tablet port is under development. **Open folder** uses Android's system folder selector to open an existing project and save back to that folder. Cloud locations depend on the installed provider's folder support and synchronization. **Import backup** restores a desktop ZIP or ZIP-based `.novalist` backup as a new project. Automatic mobile backups wait for idle time and interrupted cloud copies retry later; manual backups remain available in Settings. Build its APK on Windows with `./eng/Build-Android.ps1`; see [Android development](docs/android-development.md) for setup, emulator checks and outstanding beta requirements.
 
-The tagged-release workflow attaches signed Android alpha APKs and SHA-256 checksums to the same [GitHub release](https://github.com/Drommedhar/novalist-official/releases) as the desktop downloads. Choose `novalist-android-alpha-arm64.apk` for ARM64 phones/tablets or the x64 APK for emulators. Android uses the desktop version with `-alpha` appended (for example, `3.6.2-alpha`). These are APK downloads for manual installation; the workflow does not publish to Google Play.
+The fork’s release includes signed **alpha** APKs for manual installation: `novalist-fork-android-arm64.apk` for ARM64 devices and `novalist-fork-android-x64.apk` for x64 emulators. Check the release notes for what was tested. This fork does not publish to Google Play and has no iOS download.
 
 ### Development environment with devenv
 
@@ -375,7 +383,7 @@ cd app
 npm run package
 ```
 
-After a successful stable desktop release, the release workflow commits the released version to `app/package.json` and `app/package-lock.json` together with `CHANGELOG.md`. External tools can read `app/package.json` on the default branch for the latest stable release version. Prereleases and local builds do not advance this value.
+The fork builds installers on the separate [`fork-release` branch](https://github.com/haastt97/novalist-official/tree/fork-release) and publishes them under fork-specific tags. Its `main` branch tracks development and upstream contributions, so `app/package.json`, `app/package-lock.json`, and `CHANGELOG.md` there are not updated when a fork release ships. For the current stable fork version and changelog, use [the latest release](https://github.com/haastt97/novalist-official/releases/latest) or [GitHub’s latest-release API](https://api.github.com/repos/haastt97/novalist-official/releases/latest).
 
 ## Project structure
 
@@ -388,9 +396,9 @@ Novalist.Sdk.Example  Reference extension demonstrating the hook types
 docs/                 User manual, extension guide, screenshots
 ```
 
-## Support the Project
+## Support upstream Novalist
 
-If you find Novalist useful and want to support its development:
+The links below support the original Novalist project and its developer. They are not support channels for fork-specific releases or bugs.
 
 [Support on Patreon](https://patreon.com/Drommedhar)
 
@@ -400,7 +408,7 @@ If you find Novalist useful and want to support its development:
 
 In the desktop app, **Support Novalist** on the Bookshelf or in the **Help** menu opens a popup with Patreon and Ko-fi links. The Bookshelf notice can be hidden for 30 days or permanently.
 
-[Official Discord](https://discord.gg/xRyDQ7Cbvq)
+[Official upstream Discord](https://discord.gg/xRyDQ7Cbvq)
 
 ## License
 

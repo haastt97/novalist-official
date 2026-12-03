@@ -81,6 +81,72 @@ public sealed class FolderImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Scan_SuggestsOnlyUnanimousValidDirectStructuredDocuments()
+    {
+        await OpenAsync();
+        _projects.CurrentProject!.CustomEntityTypes.Add(new() { TypeKey = "faction", FolderName = "Factions" });
+        const string character = """{"novalistImport":1,"target":"character","data":{"name":"Ada"}}""";
+        const string location = """{"novalistImport":1,"target":"location","data":{"name":"Port"}}""";
+        Write("one.json", character);
+        Write("Agree/a.json", character);
+        Write("Agree/b.JSON", character);
+        Write("Agree/Child/note.md");
+        Write("Mixed/a.json", character);
+        Write("Mixed/b.json", location);
+        Write("Text/a.json", character);
+        Write("Text/b.txt", "notes");
+        Write("Other/a.json", character);
+        Write("Other/b.pdf", "unsupported");
+        Write("Broken/a.json", """{"novalistImport":1,"target":"character","data":{}}""");
+        Write("Malformed/a.json", "{");
+        Write("Version/a.json", """{"novalistImport":2,"target":"character","data":{"name":"Ada"}}""");
+        Write("Unknown/a.json", """{"novalistImport":1,"target":"unknown","data":{"name":"Ada"}}""");
+        Write("Duplicate/a.json", """{"novalistImport":1,"target":"character","target":"character","data":{"name":"Ada"}}""");
+        Write("Large/a.json", new string(' ', 1024 * 1024 + 1));
+        Write("Custom/a.json", """{"novalistImport":1,"target":"faction","data":{"name":"Guild"}}""");
+        var service = Scan();
+        Assert.Equal("character", service.Folders.Single(folder => folder.Path == "").SuggestedTarget);
+        Assert.Equal("character", service.Folders.Single(folder => folder.Path == "Agree").SuggestedTarget);
+        Assert.Equal("faction", service.Folders.Single(folder => folder.Path == "Custom").SuggestedTarget);
+        foreach (var path in new[] { "Agree/Child", "Mixed", "Text", "Other", "Broken", "Malformed", "Version", "Unknown", "Duplicate", "Large" })
+            Assert.Null(service.Folders.Single(folder => folder.Path == path).SuggestedTarget);
+        Assert.Empty(await new EntityService(_projects).LoadCharactersAsync());
+    }
+
+    [Fact]
+    public async Task Suggestions_AreDirectOnlyAndManualRulesWinIncludingSkipAndInherit()
+    {
+        await OpenAsync();
+        const string character = """{"novalistImport":1,"target":"character","data":{"name":"Ada"}}""";
+        Write("Parent/a.json", character);
+        Write("Parent/Child/note.md", "Child note");
+        Write("Manual/a.json", character);
+        Write("Skip/a.json", character);
+        Write("Inherit/a.json", character);
+        var service = Scan();
+        service.Configure("research", new() { ["Manual"] = "skip", ["Skip"] = "skip", ["Inherit"] = "" }, "Content");
+        var result = await FinishAsync(service);
+        Assert.Equal(2, result.Imported);
+        Assert.Equal(2, result.Skipped);
+        Assert.Equal(1, result.Failed);
+        Assert.Single(await new EntityService(_projects).LoadCharactersAsync());
+        Assert.Equal("Child note", Assert.Single(_projects.CurrentProject!.ResearchItems).Content);
+    }
+
+    [Fact]
+    public async Task ManualParentRuleOverridesChildSuggestion()
+    {
+        await OpenAsync();
+        Write("Parent/note.md");
+        Write("Parent/Child/a.json", """{"novalistImport":1,"target":"character","data":{"name":"Ada"}}""");
+        var service = Scan();
+        service.Configure("skip", new() { ["Parent"] = "skip" }, "Content");
+        var result = await FinishAsync(service);
+        Assert.Equal(2, result.Skipped);
+        Assert.Empty(await new EntityService(_projects).LoadCharactersAsync());
+    }
+
+    [Fact]
     public async Task ScanAndStart_RejectUnavailableFoldersProjectsAndInvalidRules()
     {
         var service = new FolderImportService(_projects, _files);

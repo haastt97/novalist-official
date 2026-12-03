@@ -2,6 +2,9 @@ extends: ./electron-builder.yml
 appId: com.novalist.fork
 productName: Novalist Fork
 executableName: novalist-fork
+protocols:
+  - name: Novalist Fork scene link
+    schemes: [novalist-fork]
 extraMetadata:
   name: novalist-fork
   desktopName: novalist-fork.desktop

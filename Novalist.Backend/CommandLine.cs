@@ -36,7 +36,7 @@ public static class CommandLine
                                                 Write an export without opening the app.
           novalist-backend --help
 
-        Formats: Epub, Docx, Pdf, Markdown, FinalDraft, LaTeX, Codex, CodexPdf,
+        Formats: Epub, Docx, Pdf, Markdown, EditableMarkdown, FinalDraft, LaTeX, Codex, CodexPdf,
                  Csv, Json, CodexCsv, Opml, WorldJson, WorldHtml,
                  SynopsisReport, PovReport
         """;

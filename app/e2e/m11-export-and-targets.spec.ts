@@ -38,6 +38,7 @@ test('export separates what from how, and targets are reachable from Settings', 
   // ── Export: content and format are separate questions ──
   await page.evaluate(() => window.novalistStores.shell.getState().setMainView('export'))
   await expect(page.locator('#export-content')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('checkbox', { name: 'First draft', exact: true })).toBeVisible()
 
   // The manuscript formats no longer have the world bible mixed in among them.
   const manuscriptFormats = await page.locator('#export-format option').allTextContents()
@@ -46,6 +47,7 @@ test('export separates what from how, and targets are reachable from Settings', 
     'DOCX (Word)',
     'PDF',
     'Markdown',
+    'Editable Markdown',
     'Final Draft (.fdx)',
     'LaTeX',
     // An edition of the book like any other, compiled from the same selection -
@@ -56,9 +58,18 @@ test('export separates what from how, and targets are reachable from Settings', 
   await page.selectOption('#export-content', 'codex')
   expect(await page.locator('#export-format option').allTextContents()).toEqual(['Markdown', 'PDF'])
 
+  await page.selectOption('#export-content', 'data')
+  await page.selectOption('#export-format', { label: 'Project metadata (JSON)' })
+  await expect(page.getByText(/does not include manuscript prose and cannot restore a project/i)).toBeVisible()
+
   // Switching back keeps the format that was picked for the manuscript.
   await page.selectOption('#export-content', 'manuscript')
   expect(await page.locator('#export-format').inputValue()).toBe('Epub')
+
+  await page.selectOption('#export-format', { label: 'Editable Markdown' })
+  await expect(page.getByRole('checkbox', { name: 'Title page', exact: true })).toHaveCount(0)
+  await expect(page.locator('#export-preset')).toHaveCount(0)
+  await page.selectOption('#export-format', 'Epub')
 
   // ── One list of layouts, which the layout panel edits ──
   await expect(page.locator('#export-preset option').first()).toBeAttached({ timeout: 20_000 })

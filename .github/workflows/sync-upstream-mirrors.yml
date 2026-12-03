@@ -1,0 +1,46 @@
+name: Sync upstream mirrors
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-mirrors
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'haastt97/novalist-official' && github.ref == 'refs/heads/fork-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fast-forward main and dev together
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin \
+            '+refs/heads/main:refs/remotes/origin/main' \
+            '+refs/heads/dev:refs/remotes/origin/dev'
+          git fetch --no-tags https://github.com/Novalist-Project/novalist-official.git \
+            '+refs/heads/main:refs/remotes/upstream/main' \
+            '+refs/heads/dev:refs/remotes/upstream/dev'
+          for branch in main dev; do
+            if ! git merge-base --is-ancestor "origin/$branch" "upstream/$branch"; then
+              echo "::error::Mirror $branch diverged from upstream; no branches were changed."
+              exit 1
+            fi
+          done
+          git push --atomic origin \
+            refs/remotes/upstream/main:refs/heads/main \
+            refs/remotes/upstream/dev:refs/heads/dev
+          if ! git merge-base --is-ancestor upstream/dev HEAD; then
+            echo '::notice::Upstream dev is ready to merge into fork-dev. Review and test the merge before pushing.'
+          fi

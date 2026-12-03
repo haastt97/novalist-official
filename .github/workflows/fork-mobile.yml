@@ -1,8 +1,6 @@
 name: Fork mobile builds
 
 on:
-  push:
-    branches: [fork-release]
   workflow_dispatch:
 
 permissions:
@@ -10,6 +8,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'haastt97/novalist-official' && github.ref == 'refs/heads/fork-dev'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -97,6 +96,7 @@ jobs:
             adb shell pidof com.novalist.fork
 
   ios-simulator:
+    if: github.repository == 'haastt97/novalist-official' && github.ref == 'refs/heads/fork-dev'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:

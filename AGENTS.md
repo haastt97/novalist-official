@@ -1,3 +1,10 @@
+# Novalist Fork branches
+
+- **Develop on `fork-dev`.** It is the default branch and holds fork features, branding, and build tooling. Target fork pull requests there.
+- **Mirror `main` and `dev`.** Their tips must match the corresponding `Novalist-Project/novalist-official` branches exactly. Use the **Sync upstream mirrors** workflow on `fork-dev`; it only fast-forwards. If it reports divergence, stop and inspect rather than force-pushing.
+- **Integrate from upstream `dev`.** After the mirrors sync, merge the updated fork `dev` into `fork-dev`, resolve conflicts, and run the affected checks before pushing. Do not rebase the public branch or merge fork changes into either mirror.
+- **Release from `fork-dev`.** Run the fork desktop and mobile build workflows from that branch. Tag the exact fork commit and publish the tested or clearly labelled preview artifacts on this fork only. Do not move existing release tags, replace their downloads, or update upstream PR branches as part of a sync.
+
 # Changelog rules
 
 When changing desktop behavior or editing `CHANGELOG.md`, follow the changelog guidance in

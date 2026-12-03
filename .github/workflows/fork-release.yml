@@ -1,8 +1,6 @@
 name: Fork desktop builds
 
 on:
-  push:
-    branches: [fork-release]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +13,7 @@ env:
 
 jobs:
   build:
+    if: github.repository == 'haastt97/novalist-official' && github.ref == 'refs/heads/fork-dev'
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

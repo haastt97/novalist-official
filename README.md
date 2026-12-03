@@ -383,7 +383,9 @@ cd app
 npm run package
 ```
 
-The fork's default branch, [`dev`](https://github.com/haastt97/novalist-official/tree/dev), tracks [upstream `dev`](https://github.com/Novalist-Project/novalist-official/tree/dev) and retains the fork's changes. The separate [`fork-release` branch](https://github.com/haastt97/novalist-official/tree/fork-release) is used to stage installer builds. Development version files can differ from the published fork version; [GitHub Releases](https://github.com/haastt97/novalist-official/releases/latest) and the [latest-release API](https://api.github.com/repos/haastt97/novalist-official/releases/latest) are authoritative for stable downloads.
+The fork’s default branch, [`fork-dev`](https://github.com/haastt97/novalist-official/tree/fork-dev), contains the fork’s changes and merges updates from [upstream `dev`](https://github.com/Novalist-Project/novalist-official/tree/dev). The fork’s `main` and `dev` branches mirror their upstream counterparts. See [fork branch rules](AGENTS.md#novalist-fork-branches) for syncing and running the fork build workflows.
+
+Development version files can differ from the published fork version. [GitHub Releases](https://github.com/haastt97/novalist-official/releases/latest) and the [latest-release API](https://api.github.com/repos/haastt97/novalist-official/releases/latest) are authoritative for stable downloads.
 
 ## Project structure
 

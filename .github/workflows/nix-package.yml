@@ -9,7 +9,7 @@ name: Nix package
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, fork-dev]
   push:
     branches: [main, dev]
   workflow_dispatch:

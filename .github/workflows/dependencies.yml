@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ matrix.dotnet }}
+        env:
+          DOTNET_INSTALL_DIR: ${{ matrix.target == 'ios' && format('{0}/novalist-ios-dotnet', runner.temp) || '' }}
 
       # The iOS project is deliberately outside the desktop solution. Restore
       # it on macOS with its workloads, never through an all-csproj Linux scan.

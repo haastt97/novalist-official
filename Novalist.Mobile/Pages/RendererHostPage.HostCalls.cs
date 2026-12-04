@@ -198,6 +198,8 @@ public sealed partial class RendererHostPage
             case "readProjectImage":
             case "readProjectAsset":
                 return await ReadProjectAssetAsync(ArgString(args, 0));
+            case "pickPairingCodeImage":
+                return await PairingCodeCamera.CaptureAsync(_cts.Token);
             case "pickFile":
                 return await PickFileAsync(args);
             case "saveFile":

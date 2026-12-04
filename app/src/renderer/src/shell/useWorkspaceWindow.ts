@@ -187,7 +187,7 @@ export function useWorkspaceWindow(): WindowCloseStage | null {
         // Data hydration happens only after main has advanced our wire epoch.
         flushSync(() => {
           useProjectStore.getState().applyWorkspaceSnapshot(event.snapshot,
-            ['backup/restore', 'project/open', 'project/create', 'project/close', 'backup/restoreAsNewProject', 'git/switchBranch', 'git/pull', 'git/discard'].includes(workspaceReason))
+            ['backup/restore', 'project/open', 'project/create', 'project/close', 'backup/restoreAsNewProject', 'projectSync/run', 'projectSync/resolve', 'git/switchBranch', 'git/pull', 'git/discard'].includes(workspaceReason))
           resetManuscriptWorkspace()
         })
         releaseWorkspace?.()

@@ -4,6 +4,8 @@
 <dict>
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
   <!--
     Hardened-runtime entitlements for the Developer ID (direct download) build.
     Notarization requires the hardened runtime; these exceptions are what an

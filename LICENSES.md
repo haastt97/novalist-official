@@ -115,6 +115,13 @@ The unmodified license is included in the app at `licenses/harper-LICENSE.txt`.
 Harper also bundles [fflate](https://github.com/101arrowz/fflate) under the MIT License;
 its license is included at `licenses/fflate-LICENSE.txt`.
 
+## Pairing QR codes (MIT and Apache-2.0)
+
+Device pairing uses [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
+to render codes and [jsQR](https://github.com/cozmo/jsQR) to read them.
+The unmodified licenses are included in the app at
+`licenses/qrcode-generator-LICENSE.txt` and `licenses/jsqr-LICENSE.txt`.
+
 ## Vegetation assets (MIT)
 
 The vegetation assets and the techniques they exercise are derived from the

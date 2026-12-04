@@ -23,6 +23,7 @@ could encounter in a previously released version.
 
 ### Added
 
+- **Project sync** — pair your devices with a QR code on your local network or store sync revisions in a folder managed by your iCloud Drive or Google Drive provider. Keep a local working copy for offline editing and choose which version to continue from when edits diverge.
 - **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
 
 ### Fixed

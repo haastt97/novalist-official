@@ -86,6 +86,7 @@ interface Window {
     // WebView has no novalist-project:// scheme handler).
     readProjectImage?(path: string): Promise<string | null>
     readProjectAsset?(path: string): Promise<string | null>
+    capturePairingCodeImage?(): Promise<string | null>
     // Mobile-only: show/hide the native Liquid Glass Plan popover with the given
     // localized labels (selection returns via window.__novalistPlanSelect).
     setPlanningMenuOpen?(open: boolean, labels: string[]): void

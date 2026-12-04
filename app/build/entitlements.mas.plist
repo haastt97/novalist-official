@@ -4,6 +4,8 @@
 <dict>
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
   <!--
     Mac App Store (MAS) entitlements for the MAIN app binary.
 
@@ -20,7 +22,8 @@
         without prompting again. REQUIRES app code to create/resolve the
         bookmark and wrap access in startAccessingSecurityScopedResource.
       - network.client: the renderer/backend talk over a local channel and the
-        app may reach the update/telemetry endpoints; outbound only.
+        app may reach the update and telemetry endpoints.
+      - network.server: accepts LAN project sync from paired devices.
 
     KNOWN-OPEN RISKS (must be validated on-device before submitting — see
     docs/macos-signing.md "Sandbox feasibility"):
@@ -42,6 +45,8 @@
   <key>com.apple.security.files.bookmarks.app-scope</key>
   <true/>
   <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
   <true/>
 </dict>
 </plist>

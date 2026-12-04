@@ -117,22 +117,27 @@ public sealed class ManuscriptMcpTests : IDisposable
         var entities = new EntityService(projects);
         await entities.SaveCharacterAsync(new() { Name = "Local character", Ai = AiInclusion.Always });
         await entities.SaveItemAsync(new() { Name = "World item", Ai = AiInclusion.Always, IsWorldBible = true });
-        var linked = new CharacterData { Name = "Linked character", Ai = AiInclusion.Never };
+        var privateOverride = new CharacterData { Name = "Private book override", Ai = AiInclusion.Never };
+        var eligibleLink = new CharacterData { Name = "Linked character", Ai = AiInclusion.Always };
         await entities.SaveCharacterAsync(new()
         {
-            Id = linked.Id, Name = "World override", Ai = AiInclusion.Always, IsWorldBible = true
+            Id = privateOverride.Id, Name = "World override", Ai = AiInclusion.Always, IsWorldBible = true
         });
-        var location = new LocationData { Name = "Linked location", Ai = AiInclusion.Always };
-        await entities.SaveCharacterAsync(linked);
-        await entities.SaveLocationAsync(location);
+        var characterDirectory = Path.Combine(projects.ActiveBookRoot!, projects.ActiveBook!.CharacterFolder);
+        foreach (var character in new[] { privateOverride, eligibleLink })
+        {
+            await entities.SaveCharacterAsync(character);
+            var fileName = character.Id + ".json";
+            var characterFile = Path.Combine(characterDirectory, fileName);
+            var externalFile = Path.Combine(_temp.Path, fileName);
+            File.Move(characterFile, externalFile);
+            File.CreateSymbolicLink(characterFile, externalFile);
+        }
 
-        var characterFile = Path.Combine(projects.ActiveBookRoot!, projects.ActiveBook!.CharacterFolder, linked.Id + ".json");
+        await entities.SaveLocationAsync(new() { Name = "Linked location", Ai = AiInclusion.Always });
         var locationDirectory = Path.Combine(projects.ActiveBookRoot!, projects.ActiveBook.LocationFolder);
-        var otherFile = Path.Combine(_temp.Path, "other-character.json");
         var otherDirectory = Path.Combine(_temp.Path, "other-locations");
-        File.Move(characterFile, otherFile);
         Directory.Move(locationDirectory, otherDirectory);
-        File.CreateSymbolicLink(characterFile, otherFile);
         Directory.CreateSymbolicLink(locationDirectory, otherDirectory);
 
         using var gate = new SemaphoreSlim(1, 1);

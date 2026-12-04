@@ -6,7 +6,7 @@ import { stripHtml } from './projectPersistence'
 import { useManuscriptStore, applyExternalManuscriptScene } from './manuscriptStore'
 import { captureWritingSavedHashes, getCurrentWritingConflict, getPendingWritingResolution, refreshWritingOwners } from './writingExternalRefresh'
 import type { WritingDiskConflict } from './writingDocuments'
-import type { SceneRef } from '../views/editor/writingTypes'
+import type { SceneRef, WritingContext } from '../views/editor/writingTypes'
 
 export interface SceneDiskChange {
   chapterGuid: string
@@ -37,10 +37,14 @@ function queueRefresh(refresh: () => Promise<void>): Promise<void> {
   return pending
 }
 
-function matchesNotice(project: ProjectState, change: WritingContentNotice): boolean {
+function matchesWorkspace(project: ProjectState, scope: Pick<WritingContext, 'workspaceId' | 'workspaceEpoch'>): boolean {
   return project.isLoaded && !project.workspaceBusy && !project.workspaceSuspended
-    && !project.changingSceneStructure && project.projectPath === change.workspaceId
-    && project.workspaceEpoch === change.workspaceEpoch && project.activeBookId === change.reference.bookId
+    && !project.changingSceneStructure && project.projectPath === scope.workspaceId
+    && project.workspaceEpoch === scope.workspaceEpoch
+}
+
+function matchesNotice(project: ProjectState, change: WritingContentNotice): boolean {
+  return matchesWorkspace(project, change) && project.activeBookId === change.reference.bookId
     && project.activeDraftId === change.reference.draftId
 }
 
@@ -58,6 +62,16 @@ export function refreshChangedWritingScene(change: WritingContentNotice): Promis
           ? { ...scene, wordCount: change.wordCount } : scene)
       }) }
     })
+  })
+}
+
+// A pending resolution fences disk reads for its registry. Recheck the open
+// scenes after it completes so a notification received during the fence is recovered.
+export function refreshWritingScenesAfterConflict(context: WritingContext): Promise<void> {
+  return queueRefresh(async () => {
+    if (!matchesWorkspace(useProjectStore.getState(), context)) return
+    capturePendingWrites()
+    for (const conflict of await refreshWritingOwners(context)) publishWritingConflict(conflict)
   })
 }
 

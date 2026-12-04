@@ -12,6 +12,7 @@ import type { SharedSceneIdentity } from '../../../shared/sharedScene'
 import { getWritingDocumentRegistry, WritingCommitError } from './writingDocuments'
 import { revealWritingSceneInPane, widenWritingRunForScene } from './writingSceneNavigation'
 import { scheduleWritingSave } from './writingPersistence'
+import { refreshWritingScenesAfterConflict } from './externalSceneRefresh'
 import type { WritingCommitResult } from '../views/editor/writingTypes'
 import { writingSavedCounts } from './writingSavedCounts'
 import { flushWritingPane } from './writingPanePersistence'
@@ -128,6 +129,7 @@ export const createProjectEditorActions: ProjectSlice<'getWritingRegistry' | 'op
         throw error
       }
       if (get().sceneConflict === conflict) set({ sceneConflict: null })
+      void refreshWritingScenesAfterConflict(registry.context).catch(() => {})
       scheduleWritingSave(registry, 0)
       return
     }

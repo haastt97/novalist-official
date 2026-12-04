@@ -12,9 +12,20 @@ const bundle = await build({
     import { SceneConflictDialog } from './src/renderer/src/shell/SceneConflictDialog'
     import { useProjectStore } from './src/renderer/src/stores/projectStore'
     import { createProjectEditorActions } from './src/renderer/src/stores/projectEditorActions'
-    import { refreshExternalScenes } from './src/renderer/src/stores/externalSceneRefresh'
+    import { refreshChangedWritingScene, refreshExternalScenes } from './src/renderer/src/stores/externalSceneRefresh'
     let root, owner, focusRead
     const ref = { bookId: 'book', draftId: 'draft', chapterGuid: 'chapter', sceneId: 'scene' }
+    const other = { ...ref, sceneId: 'other' }
+    export const otherSnapshot = () => owner.getSnapshot(other)
+    export async function readOther() {
+      const chapter = useProjectStore.getState().chapters[0]
+      useProjectStore.setState({ chapters: [{ ...chapter, scenes: [...chapter.scenes, { id: 'other', wordCount: 0 }] }] })
+      await owner.read(other)
+    }
+    export async function mcpNotice(hash, wordCount) {
+      await act(async () => refreshChangedWritingScene({ ...owner.context, reference: other, hash, wordCount }))
+    }
+    export async function settle() { await act(async () => {}) }
     export function edit(html) {
       const before = owner.getSnapshot(ref)
       owner.apply({ id: crypto.randomUUID(), context: owner.context, origin: 'writer', kind: 'input',
@@ -88,10 +99,14 @@ for (const { choice, delayedCounts } of [
   view.structuredClone = structuredClone
   view.novalist = { isMobile: false }
   let disk = '<p>Original</p>', lost = true
+  let otherDisk = '<p>Original other scene</p>'
   let holdCounts = false, releaseCounts
   const requests = []
   view.request = async (method, params) => {
-    if (method === 'scenes/readPassive') return { html: disk, hash: disk }
+    if (method === 'scenes/readPassive') {
+      const html = params[3] === 'other' ? otherDisk : disk
+      return { html, hash: html }
+    }
     if (method === 'scenes/refresh') return holdCounts ? new Promise(resolve => { releaseCounts = resolve }) : { counts: [] }
     if (method === 'scenes/mergeRows') return [
       { mine: 'Mine first', theirs: 'Disk first', mineHtml: '<p>Mine first</p>', theirsHtml: '<p>Disk first</p>', state: 'changed' },
@@ -119,6 +134,7 @@ for (const { choice, delayedCounts } of [
     for (const channel of channels) { channel.port1.close(); channel.port2.close() }
   })
   await app.mount()
+  await app.readOther()
   app.edit(mine)
   disk = theirs
   if (delayedCounts) {
@@ -143,6 +159,9 @@ for (const { choice, delayedCounts } of [
   assert.equal(requests.length, 1)
   const chosen = choice === 'theirs' ? theirs : '<p>Mine first</p><p>Disk second</p>'
   assert.equal(requests[0].html, chosen)
+  otherDisk = '<p>Agent updated this scene separately.</p>'
+  await app.mcpNotice(otherDisk, 5)
+  assert.equal(app.otherSnapshot().html, '<p>Original other scene</p>', 'the unresolved save keeps its recovery fence')
   if (choice === 'theirs') await app.click(button('conflict.decideLater'))
   else await app.escape()
   assert.equal(view.document.querySelector('[role="dialog"]'), null)
@@ -162,6 +181,9 @@ for (const { choice, delayedCounts } of [
     assert.equal(requests.length, 2)
   }
   assert.equal(app.snapshot().html, chosen)
+  await app.settle()
+  assert.equal(app.otherSnapshot().html, otherDisk, 'a completed resolution refreshes the other scene without another focus event')
+  assert.equal(app.state().chapters[0].scenes[1].wordCount, 5)
   app.edit('<p>After resolution</p>')
   await app.close()
   assert.equal(disk, '<p>After resolution</p>')

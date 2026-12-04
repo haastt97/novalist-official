@@ -89,11 +89,13 @@ public partial class EntityServiceTests : IDisposable
         WriteBookChar("local", "Local");
         WriteBookChar("hidden", "Hidden");
         WriteWbChar("world", "World");
-        var worldDirectory = Path.Combine(_wbRoot, _meta.CharacterFolder);
-        var scoped = new EntityService(_project, path =>
-            path == worldDirectory || Path.GetFileName(path) == "hidden.json" ? null : path);
+        var filteredBookFile = new EntityService(_project, path =>
+            Path.GetFileName(path) == "hidden.json" ? null : path);
+        var bookDirectory = Path.Combine(_bookRoot, _book.CharacterFolder);
+        var filteredBookDirectory = new EntityService(_project, path => path == bookDirectory ? null : path);
 
-        Assert.Equal("Local", Assert.Single(await scoped.LoadCharactersAsync()).Name);
+        Assert.Equal("Local", Assert.Single(await filteredBookFile.LoadCharactersAsync()).Name);
+        Assert.Empty(await filteredBookDirectory.LoadCharactersAsync());
         Assert.Equal(3, (await _sut.LoadCharactersAsync()).Count);
     }
 

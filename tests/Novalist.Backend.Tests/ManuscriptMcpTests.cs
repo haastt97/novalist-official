@@ -116,8 +116,12 @@ public sealed class ManuscriptMcpTests : IDisposable
         var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
         var entities = new EntityService(projects);
         await entities.SaveCharacterAsync(new() { Name = "Local character", Ai = AiInclusion.Always });
-        await entities.SaveCharacterAsync(new() { Name = "World character", Ai = AiInclusion.Always, IsWorldBible = true });
-        var linked = new CharacterData { Name = "Linked character", Ai = AiInclusion.Always };
+        await entities.SaveItemAsync(new() { Name = "World item", Ai = AiInclusion.Always, IsWorldBible = true });
+        var linked = new CharacterData { Name = "Linked character", Ai = AiInclusion.Never };
+        await entities.SaveCharacterAsync(new()
+        {
+            Id = linked.Id, Name = "World override", Ai = AiInclusion.Always, IsWorldBible = true
+        });
         var location = new LocationData { Name = "Linked location", Ai = AiInclusion.Always };
         await entities.SaveCharacterAsync(linked);
         await entities.SaveLocationAsync(location);
@@ -137,7 +141,8 @@ public sealed class ManuscriptMcpTests : IDisposable
         var codex = await scope.ReadCodexAsync(chapter.Guid, scene.Id, 0, 4000, deadline.Token);
 
         Assert.Contains("Local character", codex.Text);
-        Assert.Contains("World character", codex.Text);
+        Assert.Contains("World item", codex.Text);
+        Assert.DoesNotContain("World override", codex.Text);
         Assert.DoesNotContain("Linked character", codex.Text);
         Assert.DoesNotContain("Linked location", codex.Text);
     }
@@ -401,6 +406,21 @@ public sealed class ManuscriptMcpTests : IDisposable
         {
             File.Delete(sceneFile);
             File.Move(linkedFile, sceneFile);
+        }
+
+        var snapshots = Path.Combine(projects.ActiveDraftRoot!, projects.ActiveBook!.SnapshotFolder, scene.Id);
+        var externalSnapshots = Path.Combine(_temp.Path, "other-snapshots");
+        Directory.Move(snapshots, externalSnapshots);
+        Directory.CreateSymbolicLink(snapshots, externalSnapshots);
+        try
+        {
+            var error = await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            Assert.Contains("draft storage is linked", error.Message);
+        }
+        finally
+        {
+            Directory.Delete(snapshots);
+            Directory.Move(externalSnapshots, snapshots);
         }
 
         var history = Path.Combine(projects.ProjectRoot!, ".novalist", "word-history.jsonl");

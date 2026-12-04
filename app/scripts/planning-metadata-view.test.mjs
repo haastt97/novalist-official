@@ -22,6 +22,7 @@ const sources = {
   extensionsStore: `export const useExtensionsStore = { getState: () => ({ views: [] }) };`,
   shellStore: `export const useShellStore = { getState: () => ({}) };`,
   sceneContextData: `export const invalidateSceneContext = () => {};`,
+  externalSceneRefresh: `export const refreshChangedWritingScene = async () => {};`,
   writingAnnotationNotifications: `export const registerWritingAnnotationNotifications = () => {};`,
   useWritingEntityNames: `const names = {}; export const useWritingEntityNames = () => ({ names, error: null });`,
   pendingWrites: `export const registerPendingWrite = () => () => {}; export const retainPendingWrite = () => {};

@@ -57,11 +57,21 @@ function SynopsisPopover({ scene, anchor, onClose }: { scene: SceneRef; anchor: 
   useEffect(() => {
     const popover = element.current
     if (!popover || !anchor) return
-    const rect = anchor.getBoundingClientRect()
     popover.showPopover()
     const viewport = anchor.ownerDocument.documentElement
-    popover.style.left = `${Math.max(0, Math.min(rect.left, viewport.clientWidth - popover.offsetWidth))}px`
-    popover.style.top = `${Math.max(0, Math.min(rect.bottom, viewport.clientHeight - popover.offsetHeight))}px`
+    const place = (): void => {
+      const anchorBounds = anchor.getBoundingClientRect()
+      const { width, height } = popover.getBoundingClientRect()
+      const left = Math.max(0, Math.min(anchorBounds.left, viewport.clientWidth - width))
+      const top = Math.max(0, Math.min(anchorBounds.bottom, viewport.clientHeight - height))
+      popover.style.left = `${Math.floor(left)}px`
+      popover.style.top = `${Math.floor(top)}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(popover, { box: 'border-box' })
+    observer.observe(viewport)
+    return () => observer.disconnect()
   }, [anchor])
   return <div ref={element} popover="auto" className="writing-synopsis-popover" onToggle={event => { if (event.newState === 'closed') onClose() }}>
     <strong>{t('sceneNotes.synopsisTitle')}</strong>

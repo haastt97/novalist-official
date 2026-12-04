@@ -27,7 +27,7 @@ public sealed partial class ScenesRpc
                 // A cloud file temporarily absent is not an empty manuscript.
                 if (!await _workspace.FileService.ExistsAsync(projects.GetSceneFilePath(chapter, scene))) continue;
                 var html = await projects.ReadSceneContentAsync(chapter, scene);
-                var wordCount = Workspace.CountWords(TextDiff.StripHtml(html));
+                var wordCount = Workspace.CountWords(TextDiff.StripBlockHtml(html));
                 var hash = ContentHasher.Hash(html);
                 counts.Add(new(scene.Id, wordCount) { Hash = hash });
                 if (wordCount != scene.WordCount) updates.Add((scene, wordCount));

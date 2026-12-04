@@ -654,6 +654,18 @@ For installations updated by an external tool or package manager, set `NOVALIST_
 
 Choose **Download update** to download in the background. **Continue writing** or Escape closes the review while the download continues. Once ready, choose **Install and restart** separately. Novalist finishes pending editor, manuscript, map, planning-board, book-matter and extension-settings saves, creates the normal close backup, starts the operating system's installer, then closes itself. Resolve save conflicts and close detached panes before installing. If a save or installer handoff fails, Novalist stays open and explains why. Platforms requiring manual installation open the downloaded file's folder instead.
 
+### Manuscript MCP server
+
+Use the direct desktop download for this feature on macOS. Open the draft you want to share and enable **Manuscript MCP server**. Use **Copy MCP configuration** to copy the URL and private access token. Use a local MCP client with **Streamable HTTP** and custom headers. For clients with individual connection fields, set the displayed URL and use the copied `Authorization` header. Its value starts with `Bearer `. Keep the token private.
+
+A connected client can list chapters and scenes, read saved scene prose, and read the Codex context eligible for that scene under the AI inclusion settings. Archived, inactive and export-excluded scenes are withheld. Reads reflect saved files. The client can send retrieved text to its configured model.
+
+Each sharing session starts with read access. Turn on **Allow MCP clients to edit scenes** to expose `replace_scene_text` to connected clients. Refresh the client's tool list if it caches tools. Turn the option off to revoke writes while keeping the same connection for reads.
+
+An edit replaces a unique, case-sensitive passage within a line. Use the `sceneRevision` returned by `read_scene`, and read the scene again after saving. An empty replacement deletes the passage. An empty original can start a blank scene. The server leaves the rest of the scene in place, saves a snapshot before the edit, and rejects edits to stale scenes, scenes with unsaved changes or pending suggestions, and collaborative scenes.
+
+The server starts off each time you open the app. Turn the setting off to stop sharing. Closing or changing the project, book or draft also stops it. If you enable it again, copy the new connection details.
+
 ## Narration
 
 The speech engines installed on this machine, and where you get one ready.

@@ -18,16 +18,16 @@ test('narrow writing keeps synopsis in a bounded popover and preserves word coun
     await margin.getByRole('button', { name: 'Synopsis', exact: true }).click()
     const popover = frame.locator('.writing-synopsis-popover')
     await expect(popover).toBeVisible()
-    await popover.locator('textarea').fill('A compact outline of this scene.')
-    const withinViewport = await popover.evaluate(element => {
+    const synopsis = Array.from({ length: 60 }, (_, index) => `${index + 1}. A compact outline of this scene.`).join('\n')
+    await popover.locator('textarea').fill(synopsis)
+    await expect.poll(() => popover.evaluate(element => {
       const bounds = element.getBoundingClientRect()
       const viewport = element.ownerDocument.documentElement
-      return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= viewport.clientWidth && bounds.bottom <= viewport.clientHeight
-    })
-    expect(withinViewport).toBe(true)
+      return Math.max(0, -bounds.left, -bounds.top, bounds.right - viewport.clientWidth, bounds.bottom - viewport.clientHeight)
+    })).toBe(0)
     await popover.getByRole('button', { name: 'Close', exact: true }).click()
     await margin.getByRole('button', { name: 'Synopsis', exact: true }).click()
-    await expect(popover.locator('textarea')).toHaveValue('A compact outline of this scene.')
+    await expect(popover.locator('textarea')).toHaveValue(synopsis)
     await h.page.locator('.writing-scope-toolbar').getByRole('button', { name: /synopsis/i }).click()
     await expect(margin.getByRole('button', { name: 'Synopsis', exact: true })).toHaveCount(0)
     await expect(margin.locator('small')).toBeVisible()

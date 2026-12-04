@@ -10,8 +10,14 @@ internal sealed class HtmlSearchText
     private readonly List<Part> _parts = [];
     public string Text { get; }
 
-    public HtmlSearchText(string html)
+    private const string Blocks = @"p|div|h[1-6]|ul|ol|li|dl|dt|dd|blockquote|pre|table|thead|tbody|tfoot|tr|td|th|figure|figcaption";
+
+    public HtmlSearchText(string html, bool extendedBlockBoundaries = false, bool protectFootnotes = false)
     {
+        var blockBoundary = extendedBlockBoundaries
+            ? $@"^</(?:{Blocks})\s*>$|^<(?:br|hr)(?:\s|/?>)"
+            : @"^</(?:p|h[1-6]|li|blockquote|div)\s*>$|^<br(?:\s|/?>)";
+        var openingBlock = $@"^<(?:{Blocks})(?:\s|/?>)";
         var visible = new StringBuilder();
         var ignoredDepth = 0;
         foreach (Match token in Regex.Matches(html, """<(?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|<""",
@@ -19,19 +25,25 @@ internal sealed class HtmlSearchText
         {
             var raw = token.Value;
             var markup = raw.StartsWith('<') && raw.Length > 1;
-            var hidden = IsHidden(raw, markup, ref ignoredDepth);
-            var text = hidden ? string.Empty : markup
-                ? Regex.IsMatch(raw, @"^</(?:p|h[1-6]|li|blockquote|div)\s*>$|^<br(?:\s|/?>)",
-                    RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2)) ? "\n" : string.Empty
-                : WebUtility.HtmlDecode(raw);
+            var hidden = IsHidden(raw, markup, protectFootnotes, ref ignoredDepth, out var footnote);
+            var openingBoundary = footnote || (markup && !hidden && extendedBlockBoundaries && Matches(raw, openingBlock));
+            var text = string.Empty;
+            if (openingBoundary && visible.Length != 0 && visible[^1] != '\n')
+                text = "\n";
+            else if (!hidden)
+                text = !markup ? WebUtility.HtmlDecode(raw) : Matches(raw, blockBoundary) ? "\n" : string.Empty;
             _parts.Add(new Part(raw, text, visible.Length, markup));
             visible.Append(text);
         }
         Text = visible.ToString();
     }
 
-    private static bool IsHidden(string raw, bool markup, ref int depth)
+    private static bool Matches(string text, string pattern)
+        => Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
+
+    private static bool IsHidden(string raw, bool markup, bool protectFootnotes, ref int depth, out bool footnote)
     {
+        footnote = false;
         var hidden = depth > 0;
         if (!markup) return hidden;
         var tag = Regex.Match(raw, @"^<(?<close>/)?(?<name>[a-z][a-z0-9:-]*)", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
@@ -44,8 +56,15 @@ internal sealed class HtmlSearchText
         }
         var attributes = Regex.Matches(raw[tag.Length..], """(?<name>[\w:-]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?""",
             RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
-        hidden |= attributes.Cast<Match>().Any(attribute => attribute.Groups["name"].Value.Equals("data-editor-chrome", StringComparison.OrdinalIgnoreCase));
         var name = tag.Groups["name"].Value.ToLowerInvariant();
+        foreach (Match attribute in attributes)
+        {
+            var attributeName = attribute.Groups["name"].Value;
+            if (attributeName.Equals("data-editor-chrome", StringComparison.OrdinalIgnoreCase)) hidden = true;
+            if (protectFootnotes && depth == 0 && name == "sup" && attributeName.Equals("data-fn-id", StringComparison.OrdinalIgnoreCase))
+                footnote = true;
+        }
+        hidden |= footnote;
         if (hidden && name is not ("area" or "base" or "br" or "col" or "embed" or "hr" or "img" or "input" or "link" or "meta" or "param" or "source" or "track" or "wbr")) depth++;
         return hidden;
     }

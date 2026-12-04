@@ -37,6 +37,17 @@ public class HtmlSearchTextTests
         Assert.Equal(Regex.Matches(new HtmlSearchText(html).Text, pattern).Count, result.Count);
     }
 
+    [Fact]
+    public void ProtectedProjectionSeparatesNestedBlocksAndSkipsFootnoteMarkers()
+    {
+        const string marker = """<sup data-fn-id="note">1</sup>""";
+        var html = $"<ul><li>Parent<ul><li>Child{marker}after</li></ul></li></ul>";
+        var text = new HtmlSearchText(html, extendedBlockBoundaries: true, protectFootnotes: true);
+
+        Assert.Equal("Parent\nChild\nafter", text.Text.TrimEnd('\n'));
+        Assert.Equal(html.Replace("Child", "Revised"), text.Replace(new Regex("Child"), "Revised").Html);
+    }
+
     private sealed class LegacyResolver : IStoredPathResolver
     {
         public string? Resolve(string storedPath) => storedPath;

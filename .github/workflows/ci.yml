@@ -368,13 +368,11 @@ jobs:
           label: ${{ matrix.shard }}/4
           artifact-name: playwright-traces-shard-${{ matrix.shard }}
 
-  # Headless Chromium against fixtures the specs bundle from source: no backend,
-  # no renderer build. It still runs inside the session script, which sets the
-  # desktop permission the Playwright global setup requires.
+  # Headless Chromium bundles fixtures from source and needs no Electron build or keyring.
   e2e-browser:
     name: E2E writing-browser
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -390,6 +388,7 @@ jobs:
         uses: ./.github/actions/e2e-run
         with:
           playwright-args: --project=writing-browser
+          desktop-session: 'false'
           label: browser
           artifact-name: playwright-traces-browser
 

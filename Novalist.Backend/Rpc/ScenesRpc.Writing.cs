@@ -1,5 +1,6 @@
 using Novalist.Core.Models;
 using Novalist.Core.Services;
+using Novalist.Core.Utilities;
 using StreamJsonRpc;
 
 namespace Novalist.Backend.Rpc;
@@ -7,7 +8,8 @@ namespace Novalist.Backend.Rpc;
 public sealed partial class ScenesRpc
 {
     [JsonRpcMethod("scenes/readPassive")]
-    public async Task<SceneContentDto> ReadPassiveAsync(string bookId, string draftId, string chapterGuid, string sceneId)
+    public async Task<SceneContentDto> ReadPassiveAsync(string bookId, string draftId, string chapterGuid, string sceneId,
+        string? countIfChangedSince = null)
     {
         var reference = new SceneRef(bookId, draftId, chapterGuid, sceneId);
         var reader = new SceneDocumentReader(_workspace.Projects, _workspace.FileService);
@@ -17,8 +19,13 @@ public sealed partial class ScenesRpc
         if (shared is not null) return shared with { Annotations = WritingAnnotations.FromScene(resolved.Scene) };
 #endif
         var snapshot = await reader.ReadAsync(reference);
-        return new(sceneId, snapshot.Html, snapshot.Hash) { Annotations = WritingAnnotations.FromScene(resolved.Scene),
-            Missing = !await _workspace.FileService.ExistsAsync(resolved.Path) };
+        return new(sceneId, snapshot.Html, snapshot.Hash)
+        {
+            Annotations = WritingAnnotations.FromScene(resolved.Scene),
+            Missing = !await _workspace.FileService.ExistsAsync(resolved.Path),
+            WordCount = countIfChangedSince is not null && countIfChangedSince != snapshot.Hash
+                ? Workspace.CountWords(TextDiff.StripBlockHtml(snapshot.Html)) : null,
+        };
     }
 
     [JsonRpcMethod("scenes/setFocusedWritingOwner")]

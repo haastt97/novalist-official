@@ -336,7 +336,7 @@ export const SETTINGS_REGISTRY: readonly SettingsSectionMetadata[] = [
     titleKey: 'settings.updatesIntegrations',
     scope: 'global',
     desktopOnly: true,
-    keywords: ['update', 'extension', 'github', 'token', 'integration'],
+    keywords: ['update', 'extension', 'github', 'token', 'integration', 'mcp'],
     controls: [
       {
         ...control('application-updates', 'update.checkForUpdates', 'set-check-updates', [
@@ -349,6 +349,12 @@ export const SETTINGS_REGISTRY: readonly SettingsSectionMetadata[] = [
       ]),
       control('github-token', 'settings.githubToken', 'set-github-token', [
         'settings.githubTokenDesc'
+      ]),
+      control('manuscript-mcp', 'manuscriptMcp.title', 'set-manuscript-mcp', [
+        'manuscriptMcp.hint'
+      ]),
+      control('manuscript-mcp-write', 'manuscriptMcp.allowEdits', 'set-manuscript-mcp-write', [
+        'manuscriptMcp.writeHint'
       ])
     ]
   },

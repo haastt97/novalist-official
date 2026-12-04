@@ -20,6 +20,8 @@ public partial class ProjectService : IProjectService
     public BookData? ActiveBook { get; private set; }
     public ScenesManifest? ScenesManifest { get; private set; }
     public string? ProjectRoot { get; private set; }
+    // Reloading metadata for a structure edit retains the existing open project.
+    internal object OpenSession { get; private set; } = new();
     public string? ActiveBookRoot => ProjectRoot != null && ActiveBook != null
         ? _fileService.CombinePath(ProjectRoot, ActiveBook.FolderName)
         : null;
@@ -56,6 +58,7 @@ public partial class ProjectService : IProjectService
         ActiveBook = null;
         ScenesManifest = null;
         ProjectRoot = null;
+        OpenSession = new();
     }
 
     /// <summary>
@@ -119,6 +122,7 @@ public partial class ProjectService : IProjectService
 
         ProjectRoot = projectDir;
         CurrentProject = metadata;
+        OpenSession = new();
         ProjectSettings = new ProjectSettings();
         ActiveBook = book;
         ScenesManifest = new ScenesManifest();
@@ -142,7 +146,7 @@ public partial class ProjectService : IProjectService
     /// Creating a project loads it, which is right when a person clicked New
     /// Project and wrong when an extension did: an importer building a binder
     /// would take the writer out of the book they were in the middle of a
-    /// sentence of. The five fields that say which project is open are put
+    /// sentence of. The open-project state is put
     /// back, so the only trace of the call is the folder it wrote.
     /// </summary>
     public async Task<string> CreateProjectDetachedAsync(
@@ -153,6 +157,7 @@ public partial class ProjectService : IProjectService
         var book = ActiveBook;
         var scenes = ScenesManifest;
         var root = ProjectRoot;
+        var session = OpenSession;
         try
         {
             var createdRoot = ProjectDirectory(parentDirectory, projectName);
@@ -166,6 +171,7 @@ public partial class ProjectService : IProjectService
             ActiveBook = book;
             ScenesManifest = scenes;
             ProjectRoot = root;
+            OpenSession = session;
         }
     }
 
@@ -236,6 +242,7 @@ public partial class ProjectService : IProjectService
 
         ProjectRoot = projectDirectory;
         CurrentProject = metadata;
+        OpenSession = new();
         ActiveBook = metadata.GetActiveBook();
 
         if (ActiveBook == null)

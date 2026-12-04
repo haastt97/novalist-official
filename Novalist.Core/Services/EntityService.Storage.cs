@@ -86,23 +86,30 @@ public partial class EntityService
         string bookFolder, string wbFolder, CancellationToken cancellationToken) where T : IEntityData
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await LoadEntityDirectoryAsync<T>(Path.Combine(BookRoot, bookFolder), false, cancellationToken);
+        var (result, filteredBookPaths) = await LoadEntityDirectoryAsync<T>(
+            Path.Combine(BookRoot, bookFolder), false, cancellationToken);
         var worldBibleRoot = WorldBibleRoot;
-        if (worldBibleRoot == null) return result;
+        // A filtered book record could override a World Bible entry's AI inclusion.
+        if (worldBibleRoot == null || filteredBookPaths) return result;
 
         var bookIds = new HashSet<string>(result.Select(entity => entity.Id), StringComparer.Ordinal);
-        var worldEntities = await LoadEntityDirectoryAsync<T>(Path.Combine(worldBibleRoot, wbFolder), true, cancellationToken);
+        var (worldEntities, _) = await LoadEntityDirectoryAsync<T>(Path.Combine(worldBibleRoot, wbFolder), true, cancellationToken);
         result.AddRange(worldEntities.Where(entity => !bookIds.Contains(entity.Id)));
         return result;
     }
 
-    private async Task<List<T>> LoadEntityDirectoryAsync<T>(
+    private async Task<(List<T> Entities, bool FilteredPaths)> LoadEntityDirectoryAsync<T>(
         string directory, bool isWorldBible, CancellationToken cancellationToken) where T : IEntityData
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = new List<T>();
-        if (!await _files.DirectoryExistsAsync(directory)) return result;
-        var paths = await _files.GetFilesAsync(directory, "*.json");
+        var pathToRead = _resolveReadPath == null ? directory : _resolveReadPath(directory);
+        if (pathToRead == null) return (result, true);
+        if (!await _files.DirectoryExistsAsync(pathToRead)) return (result, false);
+        var paths = await _files.GetFilesAsync(pathToRead, "*.json");
+        var pathCount = paths.Count;
+        if (_resolveReadPath != null)
+            paths = paths.Select(_resolveReadPath).OfType<string>().ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         var texts = await FileReadBatch.ReadTextsAsync(_files, paths, cancellationToken);
         foreach (var path in paths)
@@ -124,7 +131,7 @@ public partial class EntityService
                 result.Add(entity);
             }
         }
-        return result;
+        return (result, paths.Count != pathCount);
     }
 
     private static T? ReadEntity<T>(string json)

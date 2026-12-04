@@ -70,6 +70,11 @@
     "hash": "sha256-Zh5mlrNeiKXNzrGsIj2vowOlryfH34vuIhVsDdxe4Nc="
   },
   {
+    "pname": "Microsoft.Extensions.AI.Abstractions",
+    "version": "10.11.0",
+    "hash": "sha256-h+E2f4nYpJV/8oHfCXA8hgqTeGgwkw+yuh9dCvOtIkU="
+  },
+  {
     "pname": "Microsoft.Extensions.DependencyInjection.Abstractions",
     "version": "8.0.2",
     "hash": "sha256-UfLfEQAkXxDaVPC7foE/J3FVEXd31Pu6uQIhTic3JgY="
@@ -128,6 +133,21 @@
     "pname": "Microsoft.VisualStudio.Validation",
     "version": "17.8.8",
     "hash": "sha256-sB8GLRiJHX3Py7qeBUnUANiDWhyPtISon6HQs+8wKms="
+  },
+  {
+    "pname": "ModelContextProtocol",
+    "version": "2.4.1",
+    "hash": "sha256-/4ugye03122KsT9fHYI0lHZsjoE0FMYjgoKa+jpEJig="
+  },
+  {
+    "pname": "ModelContextProtocol.AspNetCore",
+    "version": "2.4.1",
+    "hash": "sha256-P/MFIAM27UFgdNQXWGkDLpSQUkj1lRTkeOvkVDBY+HY="
+  },
+  {
+    "pname": "ModelContextProtocol.Core",
+    "version": "2.4.1",
+    "hash": "sha256-Xnf2WAmxVfWe24rTR7iIdi4t3mSD4x/qFSSSB2vjMBc="
   },
   {
     "pname": "Nerdbank.MessagePack",

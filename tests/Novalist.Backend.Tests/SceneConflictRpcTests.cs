@@ -60,10 +60,11 @@ public sealed class SceneConflictRpcTests : IDisposable
     public async Task Refresh_ReadsExternalTextAndPersistsCountsWithoutWritingProse()
     {
         var hash = (await _rpc.ReadAsync(_chapter, _scene)).Hash;
-        await OtherMachineWroteAsync("<p>External words.</p><p>Second paragraph.</p>");
+        const string prose = "<ul><li>External words</li><li>Second paragraph</li></ul>";
+        await OtherMachineWroteAsync(prose);
         var refresh = await _rpc.RefreshAsync([new(_chapter, _scene, hash)]);
         var change = Assert.Single(refresh.Changes);
-        Assert.Equal("<p>External words.</p><p>Second paragraph.</p>", change.Html);
+        Assert.Equal(prose, change.Html);
         Assert.Equal(4, Assert.Single(refresh.Counts).WordCount);
         Assert.Equal(4, _workspace.ResolveScene(_chapter, _scene).scene.WordCount);
         Assert.Empty((await _rpc.RefreshAsync([new(_chapter, _scene, change.Hash)])).Changes);

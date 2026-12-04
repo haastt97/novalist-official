@@ -68,6 +68,7 @@ function fixture(isMobile = false) {
     './writingPanePersistence': writingPanePersistence,
     './writingEditingClaims': editingClaims,
     './writingPersistence': { scheduleWritingSave() {} },
+    './externalSceneRefresh': { refreshWritingScenesAfterConflict: async () => {} },
     './writingSceneNavigation': { widenWritingRunForScene: async () => {}, revealWritingSceneInPane: async () => {} }
   }, { window: { novalist: { isMobile } } }).createProjectEditorActions(store.setState, store.getState)
   store.setState(actions)

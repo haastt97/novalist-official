@@ -122,6 +122,7 @@ async function fixture(t, count = 4) {
   })
   const w = dom.window, channels = [], saved = new Map()
   w.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this) } }
+  w.ResizeObserver = class { observe() {} disconnect() {} }
   w.IS_REACT_ACT_ENVIRONMENT = true
   w.structuredClone = structuredClone
   w.CSSStyleDeclaration.prototype[Symbol.iterator] = function* () { for (let index = 0; index < this.length; index++) yield this[index] }

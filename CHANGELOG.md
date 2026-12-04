@@ -21,7 +21,15 @@ could encounter in a previously released version.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
+
+### Fixed
+
+- Scene word counts now count adjacent list items separately when Novalist refreshes saved text from disk.
+- After a writing conflict is resolved, other open scenes refresh from disk automatically.
+- The synopsis popover stays inside the editor when its text grows in a narrow writing pane.
 
 ---
 

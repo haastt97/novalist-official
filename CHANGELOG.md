@@ -29,6 +29,7 @@ could encounter in a previously released version.
 
 - Scene word counts now count adjacent list items separately when Novalist refreshes saved text from disk.
 - After a writing conflict is resolved, other open scenes refresh from disk automatically.
+- The synopsis popover stays inside the editor when its text grows in a narrow writing pane.
 
 ---
 

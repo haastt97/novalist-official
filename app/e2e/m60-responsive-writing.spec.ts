@@ -89,6 +89,14 @@ test('the desktop shell responds to usable width and removes irrelevant chrome',
   expect(widths.main).toBeGreaterThanOrEqual(widths.shell * 0.6 - 1)
   expect(widths.overflow).toBeLessThanOrEqual(0)
 
+  const syncButton = h.page.getByRole('button', { name: 'Project sync', exact: true })
+  await expect(syncButton).toBeInViewport()
+  await syncButton.click()
+  const syncPanel = h.page.getByRole('dialog', { name: 'Project sync', exact: true })
+  await expect(syncPanel).toBeInViewport({ ratio: 1 })
+  await h.page.keyboard.press('Escape')
+  await expect(syncPanel).toHaveCount(0)
+
   // Hiding the panel is a visibility preference, never an overlay layout.
   await h.page.evaluate(() => window.novalistStores.shell.getState().toggleModePanelVisible())
   await expect(h.page.locator('.mode-panel')).toHaveCount(0)

@@ -1,3 +1,17 @@
+/* Keep the sync control in the compact toolbar and anchor its panel to the
+   full strip so the intervening controls cannot push the panel offscreen. */
+.shell-capacity-compact .toolbar {
+  position: relative;
+}
+
+.shell-capacity-compact .toolbar .project-sync-toolbar {
+  position: static;
+}
+
+.shell-capacity-compact .toolbar .project-sync-toolbar > .toolbar-button > span {
+  display: none;
+}
+
 .project-sync-panel {
   display: grid;
   gap: var(--nl-space-sm);

@@ -25,12 +25,13 @@ export function ProjectSyncToolbar(): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const ready = useShellStore(state => state.backendVersion)
   const busy = useProjectSync(state => state.busy)
+  const label = t(busy ? 'userSync.syncing' : 'userSync.title')
   const close = useCallback(() => { if (!useProjectSync.getState().busy) setOpen(false) }, [])
   return <div className="collaboration-toolbar project-sync-toolbar">
     <button className="toolbar-button toolbar-action" type="button" disabled={!ready}
-      aria-expanded={open} aria-haspopup="dialog" aria-label={t('userSync.title')}
+      aria-expanded={open} aria-haspopup="dialog" aria-label={t('userSync.title')} title={label}
       onClick={() => open ? close() : setOpen(true)}>
-      <Cloud size={16} strokeWidth={1.75}/><span>{t(busy ? 'userSync.syncing' : 'userSync.title')}</span>
+      <Cloud size={16} strokeWidth={1.75}/><span>{label}</span>
     </button>
     {open && <ProjectSyncPanel close={close}/>}
   </div>

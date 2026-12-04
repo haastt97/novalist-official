@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Novalist.Backend.Tests;
 
-public sealed class ProjectSyncWorkspaceTests
+public sealed partial class ProjectSyncWorkspaceTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -150,8 +150,14 @@ public sealed class ProjectSyncWorkspaceTests
         File.Move(revision, parked);
         var local = temporary.Combine("Guest copy");
         await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+        var storageChanged = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
+        Assert.Contains("Resume with the original sync storage", storageChanged.Message);
         File.Move(parked, revision);
         Assert.Equal("downloaded", (await guestSync.JoinAsync("icloud", cloud, null, local, Ct)).Status.State);
+        var alreadyJoined = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+        Assert.Contains("Open it from the bookshelf", alreadyJoined.Message);
         var configuration = Assert.Single(Directory.GetFiles(Path.Combine(guestSettings, "ProjectSync"), "*.json"));
         var installed = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(configuration, Ct))!;
         await File.WriteAllTextAsync(configuration, JsonSerializer.Serialize(installed with { PendingJoin = true }), Ct);
@@ -184,6 +190,8 @@ public sealed class ProjectSyncWorkspaceTests
         var configured = await sync.EnableAsync("icloud", provider, null, Ct);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("google-drive", provider, null, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.PairingCodeAsync(Ct));
+        var cloudCannotPair = await Assert.ThrowsAsync<InvalidOperationException>(() => sync.RepairAsync(null, null, Ct));
+        Assert.Contains("My devices", cloudCannotPair.Message);
         Directory.Move(configured.Folder!, temporary.Combine("Disconnected drive"));
         await Assert.ThrowsAsync<IOException>(() => sync.SyncAsync(Ct));
     }

@@ -14,6 +14,8 @@ const compiled = buildSync({
   platform: 'node',
   format: 'cjs',
   external: ['electron'],
+  // Match the default Electron build when bundling this fixture outside Vite.
+  define: { __NOVALIST_STEAM_BUILD__: 'false', __NOVALIST_FORK_BUILD__: 'false' },
   write: false
 }).outputFiles[0].text
 

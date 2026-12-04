@@ -104,7 +104,7 @@ For extension authors, the [Extension Guide](docs/extension-guide.md) walks thro
 - **Writing sprints** — a status-bar timer with words-this-sitting, live pace, and a per-project history.
 - **Manuscript import** — bring an existing book in from Word, OpenDocument, EPUB, Markdown, plain text, RTF, or a **Scrivener** project. Chapters and scenes are worked out from the document's own heading styles, with a preview of the whole plan before anything is written; imports append rather than replace. Rich text and Scrivener keep the formatting that carries meaning — emphasis inside a sentence, headings, block quotations, verse, lists and alignment — along with the smart punctuation of whatever platform and language the file was written on. A Scrivener project comes across whole: parts become acts, the draft becomes chapters and scenes with their synopsis cards, notes, statuses, labels and custom fields, character and setting sketches become Codex entries, and research — notes, PDFs, pictures, recordings — is copied into the project. Scrivener marks only its draft, its trash and its template sheets, so where the rest of the binder goes is **yours to say**: every folder gets a row you can point at the manuscript, at a draft or book of its own, at the Codex, at research, or at nothing.
 - **Folder import** — bring Markdown, text, or structured JSON files into scenes, characters, locations, items, lore, research, or custom Codex types. Explicit labels and structure fill built-in and custom fields, including character-sheet appearance, linked images, and chapter overrides. Choose a target per subfolder, with inherited choices, searchable pages, batch progress, stop and continue, and duplicate protection. Export a book-specific [import schema with examples and an agent prompt](docs/import/README.md) to transform data using your own external AI agent.
-  Structured JSON files that agree on a target suggest a destination for their folder; review those choices before importing.
+  Structured JSON files up to 1 MiB each can suggest a destination when they agree on a target. Choose the destination manually for folders with larger files.
 - **Local import API** — give an external agent your source folder and copied connection instructions. It can discover types and custom fields, upload portable Codex images, validate records, and [import batches directly](docs/import/rest-api.md), with progress and safe retries. Add missing pictures to existing imports while keeping edited fields. Use the on/off switch in the folder import dialog's agent section.
 - **Filesystem is the source of truth** — add, move, rename, or delete scenes and chapters with any file manager and Novalist reconciles the changes, both on open and live while running. Scene identity travels in a one-line comment in each file; chapter identity in a hidden folder marker.
 
@@ -249,7 +249,7 @@ Building and running the checks requires the .NET 10 SDK and Node.js 22.22.2+ on
 
 The Android 13+ phone/tablet port is under development. **Open folder** uses Android's system folder selector to open an existing project and save back to that folder. Cloud locations depend on the installed provider's folder support and synchronization. **Import backup** restores a desktop ZIP or ZIP-based `.novalist` backup as a new project. Automatic mobile backups wait for idle time and interrupted cloud copies retry later; manual backups remain available in Settings. Build its APK on Windows with `./eng/Build-Android.ps1`; see [Android development](docs/android-development.md) for setup, emulator checks and outstanding beta requirements.
 
-The fork’s release includes signed **alpha** APKs for manual installation: `novalist-fork-android-arm64.apk` for ARM64 devices and `novalist-fork-android-x64.apk` for x64 emulators. Check the release notes for what was tested. This fork does not publish to Google Play and has no iOS download.
+The fork publishes Android **alpha** APKs for manual installation and an Apple Silicon **iOS Simulator preview** on [GitHub Releases](https://github.com/haastt97/novalist-official/releases). The Android build workflow produces candidates signed with a development key. In-place updates require compatible signatures, so check the release notes and back up projects before changing versions. The iOS preview runs in Xcode Simulator.
 
 ### Development environment with devenv
 
@@ -376,12 +376,7 @@ How CI shards and retries the suite, and how to stress a flaky spec on CI with a
 
 ### Packaging
 
-To produce distributable installers for the current platform:
-
-```
-cd app
-npm run package
-```
+Use the [Fork desktop builds workflow](.github/workflows/fork-release.yml) on `fork-dev` to build installers with the fork’s app identity, profile and scene-link protocol. The local `npm run package` command uses the upstream Novalist identity.
 
 The fork’s default branch, [`fork-dev`](https://github.com/haastt97/novalist-official/tree/fork-dev), contains the fork’s changes and merges updates from [upstream `dev`](https://github.com/Novalist-Project/novalist-official/tree/dev). The fork’s `main` and `dev` branches mirror their upstream counterparts. See [fork branch rules](AGENTS.md#novalist-fork-branches) for syncing and running the fork build workflows.
 

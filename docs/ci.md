@@ -1,7 +1,7 @@
 # Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main` and `dev` and on pull requests
-into them. Its jobs run in parallel:
+into `main`, `dev`, and `fork-dev`. Its jobs run in parallel:
 
 | Job | What it runs |
 | --- | --- |
@@ -13,7 +13,7 @@ into them. Its jobs run in parallel:
 | Electron app checks | packaging and transport tests, typecheck, `tools/check-source.py`, desktop and mobile builds |
 | E2E launch and credential-store smoke | the Linux launcher and keyring specs, once |
 | E2E shard 1/4 to 4/4 | the `app` Playwright project against the real app, split by measured time |
-| E2E writing-browser | the `writing-browser` project (headless Chromium, no backend or renderer build) |
+| E2E writing-browser | the `writing-browser` project (headless Chromium with fixtures bundled from source) |
 | CI gate | fails unless every job above succeeded; the one check to require |
 
 A new push to a pull request cancels that pull request's earlier run. Runs for

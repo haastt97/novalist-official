@@ -4,7 +4,6 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { MessageChannel } from 'node:worker_threads'
 import { JSDOM } from 'jsdom'
-import { parseDeepLink } from '../src/main/deeplink.ts'
 
 const directory = fileURLToPath(new URL('..', import.meta.url))
 const sources = {
@@ -50,6 +49,7 @@ const bundle = await build({ stdin: { resolveDir: directory, loader: 'tsx', cont
   import { binderMenuItems } from './src/renderer/src/shell/binderMenus'
   import { PROJECT_COMMANDS } from './src/renderer/src/shell/projectCommands'
   export { followProjectLink } from './src/renderer/src/shell/sceneLinks'
+  export { parseDeepLink } from './src/main/deeplink'
   import { BinderSceneRow } from './src/renderer/src/shell/BinderSceneRow'
   import { useProjectStore } from './src/renderer/src/stores/projectStore'
   import { useStageStore } from './src/renderer/src/stores/stageStore'
@@ -83,7 +83,7 @@ const bundle = await build({ stdin: { resolveDir: directory, loader: 'tsx', cont
   export async function fullBinder() { await act(async () => root.render(<FullBinder />)) }
   export async function click(button) { await act(async () => button.click()) }
 ` }, bundle: true, write: false, platform: 'browser', format: 'iife', globalName: 'fixture', jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"development"' }, plugins: [{ name: 'binder-dependencies', setup(builder) {
+  define: { 'process.env.NODE_ENV': '"development"', '__NOVALIST_FORK_BUILD__': 'true' }, plugins: [{ name: 'binder-dependencies', setup(builder) {
     builder.onResolve({ filter: /./ }, args => {
       if (args.path === 'react-dom/client') return
       const key = args.path.split('/').at(-1)
@@ -128,11 +128,12 @@ test('binder copies the clicked scene and the palette copies the current scene w
   const item = api.sceneMenu().find(item => item.command === 'scene.copyLocalLink')
   assert.ok(item)
   item.onClick()
-  assert.deepEqual(parseDeepLink(w.copied), { project: projectPath, book: 'book2', draft: 'draft2', chapter: 'chapter', scene: 's3' })
+  assert.match(w.copied, /^novalist-fork:\/\/open\?/)
+  assert.deepEqual({ ...api.parseDeepLink(w.copied) }, { project: projectPath, book: 'book2', draft: 'draft2', chapter: 'chapter', scene: 's3' })
   const command = api.paletteCommand()
   assert.ok(command?.available())
   command.run()
-  assert.equal(parseDeepLink(w.copied).scene, 's0')
+  assert.equal(api.parseDeepLink(w.copied).scene, 's0')
   await api.project({ openSceneId: null })
   assert.equal(command.available(), false)
 })

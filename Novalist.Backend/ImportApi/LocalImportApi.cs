@@ -63,7 +63,7 @@ public sealed class LocalImportApi : IDisposable, IAsyncDisposable
         builder.Configuration.Sources.Clear();
         // This process's stdout carries framed RPC, and request logs could contain source IDs.
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton<IHostLifetime, ApiLifetime>();
+        builder.Services.AddSingleton<IHostLifetime, EmbeddedWebHostLifetime>();
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http1);
@@ -345,12 +345,6 @@ public sealed class LocalImportApi : IDisposable, IAsyncDisposable
     private sealed record RequestBody(ImportRequest? Import, ImageAttachmentRequest? Attachment,
         byte[]? Image, string? ContentType);
     private sealed record ApiResponse(int Status, object? Payload, string? Json = null, string? Allow = null);
-    private sealed class ApiLifetime : IHostLifetime
-    {
-        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
-
     private sealed class Session(Workspace workspace, StructuredImportService service, WebApplication app,
         BookData book, BookDraftMetadata draft)
     {

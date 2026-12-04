@@ -4262,6 +4262,16 @@
     "status_withdrawn": "Zurückgezogen",
     "status_noReply": "Keine Antwort"
   },
+  "manuscriptMcp": {
+    "title": "MCP-Server für Manuskripte",
+    "hint": "Erlaubt einem lokalen KI-Client, gespeicherten Manuskripttext und freigegebene Kodex-Einträge zu lesen. Beim Wechsel des Projekts, Buchs oder Entwurfs endet die Freigabe.",
+    "openDraft": "Öffne einen Buchentwurf, um den MCP-Server mit Lesezugriff zu starten.",
+    "appStore": "Der MCP-Server für Manuskripte ist in der direkt heruntergeladenen Desktop-Version verfügbar.",
+    "scope": "Freigabe für {{book}}, Entwurf {{draft}}",
+    "url": "URL für Streamable HTTP",
+    "copy": "MCP-Konfiguration kopieren",
+    "copied": "Konfiguration kopiert. Sie enthält ein vertrauliches Zugriffstoken."
+  },
   "importApi": {
     "readyHint": "Kopiere die Anleitung und gib sie deinem Agenten.",
     "updating": "Wird aktualisiert…",

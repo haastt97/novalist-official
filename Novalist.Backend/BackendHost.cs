@@ -17,6 +17,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
     private readonly Workspace _workspace;
     private readonly SemaphoreSlim _workspaceGate = new(1, 1);
     private readonly ImportApi.LocalImportApi _importApi;
+    private readonly Mcp.LocalManuscriptMcp _manuscriptMcp;
     private readonly IProcessRunner? _processRunner;
     private readonly Dictation.ISystemDictation? _systemDictation;
     private readonly Speech.IAsyncSystemVoices? _systemVoices;
@@ -59,6 +60,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
     {
         _workspace = workspace;
         _importApi = new ImportApi.LocalImportApi(_workspace, _workspaceGate);
+        _manuscriptMcp = new(_workspace, _workspaceGate);
         _processRunner = processRunner;
         _systemDictation = systemDictation;
         _systemVoices = systemVoices;
@@ -152,10 +154,14 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
 
     private async Task AfterWorkspaceRequestAsync(string? method)
     {
+        try
+        {
 #if NOVALIST_COLLABORATION
-        await _workspace.FlushSharedProjectFilesAsync(pendingOnly: method != "system/barrier");
+            await _workspace.FlushSharedProjectFilesAsync(pendingOnly: method != "system/barrier");
 #endif
-        await _importApi.StopIfScopeChangedAsync();
+            await _importApi.StopIfScopeChangedAsync();
+        }
+        finally { await _manuscriptMcp.StopIfScopeChangedAsync(); }
     }
 
     private void AttachProjectTargets(JsonRpc rpc, JsonRpcTargetOptions targetOptions)
@@ -236,6 +242,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         rpc.AddLocalRpcTarget(new ImportRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new FolderImportRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new ImportApiRpc(_importApi), targetOptions);
+        rpc.AddLocalRpcTarget(new ManuscriptMcpRpc(_manuscriptMcp, _workspace), targetOptions);
         rpc.AddLocalRpcTarget(new ManuscriptImportRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new ManuscriptPropertyRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new PremiseRpc(_workspace), targetOptions);
@@ -302,6 +309,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         _assetWatch?.Dispose();
         _audiobookRpc?.Dispose();
         _importApi.Dispose();
+        _manuscriptMcp.Dispose();
         _rpc?.Dispose();
         _workspace.Dispose();
     }
@@ -321,6 +329,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         _assetWatch?.Dispose();
         _audiobookRpc?.Dispose();
         await _importApi.DisposeAsync().ConfigureAwait(false);
+        await _manuscriptMcp.DisposeAsync().ConfigureAwait(false);
         _rpc?.Dispose();
         _workspace.Dispose();
     }

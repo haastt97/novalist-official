@@ -17,6 +17,8 @@
 
   <ItemGroup Condition="'$(EnableImportApi)' == 'true'">
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <None Update="Licenses/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(EnableCollaboration)' == 'true'">
     <ProjectReference Include="..\Novalist.Sync.Client\Novalist.Sync.Client.csproj" />

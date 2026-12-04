@@ -6,8 +6,11 @@ namespace Novalist.Core.Services;
 public sealed class SceneDocumentReader(ProjectService projects, IFileService files)
 {
     public async Task<WritingSceneSnapshot> ReadAsync(SceneRef reference, CancellationToken ct = default)
+        => await ReadResolvedAsync(await ResolveAsync(reference, ct), ct);
+
+    internal async Task<WritingSceneSnapshot> ReadResolvedAsync(ResolvedWritingScene document, CancellationToken ct)
     {
-        var document = await ResolveAsync(reference, ct);
+        var reference = document.Ref;
         var content = await files.ExistsAsync(document.Path) ? await files.ReadTextAsync(document.Path) : string.Empty;
         ct.ThrowIfCancellationRequested();
         if (FileFrontMatter.TryParse(content, out var identity) && identity.Id != reference.SceneId)

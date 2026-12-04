@@ -1,0 +1,249 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using ModelContextProtocol;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Nerdbank.Streams;
+using Novalist.Backend.Mcp;
+using Novalist.Backend.Tests.TestHelpers;
+using Novalist.Core.Models;
+using Novalist.Core.Services;
+using StreamJsonRpc;
+using Xunit;
+
+namespace Novalist.Backend.Tests;
+
+[Collection("BackendStatics")]
+public sealed class ManuscriptMcpTests : IDisposable
+{
+    private readonly TempDir _temp = new();
+    public void Dispose() => _temp.Dispose();
+
+    [Theory]
+    [InlineData("2025-11-25")]
+    [InlineData("2026-07-28")]
+    public async Task McpClientsDiscoverReadOnlyToolsAndReadOnlyEligibleSavedContent(string protocolVersion)
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var chapter = await workspace.Projects.CreateChapterAsync("First chapter");
+        await workspace.Projects.CreateChapterAsync("Second chapter");
+        var scene = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Visible");
+        const string prose = "<p>Rose😀 opens the door.</p><p>Next line.</p>";
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, prose);
+        var excluded = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Excluded");
+        excluded.ExcludeFromExport = true;
+        var inactive = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Inactive");
+        inactive.Inactive = true;
+        var archived = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Archived");
+        await workspace.Projects.ArchiveSceneAsync(chapter.Guid, archived.Id);
+        var entities = new EntityService(workspace.Projects);
+        await entities.SaveCharacterAsync(new CharacterData
+        {
+            Name = "Rose",
+            Sections = [
+                new() { Title = "Public", Content = "Grew up in the port." },
+                new() { Title = "Hidden", Content = "Section secret", AiHidden = true }
+            ]
+        });
+        await entities.SaveCharacterAsync(new CharacterData { Name = "Private character", Ai = AiInclusion.Never });
+
+        using var gate = new SemaphoreSlim(1, 1);
+        await using var server = new LocalManuscriptMcp(workspace, gate);
+        Assert.False(server.Status().Running);
+        await server.StartAsync();
+        using var deadline = new CancellationTokenSource(TestWait.Deadline);
+        await using var client = await ConnectAsync(server.Connection(), protocolVersion, deadline.Token);
+
+        var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
+        Assert.Equal(new[] { "book_info", "list_chapters", "list_scenes", "read_scene", "read_scene_codex" },
+            tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        Assert.All(tools, tool => Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint));
+        var book = await CallAsync("book_info");
+        Assert.Equal("Book", book.GetProperty("book").GetString());
+
+        var chapters = await CallAsync("list_chapters", new() { ["limit"] = 1 });
+        Assert.Equal(chapter.Guid, chapters.GetProperty("items")[0].GetProperty("id").GetString());
+        Assert.Equal(1, chapters.GetProperty("nextOffset").GetInt32());
+        var scenes = await CallAsync("list_scenes", new() { ["chapterId"] = chapter.Guid });
+        Assert.Equal(scene.Id, Assert.Single(scenes.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        foreach (var id in new[] { excluded.Id, inactive.Id, archived.Id })
+        {
+            var hidden = await client.CallToolAsync("read_scene", new Dictionary<string, object?>
+            {
+                ["chapterId"] = chapter.Guid, ["sceneId"] = id
+            }, cancellationToken: deadline.Token);
+            Assert.True(hidden.IsError);
+        }
+
+        var args = new Dictionary<string, object?> { ["chapterId"] = chapter.Guid, ["sceneId"] = scene.Id, ["limit"] = 5 };
+        var firstPage = await CallAsync("read_scene", args);
+        Assert.Equal("Rose", firstPage.GetProperty("text").GetString());
+        args["offset"] = firstPage.GetProperty("nextOffset").GetInt32();
+        args["limit"] = 1;
+        var emoji = await CallAsync("read_scene", args);
+        Assert.Equal("😀", emoji.GetProperty("text").GetString());
+        args["offset"] = emoji.GetProperty("nextOffset").GetInt32();
+        args.Remove("limit");
+        var lastPage = await CallAsync("read_scene", args);
+        Assert.Contains("Next line.", lastPage.GetProperty("text").GetString());
+        Assert.Equal(firstPage.GetProperty("contentHash").GetString(), lastPage.GetProperty("contentHash").GetString());
+
+        args.Remove("offset");
+        var codex = (await CallAsync("read_scene_codex", args)).GetProperty("text").GetString();
+        Assert.Contains("Grew up in the port.", codex);
+        Assert.DoesNotContain("Section secret", codex);
+        Assert.DoesNotContain("Private character", codex);
+        Assert.Equal(prose, await workspace.Projects.ReadSceneContentAsync(chapter, scene));
+
+        async Task<JsonElement> CallAsync(string name, Dictionary<string, object?>? arguments = null)
+        {
+            var result = await client.CallToolAsync(name, arguments, cancellationToken: deadline.Token);
+            Assert.False(result.IsError ?? false, (result.Content.FirstOrDefault() as TextContentBlock)?.Text);
+            return Assert.IsType<JsonElement>(result.StructuredContent);
+        }
+    }
+
+    [Fact]
+    public async Task DesktopRpcRevokesConnectionOnDraftSwitchAndRestartUsesANewToken()
+    {
+        await using var workspace = new BackendHost(Path.Combine(_temp.Path, "settings"));
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        workspace.Attach(serverStream, serverStream);
+        var formatter = new SystemTextJsonFormatter();
+        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
+        rpc.StartListening();
+        await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
+        var projects = workspace.Workspace.Projects;
+        var draft = await projects.CreateDraftAsync("Another draft");
+
+        await Assert.ThrowsAsync<RemoteInvocationException>(() => rpc.InvokeAsync<ManuscriptMcpStatus>(
+            "manuscriptMcp/start", projects.ProjectRoot, projects.ActiveBook!.Id, draft.Id));
+
+        async Task<ManuscriptMcpConnection> StartAsync()
+        {
+            var status = await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/start",
+                projects.ProjectRoot, projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId);
+            Assert.True(status.Running);
+            return await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection");
+        }
+
+        var oldConnection = await StartAsync();
+        await projects.ReloadSharedProjectAsync();
+        Assert.True((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/status")).Running);
+        Assert.Equal(oldConnection, await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection"));
+        using var http = new HttpClient { Timeout = TestWait.Deadline, BaseAddress = new Uri(oldConnection.Url) };
+        Assert.Equal("127.0.0.1", http.BaseAddress.Host);
+        Assert.Equal(HttpStatusCode.Unauthorized, await ProbeAsync(http));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ProbeAsync(http, "wrong-token"));
+        Assert.Equal(HttpStatusCode.Forbidden, await ProbeAsync(http, oldConnection.Token, origin: "https://untrusted.invalid"));
+        Assert.Equal(HttpStatusCode.Forbidden, await ProbeAsync(http, oldConnection.Token, host: "untrusted.invalid"));
+
+        await rpc.InvokeAsync<object>("project/switchDraft", draft.Id);
+        Assert.False((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/status")).Running);
+        await Assert.ThrowsAsync<HttpRequestException>(() => ProbeAsync(http, oldConnection.Token));
+
+        var newConnection = await StartAsync();
+        Assert.NotEqual(oldConnection.Token, newConnection.Token);
+        using var restarted = new HttpClient { Timeout = TestWait.Deadline, BaseAddress = new Uri(newConnection.Url) };
+        Assert.Equal(HttpStatusCode.Unauthorized, await ProbeAsync(restarted, oldConnection.Token));
+        Assert.False((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/stop")).Running);
+        await Assert.ThrowsAsync<HttpRequestException>(() => ProbeAsync(restarted, newConnection.Token));
+    }
+
+    [Fact]
+    public async Task StaleScopesAndInvalidInputsAreRejectedAndStoppingCancelsQueuedReads()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var chapter = await workspace.Projects.CreateChapterAsync("Chapter");
+        var scene = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Scene");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new ManuscriptMcpScope(workspace, gate);
+        using var deadline = new CancellationTokenSource(TestWait.Deadline);
+        var ct = deadline.Token;
+
+        await Assert.ThrowsAsync<McpException>(() => scope.ListScenesAsync("absent", 0, 50, ct));
+        await Assert.ThrowsAsync<McpException>(() => scope.ListChaptersAsync(-1, 50, ct));
+        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 100, 5, ct));
+
+        // An edited file identity must not be exposed under a stale scene ID or repaired by a read.
+        var scenePath = workspace.Projects.GetSceneFilePath(chapter, scene);
+        var mismatched = FileFrontMatter.Build("different-id") + "<p>Different scene.</p>";
+        await File.WriteAllTextAsync(scenePath, mismatched, ct);
+        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
+        Assert.Equal(mismatched, await File.ReadAllTextAsync(scenePath, ct));
+
+        var draft = await workspace.Projects.CreateDraftAsync("Other draft", workspace.Projects.ActiveBook!.ActiveDraftId);
+        var otherDraftRoot = Path.Combine(workspace.Projects.ActiveBookRoot!, "Drafts", draft.FolderName);
+        var outside = Path.Combine(otherDraftRoot, Path.GetRelativePath(workspace.Projects.ActiveDraftRoot!, scenePath));
+        await File.WriteAllTextAsync(outside, FileFrontMatter.Build(scene.Id) + "<p>Other draft text.</p>", ct);
+        File.Delete(scenePath);
+        File.CreateSymbolicLink(scenePath, outside);
+        try
+        {
+            var error = await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
+            Assert.Contains("outside the shared draft", error.Message);
+        }
+        finally { File.Delete(scenePath); }
+
+        await gate.WaitAsync(ct);
+        try
+        {
+            var queued = scope.GetBookAsync(ct);
+            Assert.False(queued.IsCompleted);
+            scope.Stop();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(ct));
+        }
+        finally { gate.Release(); }
+
+        using var stale = new ManuscriptMcpScope(workspace, gate);
+        workspace.Projects.CloseProject();
+        await Assert.ThrowsAsync<McpException>(() => stale.GetBookAsync(ct));
+    }
+
+    [Fact]
+    public async Task FailedListenerStartsLeaveNoConnectionAndCanBeRetried()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var server = new LocalManuscriptMcp(workspace, gate)
+        {
+            StartServer = _ => throw new IOException("Listener failed")
+        };
+        await Assert.ThrowsAsync<IOException>(() => server.StartAsync());
+        Assert.False(server.Status().Running);
+        Assert.Throws<InvalidOperationException>(() => server.Connection());
+
+        server.StartServer = static app => app.StartAsync();
+        var started = await server.StartAsync();
+        Assert.Equal(started, await server.StartAsync());
+        Assert.True(started.Running);
+    }
+
+    private static async Task<HttpStatusCode> ProbeAsync(HttpClient http, string? token = null,
+        string? origin = null, string? host = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, http.BaseAddress)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (origin != null) request.Headers.Add("Origin", origin);
+        request.Headers.Host = host;
+        using var response = await http.SendAsync(request);
+        return response.StatusCode;
+    }
+
+    private static Task<McpClient> ConnectAsync(ManuscriptMcpConnection connection, string protocolVersion, CancellationToken ct)
+        => McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(connection.Url),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + connection.Token }
+        }), new McpClientOptions { ProtocolVersion = protocolVersion }, cancellationToken: ct);
+}

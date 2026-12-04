@@ -23,6 +23,8 @@ could encounter in a previously released version.
 
 ### Added
 
+- **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations.
+
 - **Timeline outlines** — import manual events from a CSV using the new Outline controls in the Timeline heading.
 - **Timeline management** — add or rename timelines from the heading. When removing a timeline, move its events to another timeline, delete them, or move them to a new **Orphaned** timeline.
 - **Manual dialogue indents** — press Tab before a line of dialogue or elsewhere in scene text to insert a tab at the cursor.

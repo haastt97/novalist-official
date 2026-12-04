@@ -150,9 +150,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         File.Move(revision, parked);
         var local = temporary.Combine("Guest copy");
         await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
-        var storageChanged = await Assert.ThrowsAsync<InvalidOperationException>(
+        var changedBeforeDownload = await Assert.ThrowsAsync<InvalidOperationException>(
             () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
-        Assert.Contains("Resume with the original sync storage", storageChanged.Message);
+        Assert.Contains("Choose a sync folder with one current project version", changedBeforeDownload.Message);
         File.Move(parked, revision);
         Assert.Equal("downloaded", (await guestSync.JoinAsync("icloud", cloud, null, local, Ct)).Status.State);
         var alreadyJoined = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -163,6 +163,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         await File.WriteAllTextAsync(configuration, JsonSerializer.Serialize(installed with { PendingJoin = true }), Ct);
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Keep this local edit</p>");
         Assert.Equal("disabled", (await guestSync.GetStatusAsync(Ct)).State);
+        var changedAfterDownload = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
+        Assert.Contains("Resume with the original sync storage", changedAfterDownload.Message);
         await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
         Assert.Equal("<p>Keep this local edit</p>", await ReadAsync(guest, chapter, scene));
         Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);

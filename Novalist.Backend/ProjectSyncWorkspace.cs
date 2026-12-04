@@ -102,8 +102,8 @@ internal sealed partial class ProjectSyncWorkspace(
                 if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("Scan or paste the pairing code.");
                 var access = await PeerSyncClient.PairAsync(code.Trim(), ct);
                 await WriteSecretAsync(link, access, CancellationToken.None);
+                await SaveLinkAsync(root, link, CancellationToken.None);
             }
-            await SaveLinkAsync(root, link, CancellationToken.None);
         }
 
         var peer = await GetPeerAsync(link, ct);

@@ -13,7 +13,9 @@ test('project sync can reopen a folder-backed project on another desktop profile
   const owner = await launchApp('novalist-sync-owner-')
   const guest = await launchApp('novalist-sync-guest-')
   try {
-    await seedBook(owner, { Opening: ['Arrival'] }, 'Project sync novel')
+    const book = await seedBook(owner, { Opening: ['Arrival'] }, 'Project sync novel')
+    const chapter = book.chapters[0]
+    const scene = chapter.scenes[0]
     await dismissTour(owner.page)
     await dismissTour(guest.page)
     const cloud = join(owner.workDir, 'Cloud files')
@@ -48,6 +50,16 @@ test('project sync can reopen a folder-backed project on another desktop profile
     await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
     await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
     expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
+
+    const edited = 'The first device added a paragraph.'
+    await owner.rpc('scenes/write', [chapter.guid, scene.id, '<p>' + edited + '</p>', edited])
+    await hostPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
+    await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(guestPanel.getByRole('status')).toHaveText('Synced to this device.')
+    await expect.poll(async () => (await guest.rpc<{ html: string }>('scenes/read', [chapter.guid, scene.id])).html)
+      .toContain(edited)
+    expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch + 1)
   } finally {
     await guest.close()
     await owner.close()

@@ -254,6 +254,35 @@ Because everything is a regular folder of regular files, your options for safeke
 
 Each scene also has its own version history. You can take snapshots manually, and Novalist takes them automatically before manuscript cleanup and bulk replacement of notes and synopses. See [Snapshots](17-snapshots.md).
 
+### Sync with your own devices or storage
+
+Open **Project sync** in the top bar of your local working copy. Select one sync
+location for this project:
+
+- **My devices** keeps revisions on the device that sets up sync. Choose **Add a
+  device** to show a one-time QR code. On the second device, open **Project sync
+  → Open synced project**, scan or paste the code, and choose a local working copy.
+  Both devices need the same local network and the first device needs Novalist
+  open to exchange edits. If its network address changes, use **Repair device
+  connection** on the first device and scan its new code on each paired device.
+- **iCloud Drive** and **Google Drive** save revisions in a separate folder inside
+  a writable cloud folder you select. The operating system or installed file
+  provider must expose that folder in its picker and synchronize it. On another
+  device, choose the same **Novalist Sync** folder under **Open synced project**,
+  then choose where to keep a local working copy.
+
+Keep writing in the local copy while offline. Novalist checks for changes while
+the project is open and idle. **Sync now** checks immediately. For cloud storage,
+wait for your provider to finish its own upload and download before switching
+devices. If changes diverge, Novalist asks which version to use and keeps the
+other revisions. Choosing the remote version also saves the previous local
+working copy as a separate project.
+
+Project sync includes manuscript, project structure, Codex, research, and assets.
+Device preferences, backups, and local scene snapshot history stay on the
+device. **Turn off sync** leaves the local project and saved storage revisions
+under your control.
+
 ## Importing from other tools
 
 **File → Import from Obsidian Plugin...** converts a project produced by the legacy Obsidian-based Novalist workflow into a native Novalist project. See [Troubleshooting](28-troubleshooting.md#importing-from-obsidian) for details.

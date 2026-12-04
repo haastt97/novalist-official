@@ -21,7 +21,9 @@ could encounter in a previously released version.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Project sync** — pair your devices with a QR code on your local network or store sync revisions in a folder managed by your iCloud Drive or Google Drive provider. Keep a local working copy for offline editing and choose which version to continue from when edits diverge.
 
 ---
 

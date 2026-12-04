@@ -7,6 +7,8 @@ import { useAppUpdateState } from './appUpdateState'
 import { WindowClosingDialog } from './WindowClosingDialog'
 import { CollaborationTransferDialog } from '../views/settings/CollaborationTransferStatus'
 import { CollaborationToolbar } from '../collaboration/CollaborationToolbar'
+import { ProjectSyncToolbar } from '../views/user-sync/ProjectSyncToolbar'
+import { useProjectSyncSchedule } from '../views/user-sync/projectSyncActions'
 import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModePanel } from './ModePanel'
@@ -48,6 +50,7 @@ export function AppShell(): React.JSX.Element {
   const { t } = useTranslation()
   const closeStage = useWorkspaceWindow()
   useBackupScheduler()
+  useProjectSyncSchedule()
   useSpellCheck()
   usePrepareSceneContext()
   usePaneWindowSession()
@@ -138,7 +141,7 @@ export function AppShell(): React.JSX.Element {
           status bar in place made it a wider editor rather than a place to
           write. Everything is a keystroke away again. */}
       {!isMobile && !focused && <Toolbar />}
-      {isMobile && <div className="mobile-collaboration-bar"><CollaborationToolbar /></div>}
+      {isMobile && <div className="mobile-collaboration-bar"><ProjectSyncToolbar /><CollaborationToolbar /></div>}
       {!isMobile && !focused && <ModeRail />}
       {!isMobile && !focused && updateNotice && (appUpdate || extUpdates.length > 0) && <div className="update-banner" role="status">
         <span>{downloading ? t('desktopRefresh.backgroundDownload', { percent: updateProgress ?? 0 }) : ready ? t('desktopRefresh.ready') : t('desktopRefresh.available')}</span>

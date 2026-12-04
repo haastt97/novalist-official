@@ -7,6 +7,7 @@ import { useProjectStore } from '../stores/projectStore'
 import { useUiScaleStore } from '../stores/uiScaleStore'
 import { chromeForView } from './modes'
 import { CollaborationToolbar } from '../collaboration/CollaborationToolbar'
+import { ProjectSyncToolbar } from '../views/user-sync/ProjectSyncToolbar'
 
 /** The project command bar. Scene Notes has a persistent restore control here
  * because its floating window remains useful across every workspace. */
@@ -154,6 +155,7 @@ export function Toolbar(): React.JSX.Element {
         title={t('shell.toggleSceneNotes')} onClick={() => runCommand('app.toggleSceneNotes')}>
         <ListChecks size={16} strokeWidth={1.75} />{t('sceneChecklist.notes')}
       </button>}
+      <ProjectSyncToolbar />
       <CollaborationToolbar />
       {isLoaded && wide && chrome.projectBar && (
         <button

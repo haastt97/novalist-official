@@ -1,0 +1,143 @@
+import { useEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
+import { create } from 'zustand'
+import { rpc } from '../../rpc/client'
+import { capturePendingWrites, flushPendingWrites } from '../../stores/pendingWrites'
+import { useProjectStore } from '../../stores/projectStore'
+import type { ProjectStateDto } from '../../stores/projectTypes'
+import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
+import { listenForUserActivity } from '../../mobile/userActivity'
+
+export type StorageMode = 'devices' | 'icloud' | 'google-drive'
+export interface SyncStatus {
+  mode: StorageMode | 'paired' | null
+  folder?: string
+  state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
+  versions?: string[]
+  recoveryPath?: string
+}
+
+interface SyncResult { status: SyncStatus; project?: ProjectStateDto }
+
+export const useProjectSync = create<{
+  status: SyncStatus | null
+  busy: boolean
+  error: string | null
+}>(() => ({ status: null, busy: false, error: null }))
+
+export async function refreshProjectSync(): Promise<SyncStatus | null> {
+  const path = useProjectStore.getState().projectPath
+  if (!path) return null
+  const status = await rpc.request<SyncStatus>('projectSync/status')
+  if (useProjectStore.getState().projectPath !== path) return null
+  useProjectSync.setState({ status })
+  return status
+}
+
+export async function syncAction<T>(
+  action: () => Promise<T>, finished?: (result: T) => void
+): Promise<void> {
+  if (useProjectSync.getState().busy) return
+  useProjectSync.setState({ busy: true, error: null })
+  try {
+    const result = await action()
+    finished?.(result)
+    useProjectSync.setState({ error: null })
+  } catch (error) {
+    useProjectSync.setState({ error: error instanceof Error ? error.message : String(error) })
+  } finally {
+    useProjectSync.setState({ busy: false })
+  }
+}
+
+async function withSavedProject<T>(action: () => Promise<T>): Promise<T> {
+  capturePendingWrites()
+  await flushPendingWrites()
+  await useProjectStore.getState().flushPendingSave()
+  // Mobile runs the Core in-process without the desktop workspace-window bridge.
+  const mobile = window.novalist.isMobile === true
+  if (mobile) flushSync(() => useProjectStore.setState({ workspaceBusy: true }))
+  try { return await action() }
+  finally { if (mobile) useProjectStore.setState({ workspaceBusy: false }) }
+}
+
+function applyResult(result: SyncResult): void {
+  if (result.project) useProjectStore.getState().applyState(result.project, window.novalist.isMobile === true)
+  useProjectSync.setState({ status: result.status })
+}
+
+export function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
+}
+
+export function joinProjectSync(
+  mode: StorageMode, folder: string | null, code: string, destination: string
+): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', [mode === 'devices' ? 'paired' : mode, folder, code || null, destination])), applyResult)
+}
+
+export function runProjectSync(): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/run')), applyResult)
+}
+
+export function resolveProjectSync(version: string | null, versions: string[]): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/resolve', [version, versions])), applyResult)
+}
+
+export function repairProjectSync(address: string | null, code: string | null): Promise<void> {
+  return syncAction(() => rpc.request<SyncStatus>('projectSync/repair', [address, code]), status => useProjectSync.setState({ status }))
+}
+
+export function disableProjectSync(): Promise<void> {
+  return syncAction(() => rpc.request<SyncStatus>('projectSync/disable'), status => useProjectSync.setState({ status }))
+}
+
+export function useProjectSyncSchedule(): void {
+  const path = useProjectStore(state => state.projectPath)
+  const changing = useProjectStore(state => state.workspaceBusy || state.workspaceSuspended || state.closingProject)
+  const mode = useProjectSync(state => state.status?.mode)
+  const lastPath = useRef<string | null>(null)
+  useEffect(() => {
+    if (changing) return
+    if (!path) { lastPath.current = null; useProjectSync.setState({ status: null, error: null }); return }
+    if (lastPath.current === path) return
+    let active = true
+    const refresh = (): void => {
+      if (!active) return
+      if (useProjectSync.getState().busy) { timer = window.setTimeout(refresh, 150); return }
+      void refreshProjectSync().then(status => { if (active && status) lastPath.current = path }).catch(() => {})
+    }
+    let timer = window.setTimeout(refresh, 0)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [path, changing])
+
+  useEffect(() => {
+    if (!path || !mode) return
+    let stopped = false
+    let timer = 0
+
+    function schedule(delay: number): void {
+      window.clearTimeout(timer)
+      if (!stopped) timer = window.setTimeout(() => { void run() }, delay)
+    }
+
+    async function run(): Promise<void> {
+      const attempt = timer
+      const project = useProjectStore.getState()
+      if (!document.hidden && !project.workspaceBusy && !project.workspaceSuspended && !project.closingProject
+        && !useHostedSessionStore.getState().session && useProjectSync.getState().status?.state !== 'conflict') {
+        await runProjectSync()
+      }
+      // Activity may have restarted the idle period during this attempt.
+      if (!stopped && timer === attempt) schedule(90_000)
+    }
+
+    const stop = listenForUserActivity(() => schedule(90_000))
+    schedule(10_000)
+    return () => {
+      stopped = true
+      stop()
+      window.clearTimeout(timer)
+    }
+  }, [path, mode])
+}

@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test'
+import { mkdir, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { dismissTour, launchApp, seedBook, type Harness } from './harness'
+
+async function chooseFolder(app: Harness, path: string): Promise<void> {
+  await app.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, path)
+}
+
+test('project sync can reopen a folder-backed project on another desktop profile', async () => {
+  const owner = await launchApp('novalist-sync-owner-')
+  const guest = await launchApp('novalist-sync-guest-')
+  try {
+    await seedBook(owner, { Opening: ['Arrival'] }, 'Project sync novel')
+    await dismissTour(owner.page)
+    await dismissTour(guest.page)
+    const cloud = join(owner.workDir, 'Cloud files')
+    await mkdir(cloud)
+    await chooseFolder(owner, cloud)
+    await owner.page.getByRole('button', { name: 'Project sync', exact: true }).click()
+    const hostPanel = owner.page.getByRole('dialog', { name: 'Project sync', exact: true })
+    await hostPanel.getByLabel('Sync storage').selectOption('google-drive')
+    await hostPanel.getByRole('button', { name: 'Choose sync storage folder', exact: true }).click()
+    await hostPanel.getByRole('button', { name: 'Set up sync', exact: true }).click()
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
+    const folders = await readdir(cloud)
+    expect(folders).toHaveLength(1)
+    const storage = join(cloud, folders[0])
+    expect((await readdir(storage)).filter(name => name.endsWith('.nvsync'))).toHaveLength(1)
+
+    await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
+    const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
+    await guestPanel.getByLabel('Sync storage').selectOption('google-drive')
+    await chooseFolder(guest, storage)
+    await guestPanel.getByRole('button', { name: 'Choose existing Novalist Sync folder', exact: true }).click()
+    await chooseFolder(guest, guest.workDir)
+    await guestPanel.getByRole('button', { name: 'Choose parent folder', exact: true }).click()
+    await guestPanel.getByRole('button', { name: 'Open synced project', exact: true }).click()
+    await expect.poll(() => guest.page.evaluate(() => window.novalistStores.project.getState().projectName))
+      .toBe('Project sync novel')
+    await expect.poll(() => guest.page.evaluate(() => window.novalistStores.project.getState().chapters[0]?.title))
+      .toBe('Opening')
+
+    await expect(guestPanel.getByRole('button', { name: 'Sync now', exact: true })).toBeVisible()
+    const epoch = await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)
+    await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
+  } finally {
+    await guest.close()
+    await owner.close()
+  }
+})

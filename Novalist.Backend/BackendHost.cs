@@ -25,6 +25,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
     private AudiobookRpc? _audiobookRpc;
 #if NOVALIST_COLLABORATION
     private HostedAccountRpc? _hostedAccounts;
+    private ProjectSyncWorkspace? _projectSync;
     public ICollaborationHost? CollaborationHost { get; init; }
 #endif
 
@@ -104,6 +105,8 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         rpc.AddLocalRpcTarget(new CollaborationRpc(_workspace), new JsonRpcTargetOptions { DisposeOnDisconnect = false });
         var credentials = new Sync.Client.DesktopCredentials((parameters, ct) =>
             RequestHost("collaboration/credentials", parameters, ct));
+        _projectSync = new(_workspace, credentials);
+        rpc.AddLocalRpcTarget(new ProjectSyncRpc(_projectSync), new JsonRpcTargetOptions { DisposeOnDisconnect = false });
         var accounts = new Sync.Client.HostedAccounts(credentials, CollaborationHost?.SignInBrowser);
         _workspace.PeerProjects = new(_workspace, credentials, accounts);
         _workspace.HostedProjects = new(_workspace, accounts, credentials);
@@ -295,6 +298,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
     {
 #if NOVALIST_COLLABORATION
         _workspace.RequireNoSharedSession();
+        _projectSync?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _hostedAccounts?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _workspace.PeerProjects?.Dispose();
         _workspace.HostedProjects?.Dispose();
@@ -314,6 +318,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         await _workspaceGate.WaitAsync().ConfigureAwait(false);
         try { await _workspace.DetachSharedScenesAsync().ConfigureAwait(false); }
         finally { _workspaceGate.Release(); }
+        if (_projectSync is not null) await _projectSync.DisposeAsync().ConfigureAwait(false);
         if (_hostedAccounts is not null) await _hostedAccounts.DisposeAsync().ConfigureAwait(false);
         _workspace.PeerProjects?.Dispose();
         _workspace.HostedProjects?.Dispose();

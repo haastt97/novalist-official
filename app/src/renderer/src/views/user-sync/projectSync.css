@@ -1,0 +1,19 @@
+.project-sync-panel {
+  display: grid;
+  gap: var(--nl-space-sm);
+  max-width: min(var(--nl-dialog-width), calc(100vw - var(--nl-space-xl)));
+}
+
+.project-sync-panel p {
+  margin: 0;
+}
+
+.project-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nl-space-sm);
+}
+
+.project-sync-path {
+  overflow-wrap: anywhere;
+}

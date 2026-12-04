@@ -2241,6 +2241,19 @@
     "addTemplate": "添加模板",
     "delete": "删除模板"
   },
+  "userSync": {
+    "qr": {
+      "label": "设备配对二维码",
+      "copy": "复制配对码",
+      "copied": "已复制配对码。",
+      "input": "粘贴配对码",
+      "scan": "扫描二维码",
+      "stop": "停止扫描",
+      "preview": "配对相机预览",
+      "cameraError": "无法使用相机。请检查相机权限或粘贴配对码。",
+      "noCode": "未找到 Novalist 配对码。请拍摄另一张照片或粘贴配对码。"
+    }
+  },
   "sceneNotes": {
     "title": "场景笔记",
     "placeholder": "添加关于此场景的笔记...",

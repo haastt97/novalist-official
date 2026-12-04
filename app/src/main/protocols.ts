@@ -123,6 +123,14 @@ function registerResourceAccess(): void {
 export function registerProtocolHandlers(): void {
   registerResourceAccess()
 
+  // Keep camera and microphone access in the app window, outside extension frames.
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission !== 'media' || Boolean(contents && details.isMainFrame &&
+      isRendererFrame(details.requestingUrl ?? contents.getURL())))
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(permission !== 'media' || (details.isMainFrame && isRendererFrame(details.requestingUrl) &&
+      isRendererFrame(contents.getURL()))))
+
   protocol.handle('novalist-ext', async (request) => {
     const url = new URL(request.url)
     const relative = safeDecodeUriPath(url.pathname)

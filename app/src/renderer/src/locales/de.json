@@ -1664,6 +1664,19 @@
     "addTemplate": "Vorlage hinzufügen",
     "delete": "Vorlage löschen"
   },
+  "userSync": {
+    "qr": {
+      "label": "QR-Code zur Gerätekopplung",
+      "copy": "Kopplungscode kopieren",
+      "copied": "Kopplungscode kopiert.",
+      "input": "Kopplungscode einfügen",
+      "scan": "QR-Code scannen",
+      "stop": "Scan beenden",
+      "preview": "Kameravorschau für die Gerätekopplung",
+      "cameraError": "Die Kamera konnte nicht verwendet werden. Prüfe den Kamerazugriff oder füge den Kopplungscode ein.",
+      "noCode": "Es wurde kein Novalist-Kopplungscode gefunden. Versuche es mit einem anderen Foto oder füge den Code ein."
+    }
+  },
   "sceneNotes": {
     "title": "SZENEN-NOTIZEN",
     "placeholder": "Notizen zu dieser Szene hinzufügen...",

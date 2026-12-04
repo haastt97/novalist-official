@@ -60,7 +60,7 @@ jobs:
           -p:EnableImportApi=false -p:UseMonoRuntime=true -p:SelfContained=true
           -p:ContinuousIntegrationBuild=true -p:DebugType=none
           '-p:ApplicationTitle=Novalist Fork' -p:ApplicationId=com.novalist.fork
-          -p:ApplicationDisplayVersion=3.9.0-alpha -p:ApplicationVersion=3090001
+          -p:ApplicationDisplayVersion=3.9.0-alpha -p:ApplicationVersion=3090003
           -p:AndroidSdkDirectory="$env:ANDROID_HOME" -p:JavaSdkDirectory="$env:JAVA_HOME"
       - uses: actions/upload-artifact@v4
         with:
@@ -121,6 +121,8 @@ jobs:
           test "$(DEVELOPER_DIR="$developer_dir" xcrun --sdk iphoneos --show-sdk-version)" = 27.0
           echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
       - name: Build the iOS simulator app
+        env:
+          VITE_NOVALIST_FORK: '1'
         run: |
           set -euo pipefail
           xcodebuild -version
@@ -128,7 +130,24 @@ jobs:
           npm --prefix app ci --no-audit
           npm --prefix app run build:mobile
           dotnet build Novalist.Mobile/Novalist.Mobile.csproj -f net10.0-ios \
-            -p:RuntimeIdentifier=iossimulator-arm64 -p:EnableCodeSigning=false
+            -p:RuntimeIdentifier=iossimulator-arm64 -p:EnableCodeSigning=false \
+            '-p:ApplicationTitle=Novalist Fork' -p:ApplicationId=com.novalist.fork \
+            -p:ApplicationDisplayVersion=3.9.0 -p:ApplicationVersion=3090003
+      - name: Package the iOS simulator preview
+        run: |
+          set -euo pipefail
+          bundle=$(find Novalist.Mobile/bin/Debug/net10.0-ios/iossimulator-arm64 -name Novalist.Mobile.app -type d -print -quit)
+          test -n "$bundle"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")" = com.novalist.fork
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --keepParent "$bundle" "$RUNNER_TEMP/novalist-fork-ios-simulator-arm64.zip"
+          echo "NOVALIST_FORK_SIMULATOR_APP=$bundle" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: novalist-fork-ios-simulator-arm64
+          path: ${{ runner.temp }}/novalist-fork-ios-simulator-arm64.zip
+          if-no-files-found: error
       - name: Verify the app launches on an iOS simulator
         run: |
           set -euo pipefail
@@ -141,15 +160,15 @@ jobs:
           trap 'xcrun simctl shutdown "$device" || true' EXIT
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          bundle=$(find Novalist.Mobile/bin/Debug/net10.0-ios/iossimulator-arm64 -name Novalist.Mobile.app -type d -print -quit)
-          test -n "$bundle"
-          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")
-          codesign --force --deep --sign - "$bundle"
-          codesign --verify --deep "$bundle"
-          xcrun simctl install "$device" "$bundle"
-          if ! xcrun simctl launch "$device" "$id"; then
+          id=com.novalist.fork
+          xcrun simctl install "$device" "$NOVALIST_FORK_SIMULATOR_APP"
+          if ! launch=$(xcrun simctl launch "$device" "$id"); then
             xcrun simctl spawn "$device" log show --last 3m --predicate "eventMessage CONTAINS[c] \"$id\"" || true
             exit 1
           fi
+          echo "$launch"
           sleep 5
-          xcrun simctl spawn "$device" launchctl list | grep -F "$id"
+          xcrun simctl spawn "$device" launchctl list | awk -v pid="${launch##*: }" '
+            $1 == pid && $3 ~ /com[.]novalist[.]fork/ { found=1 }
+            END { exit !found }
+          '

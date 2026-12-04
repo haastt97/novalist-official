@@ -210,10 +210,16 @@ public sealed partial class HostServices
             prose = Core.Utilities.TextDiff.StripHtml(await _projectService.ReadSceneContentAsync(chapter, scene));
         }
 
-        var characters = await _entityService.LoadCharactersAsync();
-        var locations = await _entityService.LoadLocationsAsync();
-        var items = await _entityService.LoadItemsAsync();
-        var lore = await _entityService.LoadLoreAsync();
+        return await GetAiContextForProseAsync(_entityService, prose, explicitPicker);
+    }
+
+    internal static async Task<IReadOnlyList<Sdk.Services.AiContextEntryInfo>> GetAiContextForProseAsync(
+        IEntityService entityService, string prose, bool explicitPicker = false)
+    {
+        var characters = await entityService.LoadCharactersAsync();
+        var locations = await entityService.LoadLocationsAsync();
+        var items = await entityService.LoadItemsAsync();
+        var lore = await entityService.LoadLoreAsync();
 
         var all = new List<Core.Services.AiContextEntry>();
         all.AddRange(characters.Select(c => new Core.Services.AiContextEntry(
@@ -224,9 +230,9 @@ public sealed partial class HostServices
             i.Id, "item", i.Name, i.Ai, ContextSections(i.Description, i.Sections))));
         all.AddRange(lore.Select(lo => new Core.Services.AiContextEntry(
             lo.Id, "lore", lo.Name, lo.Ai, ContextSections(lo.Description, lo.Sections))));
-        foreach (var type in _entityService.GetCustomEntityTypes())
+        foreach (var type in entityService.GetCustomEntityTypes())
         {
-            var entities = await _entityService.LoadCustomEntitiesAsync(type.TypeKey);
+            var entities = await entityService.LoadCustomEntitiesAsync(type.TypeKey);
             all.AddRange(entities.Select(ce => new Core.Services.AiContextEntry(
                 ce.Id, type.TypeKey, ce.Name, ce.Ai, ce.Sections)));
         }

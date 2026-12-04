@@ -83,6 +83,22 @@ public partial class EntityServiceTests : IDisposable
         File.WriteAllText(path, JsonSerializer.Serialize(obj));
     }
 
+    [Fact]
+    public async Task ScopedReadsFilterDirectoriesAndEntriesBeforeLoadingThem()
+    {
+        WriteBookChar("local", "Local");
+        WriteBookChar("hidden", "Hidden");
+        WriteWbChar("world", "World");
+        var filteredBookFile = new EntityService(_project, path =>
+            Path.GetFileName(path) == "hidden.json" ? null : path);
+        var bookDirectory = Path.Combine(_bookRoot, _book.CharacterFolder);
+        var filteredBookDirectory = new EntityService(_project, path => path == bookDirectory ? null : path);
+
+        Assert.Equal("Local", Assert.Single(await filteredBookFile.LoadCharactersAsync()).Name);
+        Assert.Empty(await filteredBookDirectory.LoadCharactersAsync());
+        Assert.Equal(3, (await _sut.LoadCharactersAsync()).Count);
+    }
+
     // ── load / save / delete (generic helpers via Character) ──
 
     [Fact]

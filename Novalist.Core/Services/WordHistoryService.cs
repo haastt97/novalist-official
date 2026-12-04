@@ -42,7 +42,7 @@ public sealed partial class WordHistoryService : IWordHistoryService
         _projectService = projectService;
     }
 
-    private string? HistoryFilePath
+    internal string? HistoryFilePath
     {
         get
         {

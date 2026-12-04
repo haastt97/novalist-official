@@ -9,6 +9,10 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
     public Task<WritingCommitResult> CommitAsync(WritingCommitRequest request, CancellationToken ct = default)
         => RunCommitAsync(request, ct);
 
+    internal Task<WritingCommitResult> CommitWithSnapshotAsync(
+        WritingCommitRequest request, Func<Task> takeSnapshot, CancellationToken ct)
+        => RunCommitAsync(request, ct, committed => committed ? Task.CompletedTask : takeSnapshot(), requireSavedScenes: true);
+
     public Task<WritingCommitResult> ResolveConflictAsync(WritingConflictResolution resolution, CancellationToken ct = default)
     {
         var request = new WritingCommitRequest(resolution.TransactionId, resolution.ExpectedEpoch,
@@ -26,14 +30,15 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
         });
     }
 
-    private async Task<WritingCommitResult> RunCommitAsync(WritingCommitRequest request, CancellationToken ct, Func<bool, Task>? snapshots = null)
+    private async Task<WritingCommitResult> RunCommitAsync(WritingCommitRequest request, CancellationToken ct,
+        Func<bool, Task>? snapshots = null, bool requireSavedScenes = false)
     {
         var operationId = WritingOperationJournal.OperationId(request.TransactionId);
         try
         {
             return workspace.Coordinator is { } coordinator
-                ? await coordinator.RunWritingAsync(() => CommitCoreAsync(request, ct, snapshots), ct)
-                : await CommitCoreAsync(request, ct, snapshots);
+                ? await coordinator.RunWritingAsync(() => CommitCoreAsync(request, ct, snapshots, requireSavedScenes), ct)
+                : await CommitCoreAsync(request, ct, snapshots, requireSavedScenes);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or JsonException or TimeoutException or OperationCanceledException)
@@ -42,7 +47,8 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
         }
     }
 
-    private async Task<WritingCommitResult> CommitCoreAsync(WritingCommitRequest request, CancellationToken ct, Func<bool, Task>? snapshots)
+    private async Task<WritingCommitResult> CommitCoreAsync(WritingCommitRequest request, CancellationToken ct,
+        Func<bool, Task>? snapshots, bool requireSavedScenes)
     {
         if (request.ExpectedEpoch != (workspace.Coordinator?.Epoch ?? 0))
             return new("retryable", WritingOperationJournal.OperationId(request.TransactionId), ErrorCode: "writing.workspaceChanged");
@@ -60,6 +66,8 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
         await ValidateLocalScenesAsync(request, ct);
         var plan = await workspace.Projects.PlanWritingAsync(request, ct);
         if (plan.Conflicts.Length > 0) return new("conflict", Conflicts: plan.Conflicts);
+        if (requireSavedScenes && plan.Files.Any(file => file.Before is null))
+            return new("retryable", WritingOperationJournal.OperationId(request.TransactionId), ErrorCode: "writing.commitFailed");
         if (snapshots is not null) await snapshots(false);
         var files = plan.Files.ToList();
         if (plan.WordCounts.Length > 0) files.Add(await workspace.WordHistory.PlanWritingSavesAsync(plan.WordCounts));

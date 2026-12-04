@@ -2,7 +2,7 @@
 
 An independent fork of [Novalist](https://github.com/Novalist-Project/novalist-official) with CSV import and export for manual Timeline events and controls to add, rename, and remove timelines. The fork installs separately and does not use the upstream desktop updater.
 
-[Download the latest Novalist Fork release](https://github.com/haastt97/novalist-official/releases/latest)
+[Download the latest Novalist Fork release](https://github.com/haastt97/novalist-official/releases/latest) · [Download the latest official Novalist release](https://github.com/Novalist-Project/novalist-official/releases/latest)
 
 <p align="center">
   <img src="docs/manual/images/interface-overview.png" alt="Novalist" width="820" />
@@ -223,6 +223,8 @@ Novalist has a plugin architecture through the **Novalist SDK**. Extensions can 
 
 Extensions are .NET 10 class libraries loaded by the core process at runtime from the user extensions folder; their UI is delivered as sandboxed webviews. The bundled AI Assistant is the reference example, contributing the AI Chat, Character Chat, and Story Analysis panels. See the `Novalist.Sdk.Example` project for a working implementation.
 
+The upcoming [Manuscript MCP server](docs/manual/23-settings.md#manuscript-mcp-server) lets a connected local client read the saved draft and eligible Codex context. A separate setting grants scene edits.
+
 SDK 15 and new official extension releases require Novalist 3.6.0 or later. Earlier app versions can continue using older compatible extension releases. The desktop app bundles the .NET runtime.
 
 The Extensions view has a built-in **store**: browse the online extension gallery, read each extension's README and release notes, and install or update extensions in place (with download progress and a cancel option) without leaving the app. It can also check installed extensions for updates on startup.
@@ -235,9 +237,10 @@ The **Mac App Store edition has no extension feature** - no gallery, no installi
 
 ## Packages
 
-Get the Windows, macOS, and Linux installers from the [fork’s releases](https://github.com/haastt97/novalist-official/releases). Each release lists the available platforms and testing status; use `SHA256SUMS.txt` to verify its downloads.
+### Release tracks
 
-For the original project, use [upstream Novalist releases](https://github.com/Novalist-Project/novalist-official/releases). The distribution packages below are for upstream Novalist, not this fork.
+- **Official Novalist.** Download the parent project’s installers from the [upstream releases page](https://github.com/Novalist-Project/novalist-official/releases). The fork’s `main` and `dev` branches mirror upstream. The distribution packages below also track official Novalist.
+- **Novalist Fork.** Download fork-branded installers from the [fork’s releases page](https://github.com/haastt97/novalist-official/releases). The fork packages a tested commit from `fork-dev` and gives it a separate fork tag using the `v<version>-fork.<n>` convention. Release notes identify the upstream version, the fork changes, and the platforms covered by testing. Use `SHA256SUMS.txt` to verify the downloads. GitHub’s **Latest** label on the fork points to the stable fork release.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/novalist.svg)](https://repology.org/project/novalist/versions)
 

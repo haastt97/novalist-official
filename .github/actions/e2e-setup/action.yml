@@ -74,7 +74,7 @@ runs:
       run: npx playwright install --with-deps --only-shell chromium
 
     - name: Install isolated desktop credential service
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.build-app == 'true'
       shell: bash
       run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring libsecret-tools libglib2.0-bin
 

@@ -109,16 +109,21 @@ test('a delayed focus refresh cannot regress a newer save or its outline count',
 test('focus refresh updates Manuscript and preserves its unsaved edits on conflict', async () => {
   const h = await launchApp('nl-external-manuscript-')
   try {
-    const book = await seedBook(h, { One: ['Scene'] }, 'Spec', false)
+    const book = await seedBook(h, { One: ['Scene', 'Other scene'] }, 'Spec', false)
     await dismissTour(h.page)
     const { guid, scenes } = book.chapters[0]
     await h.rpc('scenes/write', [guid, scenes[0].id, '<p>Original text.</p>', 'Original text.'])
+    await h.rpc('scenes/write', [guid, scenes[1].id, '<p>Other scene.</p>', 'Other scene.'])
     await h.page.evaluate(() => window.novalistStores.shell.getState().setMainView('manuscript'))
     const prose = h.page.frameLocator('.editor-frame').locator(`[data-writing-scene="${scenes[0].id}"]`).first()
+    const otherProse = h.page.frameLocator('.editor-frame').locator(`[data-writing-scene="${scenes[1].id}"]`).first()
     await expect(prose).toHaveText('Original text.')
+    await expect(otherProse).toHaveText('Other scene.')
     const { projectPath } = await h.rpc<{ projectPath: string }>('project/getState')
-    const path = readdirSync(projectPath, { recursive: true }).map(path => join(projectPath, String(path)))
-      .find(path => path.endsWith('.novalist') && statSync(path).isFile())!
+    const paths = readdirSync(projectPath, { recursive: true }).filter(path => String(path).endsWith('.novalist'))
+      .map(path => join(projectPath, String(path))).filter(path => statSync(path).isFile())
+    const path = paths.find(path => readFileSync(path, 'utf8').includes(scenes[0].id))!
+    const otherPath = paths.find(path => readFileSync(path, 'utf8').includes(scenes[1].id))!
     writeFileSync(path, `<!--nv v=1 id=${scenes[0].id} -->\n<p>External manuscript edit.</p>`)
     await h.page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(prose).toHaveText('External manuscript edit.')
@@ -146,16 +151,20 @@ test('focus refresh updates Manuscript and preserves its unsaved edits on confli
     await h.page.getByRole('button', { name: 'Take all from disk', exact: true }).click()
     await h.page.locator('.scene-conflict-card .dialog-actions .danger').click()
     await expect(h.page.locator('.scene-conflict-pending')).toHaveText('Another external edit.')
+    writeFileSync(otherPath, `<!--nv v=1 id=${scenes[1].id} -->\n<p>你好世界</p>`)
     await h.page.getByRole('button', { name: 'Decide later', exact: true }).click()
     await expect(h.page.locator('.scene-conflict-card')).toHaveCount(0)
     await h.page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(h.page.locator('.scene-conflict-pending')).toHaveText('Another external edit.')
+    await expect(otherProse).toHaveText('Other scene.')
     await h.page.locator('.scene-conflict-card .dialog-actions .danger').click()
     await expect(h.page.locator('.scene-conflict-card')).toHaveCount(0)
     const requests = await h.page.evaluate(() => (window as unknown as { resolutionRequests: unknown[] }).resolutionRequests)
     expect(requests).toHaveLength(2)
     expect(requests[1]).toEqual(requests[0])
     await expect(prose).toHaveText('Another external edit.')
+    await expect(otherProse).toHaveText('你好世界')
+    await expect(h.page.locator('.binder-scene-words')).toHaveText(['3', '4'])
     await flushWriting(h.page)
     expect(readFileSync(path, 'utf8')).toContain('Another external edit.')
   } finally { await h.close() }

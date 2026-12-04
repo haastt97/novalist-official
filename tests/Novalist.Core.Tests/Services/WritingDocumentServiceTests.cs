@@ -45,6 +45,7 @@ public sealed class WritingDocumentServiceTests
         var document = await fixture.Reader.ResolveAsync(reference);
         File.Delete(document.Path);
         Assert.Equal("", (await fixture.Reader.ReadAsync(reference)).Html);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => fixture.Reader.ReadResolvedAsync(document, default, requireSaved: true));
         await fixture.Files.WriteTextAsync(document.Path, FileFrontMatter.Stamp("Foreign", "different"));
         await Assert.ThrowsAsync<IOException>(() => fixture.Reader.ReadAsync(reference));
         fixture.Projects.CloseProject();

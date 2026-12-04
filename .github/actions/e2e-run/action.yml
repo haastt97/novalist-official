@@ -1,5 +1,5 @@
 name: E2E run
-description: Run Playwright inside the isolated credential session, then report flaky tests and upload traces. Shared by CI and the stress workflow so both use one environment.
+description: Run Playwright, report flaky tests, and upload traces. Electron runs inside an isolated desktop credential session.
 inputs:
   playwright-args:
     description: Arguments passed to `npx playwright test` (a shard, spec files, repeat options).
@@ -10,15 +10,32 @@ inputs:
   artifact-name:
     description: Name of the uploaded trace artifact.
     required: true
+  desktop-session:
+    description: Start a virtual desktop and private credential store for Electron. Set to false for headless browser tests.
+    default: 'true'
 runs:
   using: composite
   steps:
-    - name: Run Playwright against the real app
+    - name: Run Playwright
       shell: bash
       working-directory: app
       env:
         E2E_ARGS: ${{ inputs.playwright-args }}
-      run: bash ../eng/run-e2e-session.sh npx playwright test $E2E_ARGS
+        E2E_DESKTOP_SESSION: ${{ inputs.desktop-session }}
+      run: |
+        case "$E2E_DESKTOP_SESSION:$E2E_ARGS" in
+          true:*)
+            bash ../eng/run-e2e-session.sh npx playwright test $E2E_ARGS
+            ;;
+          false:--project=writing-browser)
+            env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+              NOVALIST_E2E_ALLOW_DESKTOP=1 npx playwright test --project=writing-browser
+            ;;
+          *)
+            echo 'Only the writing-browser project can run without an isolated desktop session.' >&2
+            exit 2
+            ;;
+        esac
 
     - name: Flaky tests
       if: always()

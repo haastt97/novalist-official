@@ -10,8 +10,11 @@ internal sealed class HtmlSearchText
     private readonly List<Part> _parts = [];
     public string Text { get; }
 
-    public HtmlSearchText(string html)
+    public HtmlSearchText(string html, bool extendedBlockBoundaries = false)
     {
+        var blockBoundary = extendedBlockBoundaries
+            ? @"^</(?:p|div|h[1-6]|ul|ol|li|dl|dt|dd|blockquote|pre|table|thead|tbody|tfoot|tr|td|th|figure|figcaption)\s*>$|^<(?:br|hr)(?:\s|/?>)"
+            : @"^</(?:p|h[1-6]|li|blockquote|div)\s*>$|^<br(?:\s|/?>)";
         var visible = new StringBuilder();
         var ignoredDepth = 0;
         foreach (Match token in Regex.Matches(html, """<(?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|<""",
@@ -21,7 +24,7 @@ internal sealed class HtmlSearchText
             var markup = raw.StartsWith('<') && raw.Length > 1;
             var hidden = IsHidden(raw, markup, ref ignoredDepth);
             var text = hidden ? string.Empty : markup
-                ? Regex.IsMatch(raw, @"^</(?:p|h[1-6]|li|blockquote|div)\s*>$|^<br(?:\s|/?>)",
+                ? Regex.IsMatch(raw, blockBoundary,
                     RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2)) ? "\n" : string.Empty
                 : WebUtility.HtmlDecode(raw);
             _parts.Add(new Part(raw, text, visible.Length, markup));

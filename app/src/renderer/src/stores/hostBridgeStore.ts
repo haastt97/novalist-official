@@ -9,6 +9,7 @@ import { invalidateSceneContext } from '../shell/sceneContextData'
 import { registerWritingAnnotationNotifications } from './writingAnnotationNotifications'
 import { writingErrorMessage } from '../views/editor/writingError'
 import { invalidatePlanningMetadata } from './planningStore'
+import { refreshChangedWritingScene, type WritingContentNotice } from './externalSceneRefresh'
 
 /**
  * Bridges the backend extension host's imperative UI capabilities — toasts,
@@ -217,6 +218,15 @@ function registerProjectNotifications(): void {
         invalidatePlanningMetadata()
       })
       .catch(() => {})
+  })
+
+  rpc.onNotification('writing/contentChanged', (params) => {
+    const change = firstParam<WritingContentNotice | null>(params)
+    const project = useProjectStore.getState()
+    if (change?.workspaceId === project.projectPath && change.workspaceEpoch === project.workspaceEpoch) {
+      invalidateSceneContext()
+      void refreshChangedWritingScene(change).catch(() => {})
+    }
   })
 
   rpc.onNotification('importApi/changed', (params) => {

@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using ModelContextProtocol;
 using Nerdbank.Streams;
 using NSec.Cryptography;
 using NSubstitute;
+using Novalist.Backend.Mcp;
 using Novalist.Backend.Rpc;
 using Novalist.Backend.Tests.TestHelpers;
 using Novalist.Sync.Client;
@@ -62,6 +64,15 @@ public sealed class SharedScenePersistenceTests
             Assert.Equal(sessionId, read.Shared!.SessionId);
             Assert.Equal(item, read.Shared.ItemId);
             Assert.Equal(new byte[] { 1 }, read.Shared.State);
+            if (transition == "project/close")
+            {
+                using var gate = new SemaphoreSlim(1, 1);
+                using var mcp = new ManuscriptMcpScope(workspace, gate) { WriteEnabled = true };
+                var error = await Assert.ThrowsAsync<McpException>(() =>
+                    mcp.ReplaceSceneTextAsync(chapter.Guid, scene.Id, read.Hash, "1", "MCP edit", ct));
+                Assert.Contains("collaborative scene", error.Message);
+                Assert.Contains("<p>1</p>", await File.ReadAllTextAsync(path, ct));
+            }
             var manuscript = await desktop.InvokeAsync<JsonElement[]>("manuscript/get", "All");
             var shared = Assert.Single(manuscript).GetProperty("scenes")[0].GetProperty("shared");
             Assert.Equal(item, shared.GetProperty("itemId").GetGuid());

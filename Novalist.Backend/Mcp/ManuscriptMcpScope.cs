@@ -6,7 +6,7 @@ using Novalist.Core.Utilities;
 
 namespace Novalist.Backend.Mcp;
 
-internal sealed class ManuscriptMcpScope : IDisposable
+internal sealed partial class ManuscriptMcpScope : IDisposable
 {
     private readonly Workspace _workspace;
     private readonly SemaphoreSlim _workspaceGate;
@@ -20,6 +20,7 @@ internal sealed class ManuscriptMcpScope : IDisposable
     private readonly SceneDocumentReader _reader;
     private readonly EntityService _entities;
     private readonly CancellationTokenSource _stop = new();
+    private volatile bool _writeEnabled;
 
     public ManuscriptMcpScope(Workspace workspace, SemaphoreSlim workspaceGate)
     {
@@ -43,6 +44,7 @@ internal sealed class ManuscriptMcpScope : IDisposable
     }
 
     public CancellationToken Stopped { get; }
+    public bool WriteEnabled { get => _writeEnabled; set => _writeEnabled = value; }
     public string BookName => _workspace.Projects.ActiveBook!.Name;
     public string DraftName => _workspace.Projects.ActiveBook!.ActiveDraft!.Name;
 
@@ -68,12 +70,18 @@ internal sealed class ManuscriptMcpScope : IDisposable
             offset, limit)), ct);
 
     public Task<TextPage> ReadSceneAsync(string chapterId, string sceneId, int offset, int limit, CancellationToken ct) => RunAsync(
-        async token => Slice(await ReadProseAsync(chapterId, sceneId, token), offset, limit), ct);
+        async token =>
+        {
+            var (_, snapshot) = await ReadSceneDocumentAsync(chapterId, sceneId, token);
+            return Slice(SceneSearchText(TrackedChanges.Final(snapshot.Html)).Text.Trim('\n'), offset, limit)
+                with { SceneRevision = snapshot.Hash };
+        }, ct);
 
     public Task<TextPage> ReadCodexAsync(string chapterId, string sceneId, int offset, int limit, CancellationToken ct) => RunAsync(
         async token =>
         {
-            var prose = await ReadProseAsync(chapterId, sceneId, token);
+            var (_, snapshot) = await ReadSceneDocumentAsync(chapterId, sceneId, token);
+            var prose = PlainProse(snapshot.Html);
             // Use the same scene-scoped entries and section exclusions as AI Assistant.
             var entries = await Extensions.HostServices.GetAiContextForProseAsync(_entities, prose);
             return Slice(string.Join("\n\n", entries.Select(entry =>
@@ -90,7 +98,10 @@ internal sealed class ManuscriptMcpScope : IDisposable
             .Where(scene => !scene.Inactive && !scene.ExcludeFromExport && scene.ArchivedAt == null);
     }
 
-    private async Task<string> ReadProseAsync(string chapterId, string sceneId, CancellationToken ct)
+    private static string PlainProse(string html) => TextDiff.StripBlockHtml(html).Trim('\n');
+
+    private async Task<(ResolvedWritingScene Document, WritingSceneSnapshot Snapshot)> ReadSceneDocumentAsync(
+        string chapterId, string sceneId, CancellationToken ct)
     {
         if (!SharedScenes(chapterId).Any(scene => scene.Id == sceneId))
             throw new McpException("Scene unavailable. Use list_scenes for the current chapter.");
@@ -104,8 +115,7 @@ internal sealed class ManuscriptMcpScope : IDisposable
 
         try
         {
-            var snapshot = await _reader.ReadResolvedAsync(scene with { Path = path }, ct);
-            return TextDiff.StripBlockHtml(snapshot.Html).Trim('\n');
+            return (scene, await _reader.ReadResolvedAsync(scene with { Path = path }, ct));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -117,6 +127,8 @@ internal sealed class ManuscriptMcpScope : IDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, Stopped);
         await _workspaceGate.WaitAsync(linked.Token);
+        var lease = new WorkspaceGateLease(_workspaceGate);
+        using var context = WorkspaceRequestContext.Enter(null, lease);
         try
         {
             if (!Matches)
@@ -125,7 +137,11 @@ internal sealed class ManuscriptMcpScope : IDisposable
             linked.Token.ThrowIfCancellationRequested();
             return result;
         }
-        finally { _workspaceGate.Release(); }
+        finally
+        {
+            lease.Active = false;
+            lease.Yield();
+        }
     }
 
     private static ItemPage<T> Page<T>(IEnumerable<T> source, int offset, int limit)
@@ -157,5 +173,9 @@ internal sealed record BookInfo(string BookId, string Book, string DraftId, stri
 internal sealed record ChapterInfo(string Id, string Title);
 internal sealed record SceneInfo(string Id, string Title);
 internal sealed record ItemPage<T>(IReadOnlyList<T> Items, int? NextOffset);
-internal sealed record TextPage(string Text, int? NextOffset, string ContentHash);
+internal sealed record TextPage(string Text, int? NextOffset, string ContentHash)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SceneRevision { get; init; }
+}
 #endif

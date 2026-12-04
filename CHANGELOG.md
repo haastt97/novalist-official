@@ -23,7 +23,7 @@ could encounter in a previously released version.
 
 ### Added
 
-- **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations.
+- **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
 
 - **Timeline outlines** — import manual events from a CSV using the new Outline controls in the Timeline heading.
 - **Timeline management** — add or rename timelines from the heading. When removing a timeline, move its events to another timeline, delete them, or move them to a new **Orphaned** timeline.

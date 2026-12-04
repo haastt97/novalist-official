@@ -18,6 +18,10 @@ internal sealed class ManuscriptMcpRpc(LocalManuscriptMcp server, Workspace work
     [JsonRpcMethod("manuscriptMcp/status")]
     public ManuscriptMcpStatus Status() => server.Status();
 
+    [JsonRpcMethod("manuscriptMcp/setWriteAccess")]
+    public ManuscriptMcpStatus SetWriteAccess(string expectedUrl, bool enabled)
+        => server.SetWriteAccess(expectedUrl, enabled);
+
     [JsonRpcMethod("manuscriptMcp/connection")]
     public ManuscriptMcpConnection Connection() => server.Connection();
 

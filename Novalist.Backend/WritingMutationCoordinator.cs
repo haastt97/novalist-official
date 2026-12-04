@@ -9,6 +9,10 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
     public async Task<WritingCommitResult> CommitAsync(WritingCommitRequest request, CancellationToken ct = default)
         => await RunCommitAsync(request, ct);
 
+    internal Task<WritingCommitResult> CommitWithSnapshotAsync(
+        WritingCommitRequest request, Func<Task> takeSnapshot, CancellationToken ct)
+        => RunCommitAsync(request, ct, committed => committed ? Task.CompletedTask : takeSnapshot());
+
     public Task<WritingCommitResult> ResolveConflictAsync(WritingConflictResolution resolution, CancellationToken ct = default)
     {
         var request = new WritingCommitRequest(resolution.TransactionId, resolution.ExpectedEpoch,

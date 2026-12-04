@@ -4255,6 +4255,8 @@
     "status_noReply": "No reply"
   },
   "manuscriptMcp": {
+    "allowEdits": "Allow MCP clients to edit scenes",
+    "writeHint": "Connected clients can replace passages in this draft. Novalist saves a snapshot before each edit. Write access is off when sharing starts.",
     "title": "Manuscript MCP server",
     "hint": "Let a local AI client read saved manuscript text and eligible Codex entries. Sharing stops when you change the open project, book or draft.",
     "openDraft": "Open a book draft to start the read-only MCP server.",

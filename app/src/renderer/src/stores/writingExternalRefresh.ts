@@ -1,6 +1,6 @@
 import { getWritingRegistries, WritingContextError } from './writingDocuments'
 import type { WritingDiskConflict } from './writingDocuments'
-import type { WritingContext } from '../views/editor/writingTypes'
+import type { SceneRef, WritingContext } from '../views/editor/writingTypes'
 
 export function getPendingWritingResolution(context: Pick<WritingContext, 'workspaceId' | 'workspaceEpoch'>): WritingDiskConflict | null {
   for (const owner of getWritingRegistries(context)) {
@@ -16,11 +16,14 @@ export function getCurrentWritingConflict(conflict: WritingDiskConflict): Writin
   return owner?.getCurrentDiskConflict(conflict) ?? null
 }
 
-export async function refreshWritingOwners(context: Pick<WritingContext, 'workspaceId' | 'workspaceEpoch'>): Promise<WritingDiskConflict[]> {
+export async function refreshWritingOwners(context: Pick<WritingContext, 'workspaceId' | 'workspaceEpoch'>,
+  reference?: SceneRef): Promise<WritingDiskConflict[]> {
   const conflicts: WritingDiskConflict[] = []
   for (const owner of getWritingRegistries(context)) {
-    for (const snapshot of owner.capture()) {
-      if (snapshot.shared) continue
+    if (reference && (reference.bookId !== owner.context.bookId || reference.draftId !== owner.context.draftId)) continue
+    const snapshots = reference ? [owner.getSnapshot(reference)] : owner.capture()
+    for (const snapshot of snapshots) {
+      if (!snapshot || snapshot.shared) continue
       try {
         const result = await owner.refreshFromDisk(snapshot)
         if (result.status === 'conflict') conflicts.push(result.conflict)

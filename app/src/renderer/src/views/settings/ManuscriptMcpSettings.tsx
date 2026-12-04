@@ -8,6 +8,7 @@ interface Status {
   url: string | null
   book: string | null
   draft: string | null
+  writeEnabled: boolean
 }
 
 interface Connection {
@@ -41,13 +42,14 @@ function ManuscriptMcpControls({ canStart }: { canStart: boolean }): React.JSX.E
       })
     }
     refresh()
+    const statusChanged = rpc.onNotification('manuscriptMcp/statusChanged', refresh)
     const reconnect = rpc.onReconnected(() => {
       setStatus(null)
       setCopied(false)
       setError(null)
       refresh()
     })
-    return () => { current = false; reconnect() }
+    return () => { current = false; reconnect(); statusChanged() }
   }, [available])
 
   const toggle = async (): Promise<void> => {
@@ -60,6 +62,19 @@ function ManuscriptMcpControls({ canStart }: { canStart: boolean }): React.JSX.E
         ? await rpc.request<Status>('manuscriptMcp/stop')
         : await rpc.request<Status>('manuscriptMcp/start', [projectPath, activeBookId, activeDraftId])
       setStatus(next)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const setWriteAccess = async (enabled: boolean): Promise<void> => {
+    if (!status?.url) return
+    setBusy(true)
+    setError(null)
+    try {
+      setStatus(await rpc.request<Status>('manuscriptMcp/setWriteAccess', [status.url, enabled]))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -106,6 +121,18 @@ function ManuscriptMcpControls({ canStart }: { canStart: boolean }): React.JSX.E
       <div className="settings-hint" id="manuscript-mcp-hint">
         {t(!available ? 'manuscriptMcp.appStore' : canStart ? 'manuscriptMcp.hint' : 'manuscriptMcp.openDraft')}
       </div>
+      <label className="relationships-toggle">
+        <input
+          id="set-manuscript-mcp-write"
+          type="checkbox"
+          checked={status?.writeEnabled ?? false}
+          disabled={busy || !status?.running}
+          aria-describedby="manuscript-mcp-write-hint"
+          onChange={(event) => void setWriteAccess(event.target.checked)}
+        />
+        {t('manuscriptMcp.allowEdits')}
+      </label>
+      <div className="settings-hint" id="manuscript-mcp-write-hint">{t('manuscriptMcp.writeHint')}</div>
       {status?.running && (
         <>
           <div className="settings-hint">{t('manuscriptMcp.scope', { book: status.book, draft: status.draft })}</div>

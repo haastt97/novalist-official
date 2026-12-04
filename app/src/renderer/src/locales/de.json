@@ -4263,6 +4263,8 @@
     "status_noReply": "Keine Antwort"
   },
   "manuscriptMcp": {
+    "allowEdits": "MCP-Clients dürfen Szenen bearbeiten",
+    "writeHint": "Verbundene Clients können Textstellen in diesem Entwurf ersetzen. Novalist erstellt vor jeder Änderung eine Momentaufnahme. Beim Start der Freigabe ist der Schreibzugriff aus.",
     "title": "MCP-Server für Manuskripte",
     "hint": "Erlaubt einem lokalen KI-Client, gespeicherten Manuskripttext und freigegebene Kodex-Einträge zu lesen. Beim Wechsel des Projekts, Buchs oder Entwurfs endet die Freigabe.",
     "openDraft": "Öffne einen Buchentwurf, um den MCP-Server mit Lesezugriff zu starten.",

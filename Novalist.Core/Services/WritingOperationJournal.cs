@@ -14,9 +14,11 @@ public sealed class WritingOperationJournal
     public WritingOperationJournal(string projectRoot, IFileService files)
     {
         _root = Path.GetFullPath(projectRoot);
-        _directory = Path.Combine(_root, ".novalist", "writing-operations");
+        _directory = StorageDirectory(_root);
         _files = files;
     }
+
+    internal static string StorageDirectory(string root) => Path.Combine(root, ".novalist", "writing-operations");
 
     public async Task<WritingOperation?> FindAsync(string transactionId, string fingerprint)
     {

@@ -660,6 +660,10 @@ Use the direct desktop download for this feature on macOS. Open the draft you wa
 
 A connected client can list chapters and scenes, read saved scene prose, and read the Codex context eligible for that scene under the AI inclusion settings. Archived, inactive and export-excluded scenes are withheld. Reads reflect saved files. The client can send retrieved text to its configured model.
 
+Each sharing session starts with read access. Turn on **Allow MCP clients to edit scenes** to expose `replace_scene_text` to connected clients. Refresh the client's tool list if it caches tools. Turn the option off to revoke writes while keeping the same connection for reads.
+
+An edit replaces a unique, case-sensitive passage within a line. Use the `sceneRevision` returned by `read_scene`, and read the scene again after saving. An empty replacement deletes the passage. An empty original can start a blank scene. The server leaves the rest of the scene in place, saves a snapshot before the edit, and rejects edits to stale scenes, scenes with unsaved changes or pending suggestions, and collaborative scenes.
+
 The server starts off each time you open the app. Turn the setting off to stop sharing. Closing or changing the project, book or draft also stops it. If you enable it again, copy the new connection details.
 
 ## Narration

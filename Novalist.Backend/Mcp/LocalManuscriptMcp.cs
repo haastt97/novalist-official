@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Novalist.Backend.Mcp;
 
-internal sealed record ManuscriptMcpStatus(bool Running, string? Url = null, string? Book = null, string? Draft = null);
+internal sealed record ManuscriptMcpStatus(bool Running, string? Url = null, string? Book = null, string? Draft = null, bool WriteEnabled = false);
 internal sealed record ManuscriptMcpConnection(string Url, string Token);
 
 internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
@@ -68,7 +68,14 @@ internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
             {
                 Name = "novalist-manuscript",
                 Version = Novalist.Core.VersionInfo.Version
-            }).WithHttpTransport().WithTools<ManuscriptMcpTools>();
+            }).WithHttpTransport().WithTools<ManuscriptMcpTools>()
+            .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
+            {
+                var result = await next(context, ct);
+                if (!scope.WriteEnabled)
+                    result.Tools = result.Tools.Where(tool => tool.Name != ManuscriptMcpTools.ReplaceSceneTextName).ToArray();
+                return result;
+            }));
 
         var app = builder.Build();
         try
@@ -94,6 +101,7 @@ internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
             app.MapMcp("/mcp");
             await StartServer(app).ConfigureAwait(false);
             _session = new(app, scope, app.Urls.Single() + "/mcp", token);
+            _workspace.UiBridge.ManuscriptMcpStatusChanged();
             return Status();
         }
         catch
@@ -106,8 +114,18 @@ internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
     }
 
     public ManuscriptMcpStatus Status() => _session is { } session && session.Scope.Matches
-        ? new(true, session.Url, session.Scope.BookName, session.Scope.DraftName)
+        ? new(true, session.Url, session.Scope.BookName, session.Scope.DraftName, session.Scope.WriteEnabled)
         : new(false);
+
+    public ManuscriptMcpStatus SetWriteAccess(string expectedUrl, bool enabled)
+    {
+        if (_session is not { } session || session.Url != expectedUrl || !session.Scope.Matches)
+            throw new InvalidOperationException("The manuscript MCP connection changed. Start sharing the current draft before changing access.");
+
+        session.Scope.WriteEnabled = enabled;
+        _workspace.UiBridge.ManuscriptMcpStatusChanged();
+        return Status();
+    }
 
     public ManuscriptMcpConnection Connection() => _session is { } session && session.Scope.Matches
         ? new(session.Url, session.Token)
@@ -127,7 +145,11 @@ internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
         finally
         {
             try { await session.App.DisposeAsync().ConfigureAwait(false); }
-            finally { session.Scope.Dispose(); }
+            finally
+            {
+                session.Scope.Dispose();
+                _workspace.UiBridge.ManuscriptMcpStatusChanged();
+            }
         }
     }
 
@@ -135,6 +157,7 @@ internal sealed class LocalManuscriptMcp : IDisposable, IAsyncDisposable
 #else
     public Task<ManuscriptMcpStatus> StartAsync() => throw new PlatformNotSupportedException("Manuscript MCP is available on desktop.");
     public ManuscriptMcpStatus Status() => new(false);
+    public ManuscriptMcpStatus SetWriteAccess(string expectedUrl, bool enabled) => throw new PlatformNotSupportedException("Manuscript MCP is available on desktop.");
     public ManuscriptMcpConnection Connection() => throw new PlatformNotSupportedException("Manuscript MCP is available on desktop.");
     public Task StopIfScopeChangedAsync() => Task.CompletedTask;
     public Task StopAsync() => Task.CompletedTask;

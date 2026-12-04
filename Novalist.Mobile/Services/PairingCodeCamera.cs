@@ -28,7 +28,7 @@ internal static class PairingCodeCamera
         {
             await using var stream = await photo.OpenReadAsync().ConfigureAwait(false);
             var data = new byte[MaximumPhotoBytes + 1];
-            var length = await stream.ReadAtLeastAsync(data, data.Length, throwIfEndOfStream: false, ct)
+            var length = await stream.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false, cancellationToken: ct)
                 .ConfigureAwait(false);
             if (length > MaximumPhotoBytes)
                 throw new InvalidDataException("The camera image was too large to scan.");

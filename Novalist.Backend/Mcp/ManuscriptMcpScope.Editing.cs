@@ -52,20 +52,18 @@ internal sealed partial class ManuscriptMcpScope
         var scene = Path.Combine(_readDraftRoot, Path.GetRelativePath(_draftRoot, document.Path));
         var manifest = Path.Combine(_readDraftRoot, "scenes.json");
         var snapshotDirectory = Path.Combine(_readDraftRoot, document.Book.SnapshotFolder, document.Scene.Id);
-        if (!IsSafeWritePath(scene, _readDraftRoot) || !IsSafeWritePath(manifest, _readDraftRoot)
-            || !IsSafeWritePath(snapshotDirectory, _readDraftRoot))
+        if (!IsUnlinkedPath(scene, _readDraftRoot) || !IsUnlinkedPath(manifest, _readDraftRoot)
+            || !IsUnlinkedPath(snapshotDirectory, _readDraftRoot))
             throw new McpException("The scene or its draft storage is linked or outside the shared draft.");
 
         var history = Path.Combine(_readProjectRoot, Path.GetRelativePath(_projectRoot, _workspace.WordHistory.HistoryFilePath!));
-        if (!IsSafeWritePath(WritingOperationJournal.StorageDirectory(_readProjectRoot), _readProjectRoot)
-            || !IsSafeWritePath(history, _readProjectRoot))
+        if (!IsUnlinkedPath(WritingOperationJournal.StorageDirectory(_readProjectRoot), _readProjectRoot)
+            || !IsUnlinkedPath(history, _readProjectRoot))
             throw new McpException("The project's writing journal or word history is linked or outside the project.");
     }
 
-    private static bool IsSafeWritePath(string path, string root) => FolderImportService.IsSafeContainedPath(path, root,
-        static candidate => new FileInfo(candidate).LinkTarget is null ? null : string.Empty);
-
-    private static HtmlSearchText SceneSearchText(string html) => new(html, extendedBlockBoundaries: true);
+    private static HtmlSearchText SceneSearchText(string html)
+        => new(html, extendedBlockBoundaries: true, protectFootnotes: true);
 
     private static string EditProse(string html, string original, string replacement)
     {

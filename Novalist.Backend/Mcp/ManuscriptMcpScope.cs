@@ -39,7 +39,7 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
         _readProjectRoot = new DirectoryInfo(_projectRoot).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? _projectRoot;
         _readDraftRoot = Path.Combine(_readProjectRoot, Path.GetRelativePath(_projectRoot, _draftRoot));
         _reader = new(projects, workspace.FileService);
-        _entities = new(projects);
+        _entities = new(projects, ResolveCodexReadPath);
         Stopped = _stop.Token;
     }
 
@@ -108,20 +108,29 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
 
         var scene = await _reader.ResolveAsync(new(_bookId, _draftId, chapterId, sceneId), ct);
         var path = Path.Combine(_readDraftRoot, Path.GetRelativePath(_draftRoot, scene.Path));
-        if (!FolderImportService.IsSafeContainedPath(_readDraftRoot, _readProjectRoot,
-                static directory => new DirectoryInfo(directory).LinkTarget is null ? null : string.Empty)
-            || !FolderImportService.IsSafeContainedPath(path, _readDraftRoot))
-            throw new McpException("The scene file is outside the shared draft.");
+        if (!IsUnlinkedPath(_readDraftRoot, _readProjectRoot) || !IsUnlinkedPath(path, _readDraftRoot))
+            throw new McpException("The scene file is linked or outside the shared draft.");
 
         try
         {
-            return (scene, await _reader.ReadResolvedAsync(scene with { Path = path }, ct));
+            return (scene, await _reader.ReadResolvedAsync(scene with { Path = path }, ct, requireSaved: true));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             throw new McpException("The saved scene could not be read. Open it in Novalist and retry.");
         }
     }
+
+    private string? ResolveCodexReadPath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (IsUnlinkedPath(fullPath, _readProjectRoot)) return fullPath;
+        var resolved = Path.GetFullPath(Path.GetRelativePath(_projectRoot, fullPath), _readProjectRoot);
+        return IsUnlinkedPath(resolved, _readProjectRoot) ? resolved : null;
+    }
+
+    private static bool IsUnlinkedPath(string path, string root) => FolderImportService.IsSafeContainedPath(path, root,
+        static candidate => new FileInfo(candidate).LinkTarget is null ? null : string.Empty);
 
     private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {

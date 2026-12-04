@@ -25,6 +25,10 @@ could encounter in a previously released version.
 
 - **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
 
+### Fixed
+
+- Scene word counts now count adjacent list items separately when Novalist refreshes saved text from disk.
+
 ---
 
 ## [3.8.2] - 2026-12-04

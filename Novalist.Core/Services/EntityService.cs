@@ -8,16 +8,20 @@ public partial class EntityService : IEntityService
 {
     private readonly IProjectService _projectService;
     private readonly IFileService _files;
+    private readonly Func<string, string?>? _resolveReadPath;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true
     };
 
-    public EntityService(IProjectService projectService)
+    public EntityService(IProjectService projectService) : this(projectService, null) { }
+
+    internal EntityService(IProjectService projectService, Func<string, string?>? resolveReadPath)
     {
         _projectService = projectService;
         _files = ProjectFiles.For(projectService);
+        _resolveReadPath = resolveReadPath;
     }
 
     private string BookRoot => _projectService.ActiveBookRoot

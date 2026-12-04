@@ -101,8 +101,11 @@ public partial class EntityService
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = new List<T>();
-        if (!await _files.DirectoryExistsAsync(directory)) return result;
-        var paths = await _files.GetFilesAsync(directory, "*.json");
+        var pathToRead = _resolveReadPath == null ? directory : _resolveReadPath(directory);
+        if (pathToRead == null || !await _files.DirectoryExistsAsync(pathToRead)) return result;
+        var paths = await _files.GetFilesAsync(pathToRead, "*.json");
+        if (_resolveReadPath != null)
+            paths = paths.Select(_resolveReadPath).OfType<string>().ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         var texts = await FileReadBatch.ReadTextsAsync(_files, paths, cancellationToken);
         foreach (var path in paths)

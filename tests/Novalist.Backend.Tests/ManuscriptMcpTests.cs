@@ -107,6 +107,76 @@ public sealed class ManuscriptMcpTests : IDisposable
     }
 
     [Fact]
+    public async Task CodexReadsLocalBookAndWorldBibleRecordsAndSkipsLinkedStorage()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        var projects = workspace.Projects;
+        await projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var chapter = await projects.CreateChapterAsync("Chapter");
+        var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
+        var entities = new EntityService(projects);
+        await entities.SaveCharacterAsync(new() { Name = "Local character", Ai = AiInclusion.Always });
+        await entities.SaveCharacterAsync(new() { Name = "World character", Ai = AiInclusion.Always, IsWorldBible = true });
+        var linked = new CharacterData { Name = "Linked character", Ai = AiInclusion.Always };
+        var location = new LocationData { Name = "Linked location", Ai = AiInclusion.Always };
+        await entities.SaveCharacterAsync(linked);
+        await entities.SaveLocationAsync(location);
+
+        var characterFile = Path.Combine(projects.ActiveBookRoot!, projects.ActiveBook!.CharacterFolder, linked.Id + ".json");
+        var locationDirectory = Path.Combine(projects.ActiveBookRoot!, projects.ActiveBook.LocationFolder);
+        var otherFile = Path.Combine(_temp.Path, "other-character.json");
+        var otherDirectory = Path.Combine(_temp.Path, "other-locations");
+        File.Move(characterFile, otherFile);
+        Directory.Move(locationDirectory, otherDirectory);
+        File.CreateSymbolicLink(characterFile, otherFile);
+        Directory.CreateSymbolicLink(locationDirectory, otherDirectory);
+
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new ManuscriptMcpScope(workspace, gate);
+        using var deadline = new CancellationTokenSource(TestWait.Deadline);
+        var codex = await scope.ReadCodexAsync(chapter.Guid, scene.Id, 0, 4000, deadline.Token);
+
+        Assert.Contains("Local character", codex.Text);
+        Assert.Contains("World character", codex.Text);
+        Assert.DoesNotContain("Linked character", codex.Text);
+        Assert.DoesNotContain("Linked location", codex.Text);
+    }
+
+    [Fact]
+    public async Task ADeletedSceneFileIsUnavailableEvenWithTheRevisionOfABlankScene()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        var projects = workspace.Projects;
+        await projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var chapter = await projects.CreateChapterAsync("Chapter");
+        var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new ManuscriptMcpScope(workspace, gate) { WriteEnabled = true };
+        using var deadline = new CancellationTokenSource(TestWait.Deadline);
+        var ct = deadline.Token;
+        var blank = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
+        var file = projects.GetSceneFilePath(chapter, scene);
+        File.Delete(file);
+
+        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct));
+        await Assert.ThrowsAsync<McpException>(() => scope.ReplaceSceneTextAsync(chapter.Guid, scene.Id, blank.SceneRevision!, "", "New prose", ct));
+
+        // The commit must also fail if deletion occurs after the initial scene read.
+        var reference = new SceneRef(projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId!, chapter.Guid, scene.Id);
+        var request = new WritingCommitRequest(Guid.NewGuid().ToString("N"), 0,
+            [new(reference, 0, "", "<p>New prose</p>", blank.SceneRevision)], []);
+        var snapshotRequested = false;
+        var result = await new WritingMutationCoordinator(workspace).CommitWithSnapshotAsync(request, () =>
+        {
+            snapshotRequested = true;
+            return Task.CompletedTask;
+        }, ct);
+        Assert.Equal("retryable", result.Status);
+        Assert.False(snapshotRequested);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
     public async Task DesktopRpcRevokesConnectionOnDraftSwitchAndRestartUsesANewToken()
     {
         await using var workspace = new BackendHost(Path.Combine(_temp.Path, "settings"));
@@ -383,6 +453,22 @@ public sealed class ManuscriptMcpTests : IDisposable
         Assert.Equal("sea\nport", cells.Text);
         await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("seaport", "harbour", cells.SceneRevision));
         Assert.Equal(table, await projects.ReadSceneContentAsync(chapter, scene));
+
+        const string nested = "<ul><li>parent<ul><li>child</li></ul></li></ul>";
+        await projects.WriteSceneContentAsync(chapter, scene, nested);
+        var list = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
+        Assert.Equal("parent\nchild", list.Text);
+        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("parentchild", "new", list.SceneRevision));
+        Assert.Equal(nested, await projects.ReadSceneContentAsync(chapter, scene));
+
+        const string footnote = """<p>sea<sup class="nv-fn" data-fn-id="note">1</sup> port</p>""";
+        await projects.WriteSceneContentAsync(chapter, scene, footnote);
+        var annotated = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
+        Assert.Equal("sea\n port", annotated.Text);
+        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("sea1 port", "shore", annotated.SceneRevision));
+        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("sea port", "shore", annotated.SceneRevision));
+        await ReplaceAsync("sea", "ocean", annotated.SceneRevision);
+        Assert.Equal(footnote.Replace("sea", "ocean"), await projects.ReadSceneContentAsync(chapter, scene));
     }
 
     private static async Task<HttpStatusCode> ProbeAsync(HttpClient http, string? token = null,

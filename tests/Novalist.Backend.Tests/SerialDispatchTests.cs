@@ -99,6 +99,9 @@ public sealed class SerialDispatchTests : IDisposable
             return now;
         }
 
+        [JsonRpcMethod("writing/releaseStructure")]
+        public Task<int> ReleaseStructureAsync() => HeldSlowAsync();
+
         [JsonRpcMethod("spec/fail")]
         public static void Fail(string privateText)
             => throw new InvalidOperationException("Rejected: " + privateText);
@@ -172,6 +175,24 @@ public sealed class SerialDispatchTests : IDisposable
                 Assert.Equal(1, target.Peak);
             }
             finally { target.ReleaseHeldSlow.TrySetResult(); }
+        }
+    }
+
+    [Fact]
+    public async Task SlowStructuralCleanupDoesNotQueueSceneSaves()
+    {
+        var (client, target, server) = Pair(serial: true);
+        using (client)
+        using (server)
+        {
+            var cleanup = client.InvokeAsync<int>("writing/releaseStructure");
+            try
+            {
+                await target.HeldSlowEntered.Task.WaitAsync(TestWait.Deadline);
+                await client.InvokeAsync<int>("scenes/write").WaitAsync(TestWait.Deadline);
+            }
+            finally { target.ReleaseHeldSlow.TrySetResult(); }
+            await cleanup;
         }
     }
 
@@ -286,7 +307,7 @@ public sealed class SerialDispatchTests : IDisposable
                      // the whole backend with it rather than only itself.
                      "git/status",
                      "git/changedScenes",
-                     "export/formats", "export/tokens",
+                     "export/formats", "export/tokens", "writing/releaseStructure",
                      // Posts the scene to a language server and waits up to
                      // thirty seconds. Queued, one grammar check held every
                      // other screen in the app behind it.

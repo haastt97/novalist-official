@@ -6,8 +6,8 @@ namespace Novalist.Backend;
 
 public sealed class WritingMutationCoordinator(Workspace workspace)
 {
-    public async Task<WritingCommitResult> CommitAsync(WritingCommitRequest request, CancellationToken ct = default)
-        => await RunCommitAsync(request, ct);
+    public Task<WritingCommitResult> CommitAsync(WritingCommitRequest request, CancellationToken ct = default)
+        => RunCommitAsync(request, ct);
 
     public Task<WritingCommitResult> ResolveConflictAsync(WritingConflictResolution resolution, CancellationToken ct = default)
     {
@@ -63,8 +63,7 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
         if (snapshots is not null) await snapshots(false);
         var files = plan.Files.ToList();
         if (plan.WordCounts.Length > 0) files.Add(await workspace.WordHistory.PlanWritingSavesAsync(plan.WordCounts));
-        var operation = await journal.PrepareAsync(request.TransactionId, fingerprint, files, ct, plan.Hashes);
-        await journal.CommitAsync(operation, ct);
+        var operation = await journal.PrepareAndCommitAsync(request.TransactionId, fingerprint, files, ct, plan.Hashes);
         await ReloadAsync();
         if (snapshots is not null) await snapshots(true);
         foreach (var change in request.Changes)
@@ -73,7 +72,7 @@ public sealed class WritingMutationCoordinator(Workspace workspace)
             var (chapter, scene) = workspace.ResolveScene(change.Ref.ChapterGuid, change.Ref.SceneId);
             workspace.RaiseWritingSceneSaved(chapter, scene);
         }
-        return new("committed", operation.OperationId, plan.Hashes);
+        return new("committed", operation.OperationId, operation.Hashes);
     }
 
     private async Task ReloadAsync()

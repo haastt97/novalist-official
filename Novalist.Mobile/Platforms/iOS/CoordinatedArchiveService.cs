@@ -157,36 +157,36 @@ public sealed class CoordinatedArchiveService(IFileService files, string cacheDi
         return path;
     }
 
-    private static async Task CopyAsync(
-        IFileService sourceFiles,
-        string source,
-        IFileService targetFiles,
-        string destination,
-        IReadOnlyCollection<string> excluded,
-        CancellationToken cancellationToken = default)
+    private static Task CopyAsync(IFileService sourceFiles, string sourceRoot, IFileService targetFiles,
+        string destinationRoot, IReadOnlyCollection<string> excluded, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!await sourceFiles.DirectoryExistsAsync(source).ConfigureAwait(false))
-            throw new DirectoryNotFoundException("The source folder is unavailable.");
-        await targetFiles.CreateDirectoryAsync(destination).ConfigureAwait(false);
-        foreach (var file in await sourceFiles.GetFilesAsync(source).ConfigureAwait(false))
+        return CopyDirectoryAsync(sourceRoot, destinationRoot);
+
+        async Task CopyDirectoryAsync(string source, string destination)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Path.GetDirectoryName(file) != source) continue;
-            var name = Path.GetFileName(file);
-            if (name.StartsWith(".novalist-save-", StringComparison.OrdinalIgnoreCase)
-                && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
-            var bytes = await sourceFiles.ReadBytesAsync(file).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            await targetFiles.WriteBytesAsync(Path.Combine(destination, name), bytes).ConfigureAwait(false);
-        }
-        foreach (var directory in await sourceFiles.GetDirectoriesAsync(source).ConfigureAwait(false))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(directory);
-            if (excluded.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-            await CopyAsync(sourceFiles, directory, targetFiles, Path.Combine(destination, name), excluded, cancellationToken)
-                .ConfigureAwait(false);
+            if (!await sourceFiles.DirectoryExistsAsync(source).ConfigureAwait(false))
+                throw new DirectoryNotFoundException("The source folder is unavailable.");
+            await targetFiles.CreateDirectoryAsync(destination).ConfigureAwait(false);
+            foreach (var file in await sourceFiles.GetFilesAsync(source).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Path.GetDirectoryName(file) != source) continue;
+                var name = Path.GetFileName(file);
+                if (name.StartsWith(".novalist-save-", StringComparison.OrdinalIgnoreCase)
+                    && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+                var bytes = await sourceFiles.ReadBytesAsync(file).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                await targetFiles.WriteBytesAsync(Path.Combine(destination, name), bytes).ConfigureAwait(false);
+            }
+            foreach (var directory in await sourceFiles.GetDirectoriesAsync(source).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(directory);
+                if (ArchiveService.IsExcludedDirectory(sourceRoot, directory, excluded)) continue;
+                await CopyDirectoryAsync(directory, Path.Combine(destination, name))
+                    .ConfigureAwait(false);
+            }
         }
     }
 }

@@ -141,7 +141,7 @@ test('Issue #89: focus/visibility recent refresh is skipped while project open o
     '../stores/shellStore': { bindProjectLoadedReader() {}, useShellStore: select => select({ backendVersion: '1.0' }) },
     '../stores/uiScaleStore': {}, './paneWindowState': {}, '../rpc/client': {}, './bootstrap': {},
     './FirstRunTour': {}, './appUpdateActions': {}, '../stores/externalSceneRefresh': { refreshExternalScenes: async () => {} },
-    '../collaboration/steamInvitations': {}, '../stores/hostBridgeStore': {}
+    '../collaboration/steamInvitations': {}, '../stores/hostBridgeStore': {}, './sceneLinks': {}
   }, { window: windowTarget, document: documentTarget, setTimeout, clearTimeout })
   lifecycle.useRecentProjects()
 

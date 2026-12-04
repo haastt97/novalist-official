@@ -5,6 +5,8 @@ namespace Novalist.Core.Services;
 /// </summary>
 public interface IFileService
 {
+    /// <summary>True when project paths can be inspected through System.IO on this host.</summary>
+    bool UsesPhysicalPaths => false;
     Task<string> ReadTextAsync(string path);
     Task WriteTextAsync(string path, string content);
 

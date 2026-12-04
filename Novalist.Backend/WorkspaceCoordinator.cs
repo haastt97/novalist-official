@@ -72,10 +72,11 @@ internal sealed class WorkspaceCoordinator(Workspace workspace, SemaphoreSlim ga
             if (_transition?.Token == token) _transition.Applied.TrySetResult();
     }
 
-    internal void ClientClosed(string owner)
+    internal async Task ClientClosedAsync(string owner)
     {
         lock (_sync) _clients.Remove(owner);
         workspace.Editing.RemoveOwner(owner);
+        await workspace.ReleaseClosedWritingWindowAsync(owner);
     }
 
     internal async Task RunAsync(string reason, Func<Task> action)

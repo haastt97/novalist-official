@@ -218,45 +218,6 @@ public partial class ExportService
         await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
     }
 
-    private static async Task ExportToEditableMarkdownAsync(
-        List<ChapterExportContent> chapters, string outputPath)
-    {
-        var sb = new StringBuilder();
-        var notes = new List<string>();
-        foreach (var chapter in chapters.Where(c => !c.IsVolume))
-        {
-            sb.AppendLine("# " + EditableMarkdownTitle(chapter.Title));
-            sb.AppendLine();
-            foreach (var scene in chapter.Scenes)
-            {
-                sb.AppendLine("## " + EditableMarkdownTitle(scene.Title));
-                sb.AppendLine();
-                var firstNote = notes.Count;
-                var prose = new StringBuilder();
-                AppendMarkdownScene(prose, scene, notes);
-                foreach (var line in prose.ToString().ReplaceLineEndings("\n").Split('\n'))
-                {
-                    // Headings and ornament lines in prose are not manuscript boundaries.
-                    if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^#{1,6}\s|^\s*#\s*$|^\s*(\*\s*){3,}\s*$|^\s*-{3,}\s*$|^\s*_{3,}\s*$"))
-                        sb.Append('\\');
-                    sb.AppendLine(line);
-                }
-                for (var i = firstNote; i < notes.Count; i++)
-                    sb.AppendLine($"[^{i + 1}]: {notes[i].ReplaceLineEndings(" ")}");
-                if (notes.Count > firstNote) sb.AppendLine();
-            }
-        }
-        await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
-    }
-
-    private static string EditableMarkdownTitle(string title)
-    {
-        var encoded = System.Net.WebUtility.HtmlEncode(title)
-            .Replace("*", "&#42;").Replace("~", "&#126;")
-            .Replace("\r", "&#13;").Replace("\n", "&#10;");
-        return encoded.Length == 0 ? "&#32;" : encoded;
-    }
-
     private static void AppendMarkdownMatter(
         StringBuilder sb, MatterExportContent matter, List<string> footnoteDefs, bool pageBreakBefore)
     {
@@ -286,7 +247,8 @@ public partial class ExportService
     /// quote, a list item or an indented verse block to belong to it.
     /// </remarks>
     private static string SegmentsToMarkdown(
-        List<InlineSegment> segments, List<string>? footnoteDefs, string lineBreak)
+        List<InlineSegment> segments, List<string>? footnoteDefs, string lineBreak,
+        Func<string, string>? escape = null)
     {
         var sb = new StringBuilder();
         foreach (var seg in segments)
@@ -303,7 +265,8 @@ public partial class ExportService
                 sb.Append("[^").Append(footnoteDefs.Count).Append(']');
                 continue;
             }
-            var body = seg.Strike ? $"~~{seg.Text}~~" : seg.Text;
+            var body = escape?.Invoke(seg.Text) ?? seg.Text;
+            if (seg.Strike) body = $"~~{body}~~";
             if (seg.Bold && seg.Italic)
                 sb.Append($"***{body}***");
             else if (seg.Bold)

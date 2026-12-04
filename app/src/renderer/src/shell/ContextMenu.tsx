@@ -5,6 +5,7 @@ import { useMotionPresent } from './MotionPresence'
 const VIEWPORT_MARGIN = 8
 
 export interface ContextMenuItem {
+  command?: string
   label: string
   danger?: boolean
   onClick(): void
@@ -60,6 +61,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps): React.J
           key={`${index}-${item.label}`}
           className={`context-menu-item${item.danger ? ' danger' : ''}`}
           role="menuitem"
+          data-command={item.command}
           onClick={() => {
             onClose()
             item.onClick()

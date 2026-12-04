@@ -9,6 +9,7 @@ export function ExportChapterSelection({ model }: { model: ExportModel }): React
   } = model
   return (
     <>
+      {chaptersVisible && model.stageLoadFailed && <p role="status">{t('export.stageLoadFailed')}</p>}
       {chaptersVisible && stages.length > 0 && (
         <>
           <div className="inspector-label">{t('export.stageFilter')}</div>

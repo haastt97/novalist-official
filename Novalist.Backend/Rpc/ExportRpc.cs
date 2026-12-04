@@ -136,11 +136,13 @@ public sealed class ExportRpc
         string[] selectedChapterGuids,
         string? presetId = null,
         string[]? includedStages = null,
-        string[]? includedBookIds = null)
+        string[]? includedBookIds = null,
+        string? format = null)
     {
         var service = new ExportService(_workspace.Projects);
         var preview = await service.PreviewAsync(new ExportOptions
         {
+            Format = Enum.TryParse<ExportFormat>(format, out var parsedFormat) ? parsedFormat : ExportFormat.Epub,
             PresetId = presetId,
             CustomPresets = [.. _workspace.Projects.ActiveBook?.ExportPresets ?? []],
             SelectedChapterGuids = selectedChapterGuids.ToList(),

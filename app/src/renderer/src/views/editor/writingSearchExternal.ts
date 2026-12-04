@@ -1,5 +1,6 @@
 import { rpc } from '../../rpc/client'
 import { useProjectStore } from '../../stores/projectStore'
+import { createWritingTransactionStream } from '../../stores/writingDocuments'
 import { recordExternalWritingTransaction } from '../../stores/writingHistory'
 import { prepareSharedWritingGroup, type PreparedSharedWritingGroup } from '../../collaboration/sharedWritingGroup'
 import { getSharedWritingSession } from '../../collaboration/sharedWritingSessions'
@@ -19,6 +20,7 @@ interface ReplacementReceipt {
   shared?: PreparedSharedWritingGroup
 }
 let pending: ReplacementReceipt | null = null
+const nextReplacementTransaction = createWritingTransactionStream('search')
 
 export function hasPendingWritingReplacement(): boolean { return pending?.action === 'replace' }
 
@@ -99,7 +101,7 @@ async function replay(context: WritingContext, original: SceneChange[], shared: 
           expectedRevision: snapshot.revision, expectedHash: snapshot.hash }
       })
       if (shared) await (redo ? shared.prepareRedo() : shared.prepareUndo())
-      pending = { context, lease, changes, shared, historyId, action: redo ? 'redo' : 'undo', count: 0, request: { transactionId: crypto.randomUUID(), expectedEpoch: context.workspaceEpoch,
+      pending = { context, lease, changes, shared, historyId, action: redo ? 'redo' : 'undo', count: 0, request: { transactionId: await nextReplacementTransaction(), expectedEpoch: context.workspaceEpoch,
         changes: externalCommitChanges(lease, changes), annotationChanges: [] } }
     } catch (error) { await desktop().finish(lease.token); throw error }
     await publish(pending)
@@ -127,7 +129,7 @@ export async function replaceWritingAcrossWindows(context: WritingContext, resul
       })
       if (sharedChanges.length) shared = await prepareSharedWritingGroup(crypto.randomUUID(), sharedChanges)
       const changes = prepared.filter(change => !snapshots.get(searchRefKey(change.ref))?.shared)
-      const historyId = crypto.randomUUID()
+      const historyId = await nextReplacementTransaction()
       pending = { context, lease, changes, shared, historyId, action: 'replace', count: matches.length, request: { transactionId: historyId, expectedEpoch: context.workspaceEpoch,
         changes: externalCommitChanges(lease, changes), annotationChanges: [] } }
     } catch (error) { shared?.dispose(); await desktop().finish(lease.token); throw error }

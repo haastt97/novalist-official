@@ -74,6 +74,26 @@ test('rebinding the other book updates the initiating book history and workspace
   disposeWritingHistories(context.workspaceId)
 })
 
+test('a new edit releases only the abandoned structural redo branch', async () => {
+  const owner = registry(1, 'Original')
+  await owner.read(ref)
+  const released = []
+  for (const id of ['older', 'latest']) {
+    recordExternalWritingTransaction(owner, { ...transaction(owner, '', ''), changes: [] }, {
+      undo: async () => ({ status: 'applied' }), redo: async () => ({ status: 'applied' }), dispose: () => released.push(id)
+    })
+  }
+  const history = getWritingHistory(owner)
+  assert.equal((await history.undo()).status, 'applied')
+  assert.deepEqual(released, [])
+  acceptWritingTransaction(owner, transaction(owner, 'Original', 'New edit'))
+  assert.deepEqual(released, ['latest'])
+  assert.equal((await history.redo()).status, 'blocked')
+  await owner.close()
+  disposeWritingHistories(context.workspaceId)
+  assert.deepEqual(released, ['latest', 'older'])
+})
+
 test('dialog undo only replays the confirmed entry, including when another undo is queued', async () => {
   const owner = registry(1, 'Tornado')
   await owner.read(ref)

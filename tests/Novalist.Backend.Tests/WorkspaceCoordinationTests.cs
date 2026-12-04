@@ -129,7 +129,7 @@ public sealed class WorkspaceCoordinationTests
         Assert.Throws<InvalidOperationException>(() => coordinator.Validate(new("2", 0, null), "scenes/write"));
         coordinator.Validate(new("0", 0, null), "workspace/snapshot");
         Assert.Throws<InvalidOperationException>(() => coordinator.Validate(owner, "workspace/snapshot"));
-        coordinator.ClientClosed("1");
+        await coordinator.ClientClosedAsync("1");
         Assert.Equal(1, gate.CurrentCount);
     }
 

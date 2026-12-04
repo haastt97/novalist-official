@@ -129,7 +129,7 @@ function useExportOptions(exportScope: string) {
   }, [exportScope])
 
   const isData = content === 'data' || content === 'report'
-  const isEditableMarkdown = format === 'EditableMarkdown'
+  const usesLayout = !isData && format !== 'EditableMarkdown'
   const chaptersVisible = content !== 'codex'
   const activePreset = presets.find((preset) => preset.id === presetId)
   return {
@@ -138,8 +138,25 @@ function useExportOptions(exportScope: string) {
     includeTitlePage, setIncludeTitlePage, includeCover, setIncludeCover, ...useCoverAltText(exportScope),
     forReaders, setForReaders, tocDepth, setTocDepth, tocTitle, setTocTitle,
     referenceDoc, setReferenceDoc, retailers, retailerKey, setRetailerKey,
-    reviewOpen, setReviewOpen, isData, isEditableMarkdown, chaptersVisible, activePreset
+    reviewOpen, setReviewOpen, isData, usesLayout, chaptersVisible, activePreset
   }
+}
+
+function useExportStages(exportScope: string) {
+  const ready = useProjectStore(s => s.isLoaded && !s.workspaceBusy)
+  const stages = useStageStore(s => s.stages)
+  const [result, setResult] = useState<{ scope: string; success: boolean } | null>(null)
+  useEffect(() => {
+    if (!ready) return
+    let active = true
+    void useStageStore.getState().load().then(
+      () => { if (active) setResult({ scope: exportScope, success: true }) },
+      () => { if (active) setResult({ scope: exportScope, success: false }) }
+    )
+    return () => { active = false }
+  }, [ready, exportScope])
+  const current = ready && result?.scope === exportScope
+  return { stages: current && result.success ? stages : [], stageLoadFailed: current && !result.success }
 }
 
 function useExportSelection(options: ReturnType<typeof useExportOptions>, exportScope: string) {
@@ -147,28 +164,19 @@ function useExportSelection(options: ReturnType<typeof useExportOptions>, export
   const chapters = useProjectStore((s) => s.chapters)
   const pendingChapter = useShellStore((s) => s.pendingExportChapter)
   const bookScope = useBookScope()
-  const projectPath = useProjectStore((s) => s.projectPath)
-  const workspaceBusy = useProjectStore((s) => s.workspaceBusy)
   const books = useProjectStore((s) => s.books)
   const activeBookId = useProjectStore((s) => s.activeBookId)
   const otherBooks = books.filter((b) => b.id !== activeBookId)
   const [stageFilter, setStageFilter] = useState<Set<string>>(new Set())
-  const stages = useStageStore((st) => st.stages)
+  const stageOptions = useExportStages(exportScope)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [initializedScope, setInitializedScope] = useState<string | null>(null)
   const [extraBooks, setExtraBooks] = useState<Set<string>>(new Set())
 
-  useEffect(() => {
-    if (projectPath && !workspaceBusy) void useStageStore.getState().load().catch(() => { })
-  }, [bookScope, projectPath, workspaceBusy])
-
-  useEffect(() => {
-    setStageFilter((filter) => filter.size === 0 ? filter : new Set())
-  }, [bookScope])
-
   // Clear cross-book selection whenever the active project/book/draft/workspace changes.
   useEffect(() => {
     setExtraBooks(new Set())
+    setStageFilter(new Set())
   }, [exportScope])
 
   // A binder action selects just that chapter, even when Export is already open.
@@ -217,7 +225,7 @@ function useExportSelection(options: ReturnType<typeof useExportOptions>, export
   }
 
   return {
-    chapters, otherBooks, stageFilter, setStageFilter, stages,
+    chapters, otherBooks, stageFilter, setStageFilter, ...stageOptions,
     selected, setSelected, extraBooks, setExtraBooks, toggle
   }
 }
@@ -311,7 +319,7 @@ type ExportInputs = ReturnType<typeof useExportOptions>
   & ReturnType<typeof useExportEntities>
 
 function useExportPreview(model: ExportInputs, exportScope: string) {
-  const { chaptersVisible, isData, selected, presetId, stageFilter, extraBooks } = model
+  const { chaptersVisible, isData, selected, presetId, stageFilter, extraBooks, format } = model
   const [preview, setPreview] = useState<PreviewDto | null>(null)
   // What the current selection would actually produce. Recomputed whenever a
   // choice that changes it changes, including box-set volumes and book switches.
@@ -325,7 +333,7 @@ function useExportPreview(model: ExportInputs, exportScope: string) {
     let current = true
     const includedBooks = extraBooks.size > 0 ? [...extraBooks] : null
     void rpc
-      .request<PreviewDto>('export/preview', [[...selected], presetId, [...stageFilter], includedBooks])
+      .request<PreviewDto>('export/preview', [[...selected], presetId, [...stageFilter], includedBooks, format])
       .then((result) => {
         if (current) setPreview(result)
       })
@@ -335,7 +343,7 @@ function useExportPreview(model: ExportInputs, exportScope: string) {
     return () => {
       current = false
     }
-  }, [chaptersVisible, isData, selected, presetId, stageFilter, extraBooks, exportScope])
+  }, [chaptersVisible, isData, selected, presetId, stageFilter, extraBooks, format, exportScope])
 
   return preview
 }
@@ -402,7 +410,7 @@ function useExportRun(model: ExportInputs) {
     } finally {
       if (output && window.novalist.releaseExport) {
         // A cleanup error must not change the result of a completed share.
-        await window.novalist.releaseExport(output).catch(() => { })
+        await window.novalist.releaseExport(output).catch(() => {})
       }
       setBusy(false)
     }

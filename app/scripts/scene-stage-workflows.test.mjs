@@ -6,6 +6,8 @@ import { transformSync } from 'esbuild'
 import { create } from 'zustand'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { JSDOM } from 'jsdom'
 import * as React from 'react'
 import * as jsx from 'react/jsx-runtime'
 import * as icons from 'lucide-react'
@@ -48,6 +50,51 @@ test('ordinary writing filters offer scene stages without a second chapter-statu
   assert.match(html, /filters.stage/)
   assert.doesNotMatch(html, /filters.status/)
   assert.doesNotMatch(html, /value="FirstDraft"/)
+})
+
+test('opening Export directly shows the stages of the current book', async t => {
+  const dom = new JSDOM('<div id="root"></div>')
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  t.after(async () => {
+    await React.act(() => root.unmount())
+    dom.window.close()
+    delete globalThis.window
+    delete globalThis.document
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+  })
+  const project = create(() => ({ isLoaded: true, projectPath: '/project', activeBookId: 'book', books: [], chapters: [] }))
+  const bookStore = { useProjectStore: project, useBookScope: () => project(s => s.activeBookId) }
+  const stageStore = create(set => ({
+    stages: [],
+    load: async () => set({ stages: project.getState().activeBookId === 'book'
+      ? [{ key: 'draft', label: 'First draft' }]
+      : [{ key: 'revision', label: 'In revision' }] })
+  }))
+  const { useExportModel } = component('views/export/useExportModel.ts', {
+    '../../rpc/client': { rpc: { request: async () => [] } },
+    '../../stores/projectStore': bookStore,
+    '../../stores/shellStore': { useShellStore: create(() => ({})) },
+    '../../stores/stageStore': { useStageStore: stageStore },
+    '../../stores/pendingWrites': {},
+    './exportTypes': component('views/export/exportTypes.ts')
+  })
+  const { ExportChapterSelection } = component('views/export/ExportSelection.tsx')
+  function Export() {
+    return createElement(ExportChapterSelection, { model: useExportModel() })
+  }
+  await React.act(async () => { root.render(createElement(Export)) })
+  const checkbox = label => Array.from(document.querySelectorAll('label'))
+    .find(element => element.textContent === label)?.querySelector('input')
+  assert.ok(checkbox('First draft'))
+  await React.act(async () => { checkbox('First draft').click() })
+  assert.ok(checkbox('First draft').checked)
+  await React.act(async () => { project.setState({ activeBookId: 'second' }) })
+  assert.equal(checkbox('First draft'), undefined)
+  assert.ok(checkbox('In revision'))
+  assert.ok(checkbox('export.stageFilterAll').checked)
 })
 
 test('an old preset exposes its chapter restriction without offering a new chapter-status picker', () => {

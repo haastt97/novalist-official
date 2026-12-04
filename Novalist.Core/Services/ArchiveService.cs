@@ -17,10 +17,6 @@ public sealed class ArchiveService : IArchiveService
         string destinationZipPath,
         IReadOnlyCollection<string> excludedDirectoryNames)
     {
-        var excluded = new HashSet<string>(
-            excludedDirectoryNames ?? Array.Empty<string>(),
-            StringComparer.OrdinalIgnoreCase);
-
         var parent = Path.GetDirectoryName(destinationZipPath);
         if (!string.IsNullOrEmpty(parent))
             Directory.CreateDirectory(parent);
@@ -31,7 +27,7 @@ public sealed class ArchiveService : IArchiveService
         {
             using (var zip = ZipFile.Open(temporary, ZipArchiveMode.Create))
             {
-                foreach (var file in EnumerateFiles(sourceDirectory, excluded))
+                foreach (var file in EnumerateFiles(sourceDirectory, sourceDirectory, excludedDirectoryNames ?? []))
                 {
                     var relative = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
                     await FileService.RunWithFileGateAsync(file, async () =>
@@ -188,7 +184,14 @@ public sealed class ArchiveService : IArchiveService
         }
     }
 
-    private static IEnumerable<string> EnumerateFiles(string current, HashSet<string> excluded)
+    public static bool IsExcludedDirectory(string root, string directory, IReadOnlyCollection<string> exclusions)
+    {
+        if (exclusions.Contains(Path.GetFileName(directory), StringComparer.OrdinalIgnoreCase)) return true;
+        var relative = Path.GetRelativePath(root, directory).Replace(Path.DirectorySeparatorChar, '/');
+        return exclusions.Contains(relative, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<string> EnumerateFiles(string root, string current, IReadOnlyCollection<string> excluded)
     {
         if (new DirectoryInfo(current).LinkTarget != null)
             throw new IOException("Cannot back up linked project folders.");
@@ -203,11 +206,10 @@ public sealed class ArchiveService : IArchiveService
 
         foreach (var dir in Directory.EnumerateDirectories(current))
         {
-            var name = Path.GetFileName(dir);
-            if (excluded.Contains(name))
+            if (IsExcludedDirectory(root, dir, excluded))
                 continue;
 
-            foreach (var file in EnumerateFiles(dir, excluded))
+            foreach (var file in EnumerateFiles(root, dir, excluded))
                 yield return file;
         }
     }

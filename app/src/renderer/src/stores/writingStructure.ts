@@ -4,6 +4,8 @@ import i18n from '../i18n'
 import { hasWorkspaceDialogDraft, revealWorkspaceDialogDraft } from '../shell/useWorkspaceDialogGuard'
 import { useProjectStore } from './projectStore'
 import { flushPendingWrites } from './pendingWrites'
+import { discardWritingStructure } from './writingStructureRelease'
+import { createWritingTransactionStream } from './writingDocuments'
 import { recordExternalWritingTransaction } from './writingHistory'
 import { prepareSharedWritingStructure, type PreparedSharedWritingStructure } from '../collaboration/sharedWritingStructure'
 import type { StructureCommand, StructureRequest, StructureResult } from '../views/editor/writingStructureTypes'
@@ -21,6 +23,14 @@ interface StructureStatus {
   error: string | null
 }
 export const useWritingStructureStatus = create<StructureStatus>(() => ({ pending: null, busy: false, error: null }))
+const nextStructureTransaction = createWritingTransactionStream('structure')
+
+function releaseStructure(pending: PendingStructure): void {
+  const projectPath = pending.context.workspaceId
+  const transactionId = pending.request.transactionId
+  pending.shared?.dispose()
+  discardWritingStructure(projectPath, transactionId)
+}
 
 function currentRegistry(context?: WritingContext) {
   const state = useProjectStore.getState()
@@ -66,7 +76,7 @@ function recordStructure(pending: PendingStructure, result: Extract<StructureRes
   }
   recordExternalWritingTransaction(owner, { id: result.operationId, context: owner.context, origin: 'writing-structure', kind: 'structure',
     changes: [], annotationChanges: [], beforeSelection: pending.beforeSelection, afterSelection }, {
-    refs, undo: () => inverse('undo'), redo: () => inverse('redo'), dispose: () => pending.shared?.dispose()
+    refs, undo: () => inverse('undo'), redo: () => inverse('redo'), dispose: () => releaseStructure(pending)
   })
 }
 
@@ -123,10 +133,11 @@ async function prepareStructure(command: StructureCommand, beforeSelection: Writ
     if (!snapshot.shared && snapshot.html !== command.sourceHtml) throw new Error('writing.structureConflict')
     preparedCommand = { ...command, expectedHash: snapshot.hash }
   }
+  const transactionId = await nextStructureTransaction()
   const shared = await prepareSharedWritingStructure(preparedCommand, registry)
   if (shared && (preparedCommand.kind === 'splitScene' || preparedCommand.kind === 'splitChapter')) preparedCommand = { ...preparedCommand, expectedHash: shared.expectedHash, sharedSplit: shared.sharedSplit }
   return { context: registry.context, shared, beforeSelection,
-    request: { transactionId: crypto.randomUUID(), expectedEpoch: registry.context.workspaceEpoch, bookId: registry.context.bookId,
+    request: { transactionId, expectedEpoch: registry.context.workspaceEpoch, bookId: registry.context.bookId,
       draftId: registry.context.draftId, command: preparedCommand } }
 }
 
@@ -138,6 +149,6 @@ export async function retryWritingStructure(): Promise<void> {
 export function clearPendingStructure(): void {
   const { pending, busy } = useWritingStructureStatus.getState()
   if (busy) return
-  pending?.shared?.dispose()
+  if (pending) releaseStructure(pending)
   useWritingStructureStatus.setState({ pending: null, error: null })
 }

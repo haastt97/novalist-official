@@ -259,6 +259,7 @@ test('project replacement publishes one commit across real remote owners and und
       return { status: 'committed', hashes, operationId: 'operation' }
     }
   const external = loadRendererSource('src/views/editor/writingSearchExternal.ts', {
+    '../../stores/writingDocuments': { createWritingTransactionStream: () => () => crypto.randomUUID() },
     '../../rpc/client': { rpc: { request: requestRpc } },
     '../../stores/projectStore': { useProjectStore: { getState: () => ({ projectPath: context.workspaceId, workspaceEpoch: context.workspaceEpoch, getWritingRegistry: () => registries[0] }) } },
     '../../stores/writingHistory': { recordExternalWritingTransaction: (_owner, _transaction, callbacks) => { history = callbacks } },

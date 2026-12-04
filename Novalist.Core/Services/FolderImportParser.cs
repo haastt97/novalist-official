@@ -168,25 +168,6 @@ internal sealed partial class FolderImportParser(FolderImportSchema schema)
     [GeneratedRegex(@"(?<!\\)\|")]
     private static partial Regex TableCells();
 
-    internal string? SuggestedTarget(string text)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'), new JsonDocumentOptions { MaxDepth = 32 });
-            if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("target", out var property)
-                || property.ValueKind != JsonValueKind.String) return null;
-            var target = property.GetString();
-            if (target == null || !schema.Targets.Contains(target)) return null;
-            ParseJson(text, target);
-            return target;
-        }
-        catch (Exception exception) when (exception is JsonException or FormatException)
-        {
-            return null;
-        }
-    }
-
     public ParsedFolderImport Parse(string relative, string text, string target)
     {
         if (Path.GetExtension(relative).Equals(".json", StringComparison.OrdinalIgnoreCase)) return ParseJson(text, target);
@@ -248,34 +229,47 @@ internal sealed partial class FolderImportParser(FolderImportSchema schema)
         };
     }
 
-    private ParsedFolderImport ParseJson(string text, string target)
+    private readonly Dictionary<string, JsonObject> _documentSchemas = new(StringComparer.Ordinal);
+
+    private (JsonObject Document, JsonObject Data, string Title, ImportDefinition Definition)? ReadValidDocument(
+        string text, string? target = null)
     {
-        JsonObject document;
         try
         {
-            using var parsed = JsonDocument.Parse(text.TrimStart('\uFEFF'), new JsonDocumentOptions { MaxDepth = 32 });
-            document = JsonNode.Parse(parsed.RootElement.GetRawText()) as JsonObject ?? throw new FormatException();
-            // JsonObject detects duplicate keys when materialised; validate every
-            // nested object too rather than silently accepting last-key wins.
-            RejectDuplicates(parsed.RootElement);
+            if (JsonNode.Parse(text.TrimStart('\uFEFF'), documentOptions: new JsonDocumentOptions
+            {
+                MaxDepth = 32, AllowDuplicateProperties = false
+            }) is not JsonObject document) return null;
+            if (document["target"] is not JsonValue value || !value.TryGetValue<string>(out var declared)
+                || target != null && target != declared || !schema.Targets.Contains(declared, StringComparer.Ordinal)) return null;
+            var titleKey = declared is "scene" or "research" ? "title" : "name";
+            if (document["data"] is not JsonObject data || data[titleKey] is not JsonValue title
+                || !title.TryGetValue<string>(out var titleText)) return null;
+            var definition = schema.Definition(declared);
+            if (!_documentSchemas.TryGetValue(declared, out var documentSchema))
+                _documentSchemas[declared] = documentSchema = schema.DocumentSchema(definition);
+            return FolderImportSchema.Accepts(documentSchema, document) ? (document, data, titleText, definition) : null;
         }
-        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or ArgumentException)
         {
-            throw new FormatException("Invalid Novalist import JSON.");
+            // JSON string values can report invalid Unicode only when the schema reads them.
+            return null;
         }
-        var definition = schema.Definition(target);
-        if (!FolderImportSchema.Accepts(schema.DocumentSchema(definition), document)
-            || document["data"] is not JsonObject data
-            || data[target is "scene" or "research" ? "title" : "name"] is not JsonValue title
-            || !title.TryGetValue<string>(out var titleText))
-            throw new FormatException("The JSON does not match this target's import schema.");
+    }
+
+    internal string? SuggestedTarget(string text) => ReadValidDocument(text)?.Definition.Target;
+
+    private ParsedFolderImport ParseJson(string text, string target)
+    {
+        var (document, data, title, definition) = ReadValidDocument(text, target)
+            ?? throw new FormatException("The JSON does not match this target's import schema.");
         var raw = new List<RawField>();
         Collect(new JsonObject(data.Where(pair => pair.Key != "images").Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone()))), raw);
         var values = Bind(raw, definition, explicitKeys: true);
         return new ParsedFolderImport
         {
             Definition = definition,
-            Title = titleText,
+            Title = title,
             Content = document["content"]?.GetValue<string>() ?? string.Empty,
             Source = text,
             IsJson = true,
@@ -283,21 +277,6 @@ internal sealed partial class FolderImportParser(FolderImportSchema schema)
             Tags = ReadTags(values),
             ImageReferences = data["images"]?.Deserialize<List<ImportImageReference>>() ?? []
         };
-    }
-
-    private static void RejectDuplicates(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var keys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!keys.Add(property.Name)) throw new FormatException("Duplicate JSON property.");
-                RejectDuplicates(property.Value);
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var child in element.EnumerateArray()) RejectDuplicates(child);
     }
 
     private static void Collect(JsonObject map, List<RawField> raw)

@@ -75,6 +75,12 @@ internal sealed class BackupStorage(IFileService files)
     private async Task<string?> ReadProjectIdAsync(string projectRoot)
     {
         var manifest = files.CombinePath(projectRoot, ".novalist", "project.json");
+        if (files.UsesPhysicalPaths)
+        {
+            if (new DirectoryInfo(projectRoot).LinkTarget is not null)
+                throw new IOException("Cannot back up linked project folders.");
+            WritingOperationJournal.RequirePhysicalPath(projectRoot, manifest);
+        }
         if (!await files.ExistsAsync(manifest).ConfigureAwait(false))
             return null;
         try

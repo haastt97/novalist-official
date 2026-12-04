@@ -14,7 +14,7 @@ public sealed partial class Workspace
 
     internal async Task<StructureCommit> ExecuteWritingStructureAsync(StructureRequest request)
     {
-        if (sharedProjectFiles is not { } files) return await new ManuscriptStructureService(Projects).ExecuteAsync(request);
+        if (sharedProjectFiles is not { } files) return await ExecuteLocalWritingStructureAsync(request);
         var operationId = WritingOperationJournal.OperationId(request.TransactionId);
         var fingerprint = WritingOperationJournal.OperationId(JsonSerializer.Serialize(new { request.BookId, request.DraftId, request.Command }));
         var leases = new List<FieldLeaseRequest>();

@@ -82,9 +82,11 @@ public static partial class ManuscriptSplitter
         string? chapterTitle = null;
         string? sceneTitle = null;
 
+        bool HasMarkdownSceneHeading() => document.Format == "markdown" && sceneTitle != null;
+
         void FlushScene()
         {
-            if (body.Count == 0 && sceneTitle == null)
+            if (body.Count == 0 && !HasMarkdownSceneHeading())
                 return;
             scenes.Add(BuildScene(sceneTitle, body, scenes.Count));
             body.Clear();
@@ -140,7 +142,7 @@ public static partial class ManuscriptSplitter
 
             // A very long run with no breaks becomes several scenes rather than
             // one the editor struggles to open.
-            if (sceneTitle == null && CountWords(body) >= MaxWordsPerScene)
+            if (!HasMarkdownSceneHeading() && CountWords(body) >= MaxWordsPerScene)
                 FlushScene();
         }
 

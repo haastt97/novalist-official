@@ -50,11 +50,15 @@ export function clampWindowToDisplay(win: BrowserWindow): void {
   }
 }
 
+const writingWindowSlots = new Set<number>()
+
 export function createAppWindow(
   geometry: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'width' | 'height' | 'minWidth' | 'minHeight'>,
   chrome: Pick<BrowserWindowConstructorOptions, 'parent' | 'frame' | 'titleBarStyle' | 'minimizable' | 'maximizable' | 'fullscreenable' | 'skipTaskbar'> = {}
 ): BrowserWindow {
   const iconPath = resolveIconPath()
+  let writingSlot = 0
+  while (writingWindowSlots.has(writingSlot)) writingSlot++
   const win = new BrowserWindow({
     ...geometry,
     show: false,
@@ -67,9 +71,11 @@ export function createAppWindow(
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
-      additionalArguments: [`--nl-material=${material}`]
+      additionalArguments: [`--nl-material=${material}`, `--nl-writing-slot=${writingSlot}`]
     }
   })
+  writingWindowSlots.add(writingSlot)
+  win.once('closed', () => writingWindowSlots.delete(writingSlot))
   installWindowNavigationGuards(win, join(__dirname, '../renderer'), (url) => {
     void shell.openExternal(url)
   })

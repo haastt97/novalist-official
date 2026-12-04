@@ -116,6 +116,12 @@ test('cross-book history reserves one compound commit, retries the same id, and 
   assert.equal(registries.every(registry => registry.getSnapshot(scenes[registries.indexOf(registry)]).html === '<p>before</p>'), true)
   await registries[1].flush()
   assert.equal(calls[2].changes.length, 2)
+  const [protocol, stream, sequence] = calls[0].transactionId.split(':')
+  assert.equal(protocol, 'writing-v1')
+  assert.match(stream, /^[0-9a-f-]{36}$/)
+  const [nextProtocol, nextStream, nextSequence] = calls[2].transactionId.split(':')
+  assert.deepEqual([nextProtocol, nextStream], [protocol, stream])
+  assert.ok(Number(nextSequence) > Number(sequence))
   t.after(async () => { await Promise.all(registries.map(registry => registry.close())) })
 })
 

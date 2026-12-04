@@ -63,6 +63,7 @@ export class BackendProcess {
     const preset = process.env.NOVALIST_SETTINGS_DIR
     const env = {
       ...process.env,
+      NOVALIST_DESKTOP_PID: String(process.pid),
       NOVALIST_SETTINGS_DIR: preset ?? app.getPath('userData'),
       ...(!preset && !isForkBuild ? { NOVALIST_ALLOW_LEGACY_MIGRATION: '1' } : {}),
       // macOS only: the self-contained single-file backend extracts native libs

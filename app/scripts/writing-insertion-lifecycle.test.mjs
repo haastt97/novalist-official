@@ -21,7 +21,7 @@ const sources = {
   writingHistory: `export const recordExternalWritingTransaction = () => {};`,
   writingWorkspaceHistory: `export const captureWritingWorkspaceHistory = () => ({ resume: async () => {} });`,
   writingWorkspaceLifecycle: `export const prepareWritingWorkspaceClose = async () => () => {};`,
-  writingDocuments: `export const getWritingWorkspaceRegistries = () => [];`,
+  writingDocuments: `export const getWritingWorkspaceRegistries = () => []; export const createWritingTransactionStream = () => () => crypto.randomUUID();`,
   writingSearchLease: `export const rebaseWritingSearchLeases = () => {}; export const validateWritingSearchRecovery = () => {};`,
   writingWorkspaceRecovery: `export const prepareWritingWorkspaceRecovery = async () => null;`,
   manuscriptStore: `export const hasPendingManuscriptWrites = () => false; export const resetManuscriptWorkspace = () => {}; export const useManuscriptStore = { getState: () => ({ flushPendingSave: async () => {} }) };`,

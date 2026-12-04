@@ -27,8 +27,9 @@ import { BinderDialogs } from './BinderDialogs'
 
 export function Binder(): React.JSX.Element {
   const state = useBinderState()
-  const { binderWidth, binderTab, chapters, projectPath, isMobile, setAddChapterOpen, t, menu, setMenu } = state
+  const { binderWidth, binderTab, chapters, t, menu, setMenu } = state
   const contentRef = useRef<HTMLDivElement>(null)
+  const projectOpen = useProjectStore((s) => s.isLoaded)
   const suspendMotion = useProjectStore((s) => s.closingProject || s.workspaceSuspended)
   useContentTransition(contentRef, binderTab)
   return (
@@ -40,15 +41,10 @@ export function Binder(): React.JSX.Element {
         {binderTab === 'bookmarks' && <BookmarksPanel />}
         {binderTab === 'chapters' && chapters.length === 0 && (
           <div className="binder-placeholder">
-            {projectPath ? (
-              <>
-                <p>{t('shell.binderNoChapters')}</p>
-                {!isMobile && (
-                  <button type="button" className="dialog-button" onClick={() => setAddChapterOpen(true)}>
-                    {t('shell.binderFirstChapter')}
-                  </button>
-                )}
-              </>
+            {projectOpen ? (
+              <button type="button" className="dialog-button" onClick={() => state.setAddChapterOpen(true)}>
+                {t('binder.addFirstChapter')}
+              </button>
             ) : t('shell.binderEmpty')}
           </div>
         )}

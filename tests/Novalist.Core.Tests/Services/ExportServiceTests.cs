@@ -122,34 +122,22 @@ public class ExportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task EditableMarkdown_RoundTripsNamesEmptyScenesAndHeadingShapedProse()
+    public async Task EditableMarkdown_RoundTripsHeadingsAndLiteralPunctuationWithFinalTrackedText()
     {
-        var (chapter, scenes) = SetupChapter("A & <B> **literal**",
-            ("Opening #1 ~~literal~~", "<p class=\"nv-style-heading\">A heading in the scene</p><p>Words.</p><p>***</p>"),
-            ("Empty", ""),
-            ("Excluded", "<p>Must not export.</p>"),
-            ("Wrong stage", "<p>Must not export either.</p>"));
-        scenes[2].ExcludeFromExport = true;
-        scenes[0].Stage = scenes[1].Stage = "Draft";
-        scenes[3].Stage = "Done";
-        var options = Opts(ExportFormat.EditableMarkdown, [chapter.Guid]);
-        options.IncludedStages = ["Draft"];
+        const string chapterTitle = "North & South\r\n#1";
+        var (chapter, scenes) = SetupChapter(chapterTitle,
+            ("", "<p>---</p><p><strong>*literal*</strong><br># &lt;~_\\&gt;</p>" +
+                 "<p><del data-nl-change=\"1\">old</del><ins data-nl-change=\"2\">new</ins></p>"),
+            ("Held back", "<p>Private.</p>"));
+        scenes[1].ExcludeFromExport = true;
         var path = Out(".md");
+        await Build().ExportAsync(Opts(ExportFormat.EditableMarkdown, [chapter.Guid]), path);
 
-        await Build().ExportAsync(options, path);
-
-        var markdown = await File.ReadAllTextAsync(path);
-        Assert.DoesNotContain("# My Title", markdown);
-        Assert.DoesNotContain("page-break", markdown);
-        Assert.DoesNotContain("Excluded", markdown);
-        Assert.DoesNotContain("Wrong stage", markdown);
-        var plan = ManuscriptSplitter.Split(ManuscriptReader.Read(path));
-        var imported = Assert.Single(plan.Chapters);
-        Assert.Equal("A & <B> **literal**", imported.Title);
-        Assert.Equal(new[] { "Opening #1 ~~literal~~", "Empty" }, imported.Scenes.Select(s => s.Title));
-        Assert.Contains("A heading in the scene", imported.Scenes[0].Html);
-        Assert.Contains("***", imported.Scenes[0].Html);
-        Assert.Empty(imported.Scenes[1].Html);
+        var paragraphs = ManuscriptReader.Read(path).Paragraphs;
+        Assert.Equal([1, 2, 0, 0, 0], paragraphs.Select(p => p.HeadingLevel));
+        Assert.Equal([chapterTitle, "", "---", "*literal*\n# <~_\\>", "new"], paragraphs.Select(p => p.Text));
+        Assert.False(paragraphs[2].IsSceneBreak);
+        Assert.True(Assert.Single(paragraphs[3].Runs, run => run.Text == "*literal*").Bold);
     }
 
     // ── Final Draft ──

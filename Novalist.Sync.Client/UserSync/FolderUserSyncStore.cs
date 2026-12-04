@@ -13,8 +13,10 @@ public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = n
 {
     private const string RevisionExtension = ".nvsync";
     private const int MaxHeaderBytes = 16 * 1024;
+    private const int MaxCachedHeaders = 4096;
     private readonly string root = Path.GetFullPath(root);
     private readonly IUserSyncFolder folder = folder ?? new PhysicalUserSyncFolder();
+    private readonly Dictionary<Guid, CachedHeader> cachedHeaders = [];
 
     public async Task<IReadOnlyList<UserSyncRevision>> ListAsync(CancellationToken ct)
     {
@@ -26,10 +28,42 @@ public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = n
             if (!name.EndsWith(RevisionExtension, StringComparison.Ordinal) ||
                 !Guid.TryParseExact(name[..^RevisionExtension.Length], "N", out var id))
                 continue;
-            await using var input = await folder.OpenReadAsync(RevisionPath(id), ct);
-            revisions.Add(await ReadHeaderAsync(input, id, ct));
+            revisions.Add(await ListHeaderAsync(id, ct));
+        }
+        lock (cachedHeaders)
+        {
+            if (cachedHeaders.Count != 0)
+            {
+                var ids = revisions.Select(revision => revision.Id).ToHashSet();
+                foreach (var id in cachedHeaders.Keys.Where(id => !ids.Contains(id)).ToArray()) cachedHeaders.Remove(id);
+            }
         }
         return revisions;
+    }
+
+    private async Task<UserSyncRevision> ListHeaderAsync(Guid id, CancellationToken ct)
+    {
+        var path = RevisionPath(id);
+        var stamp = await folder.GetFileStampAsync(path, ct);
+        if (stamp is not { Length: > 0 } || stamp.Value.LastWriteTimeUtc <= DateTime.UnixEpoch)
+            stamp = null;
+        lock (cachedHeaders)
+        {
+            if (stamp is UserSyncFileStamp current &&
+                cachedHeaders.TryGetValue(id, out var cached) && cached.Stamp == current)
+                return cached.Revision;
+            cachedHeaders.Remove(id);
+        }
+        await using var input = await folder.OpenReadAsync(path, ct);
+        var revision = await ReadHeaderAsync(input, id, ct, stamp?.Length);
+        if (stamp is UserSyncFileStamp before && await folder.GetFileStampAsync(path, ct) == before)
+        {
+            lock (cachedHeaders)
+            {
+                if (cachedHeaders.Count < MaxCachedHeaders) cachedHeaders[id] = new(before, revision);
+            }
+        }
+        return revision;
     }
 
     public async Task<Stream> OpenAsync(Guid id, CancellationToken ct)
@@ -93,7 +127,8 @@ public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = n
         UserSyncCheckpoint.SameHash(left.ArchiveHash, right.ArchiveHash) &&
         (left.ResolvedParents ?? []).Order().SequenceEqual((right.ResolvedParents ?? []).Order());
 
-    private static async Task<UserSyncRevision> ReadHeaderAsync(Stream input, Guid expectedId, CancellationToken ct)
+    private static async Task<UserSyncRevision> ReadHeaderAsync(Stream input, Guid expectedId, CancellationToken ct,
+        long? stampedLength = null)
     {
         try
         {
@@ -107,7 +142,9 @@ public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = n
             if (revision is null || revision.Id != expectedId)
                 throw new InvalidDataException("The sync revision metadata does not match the file name.");
             UserSyncCheckpoint.ValidateRevision(revision);
-            if (input.CanSeek && input.Length - input.Position != revision.Length) throw IncompleteRevision();
+            if ((input.CanSeek && input.Length - input.Position != revision.Length) ||
+                (stampedLength.HasValue && stampedLength != sizeof(int) + length + revision.Length))
+                throw IncompleteRevision();
             return revision;
         }
         catch (Exception ex) when (ex is EndOfStreamException or JsonException)
@@ -157,6 +194,8 @@ public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = n
 
     private static InvalidDataException IncompleteRevision() =>
         new("The revision's project data is incomplete or changed. Let the storage provider finish syncing and retry.");
+
+    private sealed record CachedHeader(UserSyncFileStamp Stamp, UserSyncRevision Revision);
 
     private static FileStream CreatePrivateFile(string path, FileAccess access, FileOptions options)
     {

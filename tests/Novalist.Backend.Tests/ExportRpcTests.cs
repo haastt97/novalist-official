@@ -34,19 +34,16 @@ public sealed class ExportRpcTests : IDisposable
     }
 
     [Fact]
-    public async Task EditableMarkdown_IsDiscoverableAndWritesTheNamedScene()
+    public void Formats_ListsAllBuiltIns()
     {
-        Assert.Contains("EditableMarkdown", _rpc.Formats());
-        var output = Path.Combine(_root, "editable.md");
-
-        var result = await _rpc.RunAsync("EditableMarkdown", output, "Book title", "Author", true, AllChapterGuids());
-
-        Assert.True(result.Success);
-        var markdown = await File.ReadAllTextAsync(output);
-        Assert.Contains("# Kapitel Eins", markdown);
-        Assert.Contains("## Anfang", markdown);
-        Assert.Contains("Es war eine dunkle und stuermische Nacht.", markdown);
-        Assert.DoesNotContain("Book title", markdown);
+        Assert.Equal(
+            new[]
+            {
+                "Epub", "Docx", "Pdf", "Markdown", "FinalDraft", "LaTeX", "Codex", "CodexPdf",
+                "Csv", "Json", "CodexCsv", "Opml", "WorldJson", "WorldHtml",
+                "SynopsisReport", "PovReport", "EditableMarkdown"
+            },
+            _rpc.Formats());
     }
 
     [Fact]
@@ -81,6 +78,53 @@ public sealed class ExportRpcTests : IDisposable
         var output = Path.Combine(_root, "outline.md");
         var result = await _rpc.TimelineOutlineAsync(output);
         Assert.True(result.Success);
+    }
+
+    [Fact]
+    public async Task EditableMarkdown_ReimportsSelectedManuscriptWithoutPublicationLayout()
+    {
+        var projects = _workspace.Projects;
+        var chapter = await projects.CreateChapterAsync("The Crossing");
+        chapter.HideHeading = true;
+        var opening = await projects.CreateSceneAsync(chapter.Guid, "At the gate");
+        opening.Stage = "draft";
+        await _workspace.WriteSceneAsync(chapter.Guid, opening.Id,
+            "<p class=\"nv-style-heading\">At last</p><p>We <em>arrived</em>.</p>", "At last We arrived.");
+        var ending = await projects.CreateSceneAsync(chapter.Guid, "Across the river");
+        ending.Stage = "draft";
+        await _workspace.WriteSceneAsync(chapter.Guid, ending.Id,
+            "<p># Dawn<br>We crossed.</p><p>***</p>", "# Dawn We crossed. ***");
+        var empty = await projects.CreateSceneAsync(chapter.Guid, "To be written");
+        empty.Stage = "draft";
+        var heldBack = await projects.CreateSceneAsync(chapter.Guid, "Early notes");
+        heldBack.Stage = "idea";
+        await projects.SaveScenesAsync();
+        projects.ActiveBook!.ExportReplacements.Add(new ExportReplacement { Find = "arrived", Replace = "went away" });
+
+        var path = Path.Combine(_root, "editable.md");
+        await _rpc.RunAsync("EditableMarkdown", path, "ExpNovel", "Tester", true,
+            [chapter.Guid], "shunn-manuscript", includedStages: ["draft"]);
+        var markdown = await File.ReadAllTextAsync(path);
+        Assert.StartsWith("# The Crossing", markdown);
+        Assert.Contains("## At the gate", markdown);
+        Assert.Contains("## Across the river", markdown);
+        Assert.Contains("*arrived*", markdown);
+        var preview = await _rpc.PreviewAsync([chapter.Guid], "normseiten", ["draft"], format: "EditableMarkdown");
+        Assert.Equal(9, preview.Words);
+        Assert.Equal(0, preview.Pages);
+
+        var imported = await new ManuscriptImportRpc(_workspace).RunAsync(path);
+        Assert.Equal(1, imported.Chapters);
+        Assert.Equal(3, imported.Scenes);
+        Assert.Equal(9, imported.Words);
+        var restoredChapter = projects.GetChaptersOrdered().Last();
+        Assert.Equal("The Crossing", restoredChapter.Title);
+        var scenes = projects.GetScenesForChapter(restoredChapter.Guid);
+        Assert.Equal(["At the gate", "Across the river", "To be written"], scenes.Select(s => s.Title));
+        Assert.Contains("font-style:italic", await projects.ReadSceneContentAsync(restoredChapter, scenes[0]));
+        var restored = await projects.ReadSceneContentAsync(restoredChapter, scenes[1]);
+        Assert.Contains("# Dawn<br", restored);
+        Assert.Contains("<p>***</p>", restored);
     }
 
     // Both go through the same export path as every other format, rather than

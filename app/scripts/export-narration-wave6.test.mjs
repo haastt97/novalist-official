@@ -313,8 +313,8 @@ test('useExportModel reloads on book/workspace scope changes and forwards includ
   assert.match(src, /bookScope/)
   assert.match(src, /workspaceEpoch/)
   assert.match(src, /setExtraBooks\(new Set\(\)\)/)
-  assert.match(src, /export\/preview',\s*\[\[\.\.\.selected\],\s*presetId,\s*\[\.\.\.stageFilter\],\s*includedBooks\]/)
-  assert.match(src, /\[chaptersVisible,\s*isData,\s*selected,\s*presetId,\s*stageFilter,\s*extraBooks,\s*exportScope\]/)
+  assert.match(src, /export\/preview',\s*\[\[\.\.\.selected\],\s*presetId,\s*\[\.\.\.stageFilter\],\s*includedBooks,\s*format\]/)
+  assert.match(src, /\[chaptersVisible,\s*isData,\s*selected,\s*presetId,\s*stageFilter,\s*extraBooks,\s*format,\s*exportScope\]/)
   // Codex entities effect must track loadedScope via ref (not state in deps) so it never self-cancels
   assert.match(src, /loadedScopeRef = useRef<string \| null>\(null\)/)
   assert.match(src, /\[entitiesVisible,\s*exportScope\]/)

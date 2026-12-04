@@ -36,7 +36,8 @@ public partial class ExportService
 
         // On the Normseite grid the page count is not an estimate: the layout
         // fixes the columns and the lines, so the grid answers exactly.
-        if (preset.NormseitenGrid)
+        var editable = options.Format == ExportFormat.EditableMarkdown;
+        if (!editable && preset.NormseitenGrid)
         {
             var metrics = NormseitenRenderer.MeasureBlocks(
                 BuildManuscriptBlocks(chapters, options), preset.GridColumns, preset.GridLines);
@@ -58,7 +59,7 @@ public partial class ExportService
             Scenes = scenes,
             Words = words,
             Characters = characters,
-            Pages = EstimatePages(characters, chapters.Count, preset),
+            Pages = editable ? 0 : EstimatePages(characters, chapters.Count, preset),
             UndescribedImages = undescribed,
             PagesAreExact = false
         };

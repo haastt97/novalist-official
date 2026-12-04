@@ -31,6 +31,7 @@ public sealed partial class Workspace : IDisposable
         IArchiveService? archiveService = null)
     {
         SettingsDirectory = settingsDirectory;
+        WritingDesktop = ReadWritingDesktop(settingsDirectory);
         _storedPaths = storedPaths;
 #if NOVALIST_COLLABORATION
         FileService = new CollaborationFileService(fileService ?? new FileService(), this);
@@ -126,8 +127,12 @@ public sealed partial class Workspace : IDisposable
         await DetachSharedScenesAsync();
 #endif
         await Settings.LoadAsync();
-        await new WritingOperationJournal(projectDirectory, FileService).RecoverAsync();
+        var journal = new WritingOperationJournal(projectDirectory, FileService);
+        await journal.RecoverAsync();
         var metadata = await Projects.LoadProjectAsync(projectDirectory, bookId);
+        _writingProjectRoots.TryAdd(Projects.ProjectRoot ?? throw new InvalidOperationException("The project did not open."), 0);
+        if (WritingDesktop is { } desktop)
+            WritingHistoryCleanup = Task.Run(() => SweepWritingHistoryAsync(journal, desktop, false));
         Settings.SetActiveOverrides(Projects.ProjectSettings.Overrides);
         // Record the portrait cover's absolute path so the welcome screen can
         // render each recent project's cover without opening it.

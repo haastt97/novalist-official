@@ -17,6 +17,57 @@ const turn = () => new Promise(resolve => setImmediate(resolve))
 function transaction(document, afterHtml = '<p>Changed</p>') {
   return { id: crypto.randomUUID(), context, origin: 'writer', kind: 'input', changes: [{ ref, expectedRevision: document.revision, beforeHtml: document.html, afterHtml }], annotationChanges: [], beforeSelection: null, afterSelection: null }
 }
+
+test('active registries have independent streams and a closed registry releases its stream for the next owner', async () => {
+  const first = await registry()
+  const second = await registry()
+  const firstId = (await first.owner.nextTransactionId()).split(':')
+  const secondId = (await second.owner.nextTransactionId()).split(':')
+  assert.equal(firstId[0], 'writing-v1')
+  assert.notEqual(firstId[1], secondId[1])
+  await first.owner.close()
+  const replacement = await registry()
+  const nextId = (await replacement.owner.nextTransactionId()).split(':')
+  assert.equal(nextId[1], firstId[1])
+  assert.ok(Number(nextId[2]) > Number(firstId[2]))
+  await Promise.all([replacement.owner.close(), second.owner.close()])
+})
+
+test('desktop slots reserve one durable range across concurrent requests and replenish it once', async () => {
+  const { createWritingTransactionStream } = loadRendererSource('src/stores/writingDocuments.ts', { './pendingWrites': pendingWrites },
+    { window: { novalist: { writingWindowSlot: 2 } } })
+  let reservations = 0
+  const owner = crypto.randomUUID()
+  const next = createWritingTransactionStream('structure', async (method, args) => {
+    assert.equal(method, 'writing/reserveTransactionIds')
+    assert.deepEqual([...args], [2, 'structure', 0])
+    const first = 41 + 2 * reservations++
+    return { owner, first, last: first + 1 }
+  })
+  const ids = await Promise.all([next(), next(), next(), next()])
+  assert.deepEqual(ids, [41, 42, 43, 44].map(id => `writing-v1:${owner}:${id}`))
+  assert.equal(reservations, 2)
+})
+
+test('a pending sequence reservation retains the original flush and dirty ownership while new edits arrive', async () => {
+  const { owner, commits } = await registry()
+  const original = await owner.read(ref)
+  let release
+  const allocating = new Promise(resolve => { release = resolve })
+  const next = owner.nextTransactionId
+  owner.nextTransactionId = () => allocating
+  owner.apply(transaction(original, '<p>First</p>'))
+  const flushing = owner.flush()
+  owner.apply(transaction(owner.getSnapshot(ref), original.html))
+  assert.equal(owner.isSceneDirty(ref), true)
+  assert.equal(commits.length, 0)
+  owner.nextTransactionId = next
+  release(await next())
+  await flushing
+  assert.deepEqual(commits.map(commit => commit.changes[0].afterHtml), ['<p>First</p>', original.html])
+  assert.equal(owner.isSceneDirty(ref), false)
+  await owner.close()
+})
 async function registry(options = {}) {
   const reads = [], commits = [], activations = []
   const transport = {

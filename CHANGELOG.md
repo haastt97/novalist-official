@@ -25,6 +25,14 @@ could encounter in a previously released version.
 
 - **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
 
+---
+
+## [3.8.2] - 2026-12-04
+
+### Added
+
+- **Editable Markdown** — export the selected manuscript with chapter and scene names that Manuscript Import can read back.
+- **Copy local scene link** — copy a link from the binder or command palette to reopen a scene on the same computer.
 - **Timeline outlines** — import manual events from a CSV using the new Outline controls in the Timeline heading.
 - **Timeline management** — add or rename timelines from the heading. When removing a timeline, move its events to another timeline, delete them, or move them to a new **Orphaned** timeline.
 - **Manual dialogue indents** — press Tab before a line of dialogue or elsewhere in scene text to insert a tab at the cursor.
@@ -34,6 +42,8 @@ could encounter in a previously released version.
 
 ### Changed
 
+- Folder Import suggests a destination when a folder’s files all declare the same structured import target. You can override each suggestion.
+- The **Project metadata (JSON)** export now explains that it omits manuscript prose and points writers to project backups for a restorable copy.
 - **Export Outline** now saves manual timeline events as a CSV instead of a Markdown file.
 - **Font Family suggestions** — the font fields in Settings now suggest every font installed on your computer (including non-Latin-only scripts such as Arabic, CJK, Hebrew, Cyrillic, and Devanagari), with the bundled fonts first, so you can find and pick one without knowing its exact name. Type part of a name to narrow the list.
 - **Relationship targets** — a target written as a first name or as a comma-separated list now writes the matching row on every entry it names, exactly as the Relationships graph draws it. A name shared by two entries draws no line and writes nothing until it is spelled out in full.
@@ -41,6 +51,9 @@ could encounter in a previously released version.
 
 ### Fixed
 
+- Frequent saves could fill the project drive with old copies of the manuscript. Opening an affected project now reclaims that space, and new saves keep only the data needed for recovery, retry, and undo.
+- Opening Publish → Export directly now shows the book’s scene stage filter on the first visit.
+- An open project with no chapters now offers **Add first chapter** in the binder.
 - A relationship added in the Codex could be lost when you left the entry: the other character got no matching row, the Relationships graph drew no line between them, and the inverse role was gone when you came back. Adding a relationship on the other character could then erase the link.
 - A chapter override relationship you were still typing when you left through the Go menu or a shortcut was not saved, and the target you typed in a relationship could disappear while Novalist was still suggesting the inverse role.
 - With the Arabic interface, the AI Assistant answers in Arabic by default instead of English.
@@ -1993,7 +2006,8 @@ First public release.
 
 ---
 
-[Unreleased]: https://github.com/Drommedhar/novalist-official/compare/v3.8.1...HEAD
+[Unreleased]: https://github.com/Drommedhar/novalist-official/compare/v3.8.2...HEAD
+[3.8.2]: https://github.com/Drommedhar/novalist-official/compare/v3.8.1...v3.8.2
 [3.8.1]: https://github.com/Drommedhar/novalist-official/compare/v3.8.0...v3.8.1
 [3.8.0]: https://github.com/Drommedhar/novalist-official/compare/v3.7.2...v3.8.0
 [3.7.2]: https://github.com/Drommedhar/novalist-official/compare/v3.7.0...v3.7.2

@@ -11,6 +11,8 @@ public partial class ExportService
     {
         var active = ActiveSource();
         var volumes = await OtherVolumesAsync(options);
+        if (options.Format == ExportFormat.EditableMarkdown)
+            return await CompileEditableManuscriptAsync(options, [active, .. volumes.Select(v => v.Source)]);
 
         // Compute aggregate word count across all included volumes (honoring
         // stage filters) once before resolving book-level tokens and matter so

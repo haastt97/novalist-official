@@ -12,6 +12,50 @@ public sealed class FolderImportRpcTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     [Fact]
+    public async Task Scan_SuggestsOnlyUnanimousSupportedFilesDirectlyInEachFolder()
+    {
+        using var workspace = new Workspace(Path.Combine(_dir.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_dir.Path, "Novel", "Book");
+        workspace.Projects.CurrentProject!.CustomEntityTypes.Add(new() { TypeKey = "faction", FolderName = "Factions" });
+        var root = Path.Combine(_dir.Path, "sources");
+        const string character = """{"novalistImport":1,"target":"character","data":{"name":"Ada"}}""";
+        const string faction = """{"novalistImport":1,"target":"faction","data":{"name":"Guild"}}""";
+        foreach (var (path, body) in new (string, string)[]
+        {
+            ("one.json", character), ("Cast/two.json", character), ("Cast/three.JSON", character),
+            ("Cast/map.png", "ignored"), ("Cast/novalist-import.schema.json", "{}"), ("Cast/Notes/note.txt", "note"),
+            ("Mixed/one.json", character), ("Mixed/two.json", faction), ("Text/one.json", character), ("Text/two.md", "# Ada"),
+            ("Invalid/one.json", character), ("Invalid/two.json", """{"novalistImport":1,"target":"character","data":{}}"""),
+            ("Faction/one.json", faction), ("Unknown/one.json", faction.Replace("faction", "unknown")),
+            ("Version/one.json", character.Replace(":1", ":2")), ("Broken/one.json", "{"),
+            ("Duplicate/one.json", """{"novalistImport":1,"target":"character","data":{"name":"A","name":"B"}}"""),
+            ("Encoding/one.json", character.Replace("Ada", """\ud800"""))
+        })
+        {
+            var file = Path.Combine(root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, body);
+        }
+        var invalidBytes = System.Text.Encoding.UTF8.GetBytes(character);
+        invalidBytes[character.IndexOf("Ada", StringComparison.Ordinal)] = 0xff;
+        var invalidEncoding = Directory.CreateDirectory(Path.Combine(root, "InvalidBytes"));
+        File.WriteAllBytes(Path.Combine(invalidEncoding.FullName, "one.json"), invalidBytes);
+        var rpc = new FolderImportRpc(workspace);
+        var scan = await rpc.ScanAsync(root);
+        var suggestions = scan.SuggestedTargets;
+        Assert.Equal(3, suggestions.Count);
+        Assert.Equal("character", suggestions[""]);
+        Assert.Equal("character", suggestions["Cast"]);
+        Assert.Equal("faction", suggestions["Faction"]);
+        rpc.Start(scan.SessionId, "skip", new() { ["Faction"] = "skip" }, "Content",
+            directTargets: new() { [""] = "character", ["Cast"] = "character" });
+        var result = await rpc.BatchAsync(scan.SessionId);
+        Assert.Equal(3, result.Imported);
+        Assert.Equal(scan.Total - 3, result.Skipped);
+        Assert.Equal(0, result.Failed);
+    }
+
+    [Fact]
     public async Task FolderImport_PagesAndFiltersFolderRulesThenImportsAndReleasesTheSession()
     {
         using var workspace = new Workspace(Path.Combine(_dir.Path, "settings"));

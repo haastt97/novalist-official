@@ -16,8 +16,7 @@ public sealed partial class Workspace
                 entity["id"]?.GetValue<string>() ?? throw new InvalidDataException("The shared Codex identity is missing."), previous, next);
         await files.WriteTextAsync(SharedProjectPath.Resolve(root, binding.Path), next);
         var journal = new WritingOperationJournal(root, FileService);
-        var operation = await journal.PrepareAsync($"shared-metadata:{projectingSharedSequence}:{binding.ItemId}", WritingOperationJournal.OperationId(next), files.Changes);
-        await journal.CommitAsync(operation);
+        await journal.PrepareAndCommitAsync($"shared-metadata:{projectingSharedSequence}:{binding.ItemId}", WritingOperationJournal.OperationId(next), files.Changes);
     }
 
     private async Task ValidateWritingCommitAsync(SharedProjectCommit retained, List<FieldLeaseRequest> leases, CancellationToken ct)

@@ -5,6 +5,7 @@ namespace Novalist.Core.Services;
 
 public class FileService : IFileService
 {
+    public bool UsesPhysicalPaths => true;
     /// <summary>
     /// One gate per file, so two operations on the same path queue instead of
     /// colliding.

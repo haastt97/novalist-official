@@ -9,6 +9,89 @@ namespace Novalist.Backend.Tests;
 
 public sealed class WritingRpcTests
 {
+    [Theory]
+    [InlineData(-1, "document", 0)]
+    [InlineData(0, "structure", -1)]
+    [InlineData(0, "unknown", 0)]
+    public async Task InvalidStreamCannotCreateAReservation(int window, string kind, int stream)
+    {
+        using var directory = new TempDir();
+        using var workspace = new Workspace(directory.Path);
+        var rpc = new WritingRpc(workspace);
+        await Assert.ThrowsAsync<InvalidDataException>(() => rpc.ReserveTransactionIdsAsync(window, kind, stream));
+        Assert.False(Directory.Exists(Path.Combine(directory.Path, "writing-streams")));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"Owner":"00000000-0000-0000-0000-000000000000","First":1,"Last":65536}""")]
+    [InlineData("""{"Owner":"11111111-1111-1111-1111-111111111111","First":0,"Last":65536}""")]
+    [InlineData("""{"Owner":"11111111-1111-1111-1111-111111111111","First":2,"Last":1}""")]
+    [InlineData("""{"Owner":"11111111-1111-1111-1111-111111111111","First":1,"Last":9007199254740991}""")]
+    public async Task InvalidOrExhaustedStoredRangeIsPreserved(string stored)
+    {
+        using var directory = new TempDir();
+        using var workspace = new Workspace(directory.Path);
+        var streams = Directory.CreateDirectory(Path.Combine(directory.Path, "writing-streams"));
+        var path = Path.Combine(streams.FullName, "0-document-0.json");
+        await File.WriteAllTextAsync(path, stored);
+
+        var rpc = new WritingRpc(workspace);
+        await Assert.ThrowsAsync<InvalidDataException>(() => rpc.ReserveTransactionIdsAsync(0, "document", 0));
+        Assert.Equal(stored, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task ReopeningOwnerSlotsReservesDisjointSequencesWithoutInvalidatingOtherWindows()
+    {
+        using var directory = new TempDir();
+        using var workspace = new Workspace(directory.Path);
+        var client = new WritingRpc(workspace);
+        var first = await client.ReserveTransactionIdsAsync(0, "document", 0);
+        var peer = await client.ReserveTransactionIdsAsync(1, "document", 0);
+        var search = await client.ReserveTransactionIdsAsync(0, "search", 0);
+        Assert.NotEqual(first.Owner, peer.Owner);
+        Assert.NotEqual(first.Owner, search.Owner);
+        using var otherProfile = new Workspace(Path.Combine(directory.Path, "other-profile"));
+        var foreign = await new WritingRpc(otherProfile).ReserveTransactionIdsAsync(0, "document", 0);
+        Assert.NotEqual(first.Owner, foreign.Owner);
+
+        using var reopened = new Workspace(directory.Path);
+        var retry = new WritingRpc(reopened);
+        var blocks = await Task.WhenAll(client.ReserveTransactionIdsAsync(0, "document", 0),
+            retry.ReserveTransactionIdsAsync(0, "document", 0));
+        Array.Sort(blocks, (a, b) => a.First.CompareTo(b.First));
+        Assert.All(blocks, range => Assert.Equal(first.Owner, range.Owner));
+        Assert.True(first.Last < blocks[0].First && blocks[0].Last < blocks[1].First);
+        Assert.Equal(peer.Owner, (await retry.ReserveTransactionIdsAsync(1, "document", 0)).Owner);
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(directory.Path, "writing-streams"), "*.json").Length);
+        var journal = new WritingOperationJournal(directory.Path, new FileService());
+        var path = Path.Combine(directory.Path, "scene.html");
+        var firstNewId = $"writing-v1:{first.Owner}:{blocks[1].First}";
+        await journal.PrepareAndCommitAsync(firstNewId, "new", [new(path, null, "new")]);
+        var lastOldId = $"writing-v1:{first.Owner}:{blocks[0].Last}";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => journal.PrepareAndCommitAsync(lastOldId, "old", [new(path, "new", "old")]));
+        Assert.Equal("new", await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task UnreadableReservationCannotReuseOrReplaceItsPreviousRange()
+    {
+        using var directory = new TempDir();
+        using var workspace = new Workspace(directory.Path);
+        var client = new WritingRpc(workspace);
+        var first = await client.ReserveTransactionIdsAsync(0, "document", 0);
+        var path = Path.Combine(directory.Path, "writing-streams", "0-document-0.json");
+        var original = await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, "{");
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => client.ReserveTransactionIdsAsync(0, "document", 0));
+        Assert.Equal("{", await File.ReadAllTextAsync(path));
+        await File.WriteAllTextAsync(path, original);
+        var retry = await client.ReserveTransactionIdsAsync(0, "document", 0);
+        Assert.Equal(first.Owner, retry.Owner);
+        Assert.True(retry.First > first.Last);
+    }
+
     [Fact]
     public async Task CommittedRetryRepairsModelsAfterThePublicationReadFailed()
     {

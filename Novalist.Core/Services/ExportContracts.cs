@@ -59,6 +59,7 @@ public enum ExportFormat
     /// </summary>
     PovReport,
 
+    /// <summary>Manuscript prose with chapter and scene headings for re-import.</summary>
     EditableMarkdown
 }
 

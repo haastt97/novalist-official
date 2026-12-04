@@ -12,7 +12,7 @@ internal sealed class WorkspaceCoordinationRpc(WorkspaceCoordinator coordinator)
     public void Applied(string token) => coordinator.Applied(token);
 
     [JsonRpcMethod("workspace/clientClosed")]
-    public void ClientClosed(string owner) => coordinator.ClientClosed(owner);
+    public Task ClientClosedAsync(string owner) => coordinator.ClientClosedAsync(owner);
 
     [JsonRpcMethod("workspace/snapshot")]
     public object Snapshot() => coordinator.Snapshot();

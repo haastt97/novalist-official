@@ -36,7 +36,8 @@ public sealed record RegroupActsCommand(string PreviewToken, string ExpectedStru
 public sealed record StructureRequest(string TransactionId, long ExpectedEpoch, string BookId, string DraftId, StructureCommand Command);
 public sealed record StructureCommit(string OperationId, WritingSceneHash[] Hashes, SceneRef? FocusScene);
 public sealed record StructurePlan(WritingFileMutation[] Files, WritingSceneHash[] Hashes, SceneRef? FocusScene);
-public sealed record WritingStructureContext(string BookId, string DraftId);
+public sealed record WritingStructureContext(string BookId, string DraftId, WritingHistoryOwner? Owner = null);
+public sealed record WritingHistoryOwner(string Profile, int ProcessId, long StartedUtcTicks, string Window);
 public sealed record SharedSplitPreparation(Guid SessionId, Guid ItemId, byte[] SourceState, byte[] RetainedUpdate,
     Guid CreatedItemId, byte[] CreatedState, byte[] UndoUpdate);
 public sealed record SharedStructureInverse(Guid SessionId, Guid ItemId, byte[] SourceState, byte[] Update,

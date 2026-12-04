@@ -8,6 +8,41 @@ namespace Novalist.Core.Tests.Services;
 public sealed class ManuscriptStructureServiceTests
 {
     [Fact]
+    public async Task SplitCanBeUndoneAndRedoneAfterThousandsOfSavesInAnotherScene()
+    {
+        using var directory = new TempDir();
+        var files = new InMemoryFileService();
+        var projects = new ProjectService(files);
+        await projects.CreateProjectAsync(directory.Path, "Project", "Book");
+        var chapter = await projects.CreateChapterAsync("Chapter");
+        var scene = await projects.CreateSceneAsync(chapter.Guid, "Split me");
+        var other = await projects.CreateSceneAsync(chapter.Guid, "Keep writing here");
+        const string left = "<p>First</p>";
+        const string right = "<p>Second</p>";
+        await projects.WriteSceneContentAsync(chapter, scene, left + right);
+        var book = projects.ActiveBook!;
+        var reference = new SceneRef(book.Id, book.ActiveDraftId, chapter.Guid, scene.Id);
+        var structure = new ManuscriptStructureService(projects);
+        var split = await structure.ExecuteAsync(new("split", 0, book.Id, book.ActiveDraftId,
+            new SplitSceneCommand(reference, left, right, left + right, ContentHasher.Hash(left + right))));
+        var otherPath = projects.GetSceneFilePath(chapter, other);
+        var before = await files.ReadTextAsync(otherPath);
+        var journal = new WritingOperationJournal(projects.ProjectRoot!, files);
+        var stream = Guid.NewGuid();
+        for (var seq = 1; seq <= 2000; seq++)
+        {
+            var after = before + "x";
+            await journal.PrepareAndCommitAsync($"writing-v1:{stream:D}:{seq}", seq.ToString(), [new(otherPath, before, after)]);
+            before = after;
+        }
+        await structure.RestoreAsync(split.OperationId, true);
+        Assert.Equal(left + right, await projects.ReadSceneContentAsync(chapter, scene));
+        await structure.RestoreAsync(split.OperationId, false);
+        Assert.Equal(left, await projects.ReadSceneContentAsync(chapter, scene));
+        Assert.Equal(before, await files.ReadTextAsync(otherPath));
+    }
+
+    [Fact]
     public async Task ActCommandsAndSortedMovesReuseRulesAndRestoreMetadata()
     {
         using var dir = new TempDir();

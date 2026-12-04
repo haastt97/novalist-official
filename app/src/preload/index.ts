@@ -31,6 +31,7 @@ const isMas =
  * picked up by the RPC client from the message event's ports array.
  */
 contextBridge.exposeInMainWorld('novalist', {
+  writingWindowSlot: Number(process.argv.find(arg => arg.startsWith('--nl-writing-slot='))?.split('=')[1]),
   acquireWritingSearchLease(context: WritingSearchContext, refs: SceneRef[]): Promise<WritingSearchLease> {
     return ipcRenderer.invoke('novalist:writing-search-lease', context, refs)
   },

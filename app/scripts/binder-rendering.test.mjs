@@ -4,6 +4,7 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { MessageChannel } from 'node:worker_threads'
 import { JSDOM } from 'jsdom'
+import { parseDeepLink } from '../src/main/deeplink.ts'
 
 const directory = fileURLToPath(new URL('..', import.meta.url))
 const sources = {
@@ -13,7 +14,7 @@ const sources = {
         stage: 'draft', wordCount: i, order: i, plotlineColors: [], plotlineIds: [] })) }], openSceneId: 's0' }));
     export const useBookScope = () => 'book';`,
   shellStore: `import { create } from 'zustand'; export const BINDER_MAX = 500, BINDER_MIN = 100;
-    export const panelWidthForShell = () => 300;
+    export const panelWidthForShell = () => 300, savePanelSize = () => {};
     export const useShellStore = create(() => ({ binderTab: 'chapters', mainView: 'manuscript' }));`,
   stageStore: `import { create } from 'zustand'; export const useStageStore = create(() => ({
     stages: [{ key: 'draft', label: 'Draft', color: 'red' }], load: async () => {} }));`,
@@ -30,12 +31,25 @@ const sources = {
   'react-i18next': `import { create } from 'zustand';
     export const translations = create(() => ({ t: (key, values) => key + (values ? ':' + values.words : '') }));
     export const useTranslation = () => translations();`,
-  'lucide-react': 'export const MoreHorizontal = () => null;'
+  'lucide-react': 'export const MoreHorizontal = () => null, ChevronDown = MoreHorizontal, ChevronRight = MoreHorizontal, FileDown = MoreHorizontal, Plus = MoreHorizontal;',
+  commandContext: `import { useProjectStore } from './projectStore';
+    export const project = useProjectStore.getState, projectOpen = () => project().isLoaded, shell = () => ({});`,
+  BinderDialogs: 'export const BinderDialogs = ({ state }) => state.addChapterOpen && "chapter-dialog";',
+  MotionPresence: 'export const MotionPresence = ({ children }) => children;',
+  useContentTransition: 'export const useContentTransition = () => {};'
+}
+for (const name of ['BinderPinned', 'BinderChapters', 'BinderArchive', 'PanelResizer', 'SmartListsPanel', 'CollectionsPanel',
+  'BookmarksPanel', 'SceneBulkBar', 'MobileBookDraftBar', 'ContextMenu']) {
+  sources[name] = `export const ${name} = () => null;`
 }
 const bundle = await build({ stdin: { resolveDir: directory, loader: 'tsx', contents: `
   import React, { act } from 'react'
   import { createRoot } from 'react-dom/client'
   import { useBinderState } from './src/renderer/src/shell/binderState'
+  import { Binder as FullBinder } from './src/renderer/src/shell/Binder'
+  import { binderMenuItems } from './src/renderer/src/shell/binderMenus'
+  import { PROJECT_COMMANDS } from './src/renderer/src/shell/projectCommands'
+  export { followProjectLink } from './src/renderer/src/shell/sceneLinks'
   import { BinderSceneRow } from './src/renderer/src/shell/BinderSceneRow'
   import { useProjectStore } from './src/renderer/src/stores/projectStore'
   import { useStageStore } from './src/renderer/src/stores/stageStore'
@@ -63,6 +77,11 @@ const bundle = await build({ stdin: { resolveDir: directory, loader: 'tsx', cont
   export async function event(index, name, options = {}) { await act(async () => document.querySelectorAll('.binder-scene-row')[index]
     .dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, ...options }))) }
   export function menu() { return state.menu }
+  export function sceneMenu() { return binderMenuItems(state) }
+  export function paletteCommand() { return PROJECT_COMMANDS.find(command => command.labelKey === 'binder.copyLocalSceneLink') }
+  export async function project(patch) { await act(async () => useProjectStore.setState(patch)) }
+  export async function fullBinder() { await act(async () => root.render(<FullBinder />)) }
+  export async function click(button) { await act(async () => button.click()) }
 ` }, bundle: true, write: false, platform: 'browser', format: 'iife', globalName: 'fixture', jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"development"' }, plugins: [{ name: 'binder-dependencies', setup(builder) {
     builder.onResolve({ filter: /./ }, args => {
@@ -78,7 +97,7 @@ async function fixture(t) {
   const w = dom.window, channels = []
   w.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this) } }
   w.IS_REACT_ACT_ENVIRONMENT = true
-  w.novalist = { isMobile: false }
+  w.novalist = { isMobile: false, copyText: text => { w.copied = text } }
   w.rendered = []; w.opened = []; w.commands = []
   w.eval(bundle.outputFiles[0].text)
   await w.fixture.mount()
@@ -86,6 +105,71 @@ async function fixture(t) {
   w.rendered.length = 0
   return { w, api: w.fixture, row: i => w.document.querySelectorAll('.binder-scene-row')[i] }
 }
+
+test('empty binder offers chapter creation only inside an open project', async t => {
+  const { w, api } = await fixture(t)
+  await api.project({ isLoaded: false, chapters: [] })
+  await api.fullBinder()
+  const placeholder = () => w.document.querySelector('.binder-placeholder')
+  assert.equal(placeholder().textContent, 'shell.binderEmpty')
+  assert.equal(placeholder().querySelector('button'), null)
+  await api.project({ isLoaded: true, projectPath: '/project' })
+  const button = placeholder().querySelector('button')
+  assert.equal(button?.textContent, 'binder.addFirstChapter')
+  await api.click(button)
+  assert.match(w.document.body.textContent, /chapter-dialog/)
+})
+
+test('binder copies the clicked scene and the palette copies the current scene with their local workspace', async t => {
+  const { w, api } = await fixture(t)
+  const projectPath = 'C:\\Books\\L’été + sel & mer #2'
+  await api.project({ isLoaded: true, projectPath, activeBookId: 'book2', activeDraftId: 'draft2', openChapterGuid: 'chapter' })
+  await api.event(3, 'contextmenu')
+  const item = api.sceneMenu().find(item => item.command === 'scene.copyLocalLink')
+  assert.ok(item)
+  item.onClick()
+  assert.deepEqual(parseDeepLink(w.copied), { project: projectPath, book: 'book2', draft: 'draft2', chapter: 'chapter', scene: 's3' })
+  const command = api.paletteCommand()
+  assert.ok(command?.available())
+  command.run()
+  assert.equal(parseDeepLink(w.copied).scene, 's0')
+  await api.project({ openSceneId: null })
+  assert.equal(command.available(), false)
+})
+
+test('following a scene link selects its volume and draft before opening the scene', async t => {
+  const { api } = await fixture(t)
+  const visits = []
+  let savedDraft = 'original'
+  await api.project({
+    openProject: async (projectPath, activeBookId) => {
+      visits.push(['project', projectPath, activeBookId])
+      await api.project({ projectPath, activeBookId, activeDraftId: 'original' })
+    },
+    switchBook: async activeBookId => {
+      visits.push(['book', activeBookId])
+      await api.project({ activeBookId, activeDraftId: 'original' })
+    },
+    switchDraft: async activeDraftId => {
+      visits.push(['draft', activeDraftId])
+      if (activeDraftId !== 'deleted') savedDraft = activeDraftId
+      await api.project({ activeDraftId: null })
+    },
+    loadDrafts: async () => { await api.project({ activeDraftId: savedDraft }) },
+    openScene: async (...ids) => { visits.push(['scene', ...ids]) }
+  })
+  const link = { project: '/another project', book: 'volume-two', draft: 'revision', chapter: 'chapter', scene: 's3' }
+  await api.followProjectLink(link)
+  assert.deepEqual(visits.splice(0), [
+    ['project', '/another project', 'volume-two'], ['draft', 'revision'], ['scene', 'chapter', 's3']
+  ])
+  await api.followProjectLink({ ...link, draft: 'deleted' })
+  assert.deepEqual(visits.splice(0), [['draft', 'deleted']])
+  await api.followProjectLink({ ...link, book: 'volume-one', scene: 's2' })
+  assert.deepEqual(visits.splice(0), [['book', 'volume-one'], ['draft', 'revision'], ['scene', 'chapter', 's2']])
+  await api.followProjectLink({ project: '/another project', chapter: 'chapter', scene: 's1' })
+  assert.deepEqual(visits, [['scene', 'chapter', 's1']])
+})
 
 test('active-scene navigation renders only the old and new Binder rows', async t => {
   const { w, api, row } = await fixture(t)

@@ -77,6 +77,8 @@ internal sealed class SerialDispatchJsonRpc : JsonRpc
         "ui/progress/cancel",
         "system/ping",
         "system/shutdown",
+        // Discarding an editor's undo files uses the project journal gate and never mutates the manuscript.
+        "writing/releaseStructure",
         "collaboration/cancel",
         "collaboration/presence",
         "collaboration/participants",

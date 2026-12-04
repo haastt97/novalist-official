@@ -35,7 +35,9 @@ and write converted files into a new output folder. Report files that need
 my attention, including ambiguous names or facts, without guessing.
 ```
 
-Select the output folder in Novalist and assign each subfolder to its matching target. The `target` inside each JSON file must match that folder's choice. Folder choices control where files go. Each file becomes one entry; processing stays in bounded batches even for a large dataset. JSON files with an invalid version, wrong target, duplicate keys, unsupported fields, or invalid values are reported and left out while other files continue. Schema files ending in `.schema.json` are excluded from discovery.
+Select the output folder in Novalist. If every supported file directly inside a folder is valid Novalist JSON for the same target, Novalist selects that target for those files. Review the selections and choose targets for mixed folders, Markdown, or plain text. A manual subfolder choice also applies to its descendants unless you choose another target there. Each JSON file’s declared target must match its selected destination.
+
+Each file becomes one entry. Novalist imports large datasets in batches and reports individual JSON files with an invalid version, wrong target, duplicate keys, unsupported fields, or invalid values. Discovery excludes schema files ending in `.schema.json`.
 
 ## Format
 

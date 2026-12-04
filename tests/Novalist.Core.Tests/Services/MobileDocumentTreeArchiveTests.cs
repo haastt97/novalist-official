@@ -12,6 +12,31 @@ public sealed class MobileDocumentTreeArchiveTests
 {
     private const string Metadata = "{\"name\":\"Novel\",\"books\":[{\"name\":\"Book\"}]}";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackupSkipsProviderJournalBeforeStagingAndKeepsUserDirectories(bool ios)
+    {
+        using var temp = new TempDir();
+        var files = new FileService();
+        var root = temp.Combine("project");
+        IArchiveService archives = ios
+            ? new CoordinatedArchiveService(files, temp.Path)
+            : new DocumentTreeArchiveService(files, _ => true, temp.Path);
+        var internalFile = Path.Combine(root, ".novalist", "writing-operations", "record.json");
+        await files.WriteTextAsync(internalFile, "journal");
+        using var locked = new FileStream(internalFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await files.WriteTextAsync(Path.Combine(root, "research", ".novalist", "writing-operations", "notes.md"), "keep");
+        await files.WriteTextAsync(Path.Combine(root, "writing-history", "notes.md"), "keep");
+        var output = temp.Combine("backup.zip");
+
+        Assert.Equal(2, await archives.CreateFromDirectoryAsync(root, output, BackupService.ExcludedDirectories));
+
+        using var zip = ZipFile.OpenRead(output);
+        Assert.Equal(["research/.novalist/writing-operations/notes.md", "writing-history/notes.md"],
+            zip.Entries.Select(entry => entry.FullName).Order().ToArray());
+    }
+
     [Fact]
     public async Task CancelledCloudBackupStopsReadingAndRemovesStagingWithoutPublishing()
     {

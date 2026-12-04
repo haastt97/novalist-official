@@ -66,6 +66,38 @@ export function writingContextKey(context: WritingContext): string {
   return JSON.stringify([context.workspaceId, context.workspaceEpoch, context.bookId, context.draftId])
 }
 
+type StreamKind = 'document' | 'structure' | 'search'
+type TransactionRange = { owner: string; first: number; last: number }
+type PendingCommit = Omit<WritingCommitRequest, 'transactionId'> & { transactionId?: string }
+type NextTransactionId = () => string | Promise<string>
+const streamSlots: Record<StreamKind, number> = { document: 0, structure: 0, search: 0 }
+
+/** Each owner finishes or abandons its pending request before advancing this stream. */
+export function createWritingTransactionStream(kind: StreamKind = 'document', request: WritingRpcRequest = requestWritingRpc): NextTransactionId {
+  const slot = streamSlots[kind]++
+  let range: TransactionRange | undefined
+  let reserving: Promise<void> | undefined
+  const next: NextTransactionId = () => {
+    if (!range || range.first > range.last) {
+      const windowSlot = typeof window !== 'undefined' ? window.novalist?.writingWindowSlot : undefined
+      if (windowSlot === undefined) {
+        range = { owner: crypto.randomUUID(), first: 1, last: Number.MAX_SAFE_INTEGER }
+      } else {
+        reserving ??= request<TransactionRange>('writing/reserveTransactionIds', [windowSlot, kind, slot])
+          .then(reserved => {
+            if (!reserved || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(reserved.owner)
+              || !Number.isSafeInteger(reserved.first) || !Number.isSafeInteger(reserved.last)
+              || reserved.first < 1 || reserved.last < reserved.first) throw new Error('Invalid writing transaction reservation.')
+            range = reserved
+          }).finally(() => { reserving = undefined })
+        return reserving.then(next)
+      }
+    }
+    return `writing-v1:${range.owner}:${range.first++}`
+  }
+  return next
+}
+
 export class WritingContextError extends Error {
   constructor() { super('Writing document context is no longer current.') }
 }
@@ -106,8 +138,11 @@ function sameReplies(a: WritingAnnotations['comments'][number]['replies'], b: Wr
   })
 }
 
+const closedRegistryStreams: NextTransactionId[] = []
+
 /** Retains canonical HTML independently of projections and mounted editor frames. */
 export class WritingDocumentRegistry implements WritingRegistry {
+  readonly nextTransactionId = closedRegistryStreams.pop() ?? createWritingTransactionStream()
   private ownerContext: WritingContext
   private readonly transport: WritingDocumentTransport
   private readonly isCurrent: WritingDocumentOptions['isCurrent']
@@ -122,7 +157,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
   private readonly annotations = new Map<string, AnnotationChange>()
   private readonly unregisterPending: () => void
   private inFlight: Promise<void> | null = null
-  private retainedCommit: WritingCommitRequest | null = null
+  private retainedCommit: PendingCommit | null = null
   private pendingCommitKeys = new Set<string>()
   private commitConflicted = false
   private pendingResolution: WritingDiskResolution | null = null
@@ -144,8 +179,8 @@ export class WritingDocumentRegistry implements WritingRegistry {
     return !!this.pendingCommit || !!this.pendingResolution || this.annotations.size > 0 || [...this.documents.values()].some(document => document.current.html !== document.saved.html)
   }
 
-  private get pendingCommit(): WritingCommitRequest | null { return this.retainedCommit }
-  private set pendingCommit(request: WritingCommitRequest | null) {
+  private get pendingCommit(): PendingCommit | null { return this.retainedCommit }
+  private set pendingCommit(request: PendingCommit | null) {
     const previous = this.pendingCommitKeys
     this.retainedCommit = request
     this.pendingCommitKeys = new Set(request ? [...request.changes, ...request.annotationChanges].map(change => sceneRefKey(change.ref)) : [])
@@ -425,7 +460,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     const release = await this.reservation?.prepareConflictResolution?.()
     let accepted = false
     try {
-      const request = this.pendingResolution ?? { transactionId: crypto.randomUUID(), expectedEpoch: this.context.workspaceEpoch,
+      const request = this.pendingResolution ?? { transactionId: await this.nextTransactionId(), expectedEpoch: this.context.workspaceEpoch,
         ref: conflict.ref, expectedDiskHash: conflict.diskHash, mine: conflict.mine, html, theirs: conflict.theirs }
       this.pendingResolution = request
       const result = await resolve(request)
@@ -653,14 +688,19 @@ export class WritingDocumentRegistry implements WritingRegistry {
     while (this.isDirty || this.pendingCommit) {
       if (this.reservation) return
       this.assertCurrent()
-      const request = this.pendingCommit ?? this.createCommit()
+      const request = this.pendingCommit ?? this.captureCommit()
       this.pendingCommit = request
       await this.commitPending(request)
       this.captureLive()
     }
   }
 
-  private async commitPending(request: WritingCommitRequest): Promise<void> {
+  private async commitPending(pending: PendingCommit): Promise<void> {
+    if (!pending.transactionId) {
+      const next = this.nextTransactionId()
+      pending.transactionId = typeof next === 'string' ? next : await next
+    }
+    const request = { ...pending, transactionId: pending.transactionId }
     this.commitConflicted = false
     const result = await this.transport.commit(request)
     this.assertCurrent()
@@ -698,7 +738,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     if (this.external) throw new Error('Writing documents are reserved for an external operation.')
     if (this.inFlight || this.pendingCommit) throw new Error('A writing commit is still in progress.')
     this.captureLive()
-    return this.createCommit(transactionId)
+    return { ...this.captureCommit(), transactionId }
   }
 
   acknowledgeCommit(request: WritingCommitRequest, result: Extract<WritingCommitResult, { status: 'committed' }>): void {
@@ -708,13 +748,13 @@ export class WritingDocumentRegistry implements WritingRegistry {
     this.acknowledge(request, result)
   }
 
-  private createCommit(transactionId: string = crypto.randomUUID()): WritingCommitRequest {
+  private captureCommit(): Omit<WritingCommitRequest, 'transactionId'> {
     const changes = [...this.documents.values()].flatMap(({ current, saved }) => {
       if (current.html === saved.html) return []
       return [{ ref: this.references.get(sceneRefKey(current))!, expectedRevision: saved.revision,
         expectedHash: saved.hash, beforeHtml: saved.html, afterHtml: current.html }]
     })
-    return { transactionId, expectedEpoch: this.context.workspaceEpoch,
+    return { expectedEpoch: this.context.workspaceEpoch,
       changes, annotationChanges: structuredClone([...this.annotations.values()]) }
   }
 
@@ -748,6 +788,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     return () => {
       if (this.closed) return
       this.closed = true
+      closedRegistryStreams.push(this.nextTransactionId)
       this.notifyScene(null)
       this.sceneListeners.clear()
       this.unregisterPending()

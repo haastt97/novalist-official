@@ -11,7 +11,7 @@ public sealed partial class ManuscriptStructureService
     private WritingOperationJournal Journal => new(Root, projects.FileService);
     private sealed record HistoryState(bool Undone, int Sequence);
 
-    public async Task<StructureCommit> ExecuteAsync(StructureRequest request, CancellationToken ct = default)
+    public async Task<StructureCommit> ExecuteAsync(StructureRequest request, CancellationToken ct = default, WritingHistoryOwner? owner = null)
     {
         RequireContext(request.BookId, request.DraftId);
         var journal = Journal;
@@ -25,12 +25,11 @@ public sealed partial class ManuscriptStructureService
         }
         await projects.ReloadWritingStructureAsync();
         var plan = await PlanAsync(request, ct);
-        var context = new WritingStructureContext(request.BookId, request.DraftId);
+        var context = new WritingStructureContext(request.BookId, request.DraftId, owner);
         var marker = new WritingFileMutation(Path.Combine(Root, ".novalist", "writing-structure", WritingOperationJournal.OperationId(request.TransactionId) + ".json"), null, JsonSerializer.Serialize(context));
-        var operation = await journal.PrepareAsync(request.TransactionId, fingerprint, [.. plan.Files, marker], ct, plan.Hashes, new(plan.FocusScene, context));
-        await journal.CommitAsync(operation, ct);
+        var operation = await journal.PrepareAndCommitAsync(request.TransactionId, fingerprint, [.. plan.Files, marker], ct, plan.Hashes, new(plan.FocusScene, context));
         await projects.ReloadWritingStructureAsync();
-        return new(operation.OperationId, plan.Hashes, plan.FocusScene);
+        return new(operation.OperationId, operation.Hashes, operation.FocusScene);
     }
 
     public async Task<StructureCommit> RestoreAsync(string operationId, bool undo, CancellationToken ct = default)
@@ -49,8 +48,7 @@ public sealed partial class ManuscriptStructureService
             var mutations = original.Files.Select(file => new WritingFileMutation(Path.Combine(Root, file.Path), undo ? file.After : file.Before, undo ? file.Before : file.After)).ToList();
             mutations.Add(new(markerPath, marker, JsonSerializer.Serialize(new HistoryState(undo, state.Sequence + 1))));
             var transaction = $"structure-history:{operationId}:{state.Sequence + 1}";
-            var operation = await journal.PrepareAsync(transaction, WritingOperationJournal.OperationId(JsonSerializer.Serialize(mutations)), mutations, ct);
-            await journal.CommitAsync(operation, ct);
+            await journal.PrepareAndCommitAsync(transaction, WritingOperationJournal.OperationId(JsonSerializer.Serialize(mutations)), mutations, ct);
         }
         await projects.ReloadWritingStructureAsync();
         return new(operationId, [], undo ? null : original.FocusScene);

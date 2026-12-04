@@ -24,12 +24,16 @@ export interface WritingContentNotice {
   wordCount: number
 }
 
-let refreshQueue = Promise.resolve()
+let refreshQueue: Promise<void> | null = null
 let fullRefresh: Promise<void> | null = null
 
 function queueRefresh(refresh: () => Promise<void>): Promise<void> {
-  const pending = refreshQueue.then(refresh)
-  refreshQueue = pending.catch(() => {})
+  const pending = refreshQueue ? refreshQueue.then(refresh) : refresh()
+  const tail = pending.catch(() => {})
+  refreshQueue = tail
+  void tail.then(() => {
+    if (refreshQueue === tail) refreshQueue = null
+  })
   return pending
 }
 

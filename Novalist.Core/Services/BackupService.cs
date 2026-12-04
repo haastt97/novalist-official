@@ -14,8 +14,8 @@ namespace Novalist.Core.Services;
 /// </summary>
 public sealed class BackupService : IBackupService
 {
-    /// <summary>Directories never archived, matched by name at any depth.</summary>
-    public static readonly string[] ExcludedDirectories = [".git"];
+    public static readonly string[] ExcludedDirectories =
+        [".git", ".novalist/writing-operations", ".novalist/writing-history", ".novalist/writing-structure"];
 
     internal const int MinIntervalMinutes = 5;
     internal const int MaxIntervalMinutes = 1440;
@@ -94,24 +94,33 @@ public sealed class BackupService : IBackupService
     public Task<BackupInfo?> CreateAsync(string trigger) => CreateAsync(trigger, null);
 
     public Task<BackupInfo?> CreateAsync(string trigger, CancellationToken cancellationToken)
-        => CreateArchiveAsync(_projectService.ProjectRoot, trigger, null, beforeRestore: false,
-            cancellationToken: cancellationToken);
+        => CreateArchiveAsync(trigger, null, cancellationToken);
 
-    public async Task<BackupInfo?> CreateAsync(string trigger, string? milestoneName)
-        => await CreateArchiveAsync(_projectService.ProjectRoot, trigger, milestoneName, beforeRestore: false);
+    public Task<BackupInfo?> CreateAsync(string trigger, string? milestoneName)
+        => CreateArchiveAsync(trigger, milestoneName, CancellationToken.None);
 
-    private async Task<BackupInfo?> CreateArchiveAsync(string? projectRoot, string trigger, string? milestoneName,
-        bool beforeRestore, string? backupFolder = null, CancellationToken cancellationToken = default)
+    private async Task<BackupInfo?> CreateArchiveAsync(string trigger, string? milestoneName, CancellationToken cancellationToken)
     {
         // A milestone is deliberate, so it is taken even when the automatic
         // backups behind it are switched off. Refusing "keep this version"
         // because a rotating schedule is disabled would be the wrong reading of
         // both settings.
         var milestone = !string.IsNullOrWhiteSpace(milestoneName);
-        if (string.IsNullOrWhiteSpace(projectRoot) || (!Settings.BackupEnabled && !milestone && !beforeRestore))
+        var projectRoot = _projectService.ProjectRoot;
+        if (string.IsNullOrWhiteSpace(projectRoot) || (!Settings.BackupEnabled && !milestone))
             return null;
 
-        var folder = backupFolder ?? await ResolveBackupFolderAsync(projectRoot);
+        using var lease = await WritingJournalGate.EnterAsync(projectRoot, _fileService, cancellationToken);
+        var folder = await ResolveBackupFolderAsync(projectRoot);
+        var info = await CreateArchiveLockedAsync(projectRoot, folder, trigger, milestoneName, cancellationToken);
+        await PruneFolderAsync(folder);
+        return info;
+    }
+
+    private async Task<BackupInfo> CreateArchiveLockedAsync(string projectRoot, string folder, string trigger,
+        string? milestoneName, CancellationToken cancellationToken = default)
+    {
+        await new WritingOperationJournal(projectRoot, _fileService).RecoverForBackupLockedAsync(cancellationToken);
         await _fileService.CreateDirectoryAsync(folder);
 
         var safeTrigger = !string.IsNullOrWhiteSpace(milestoneName)
@@ -132,7 +141,7 @@ public sealed class BackupService : IBackupService
         else
             await _archiveService.CreateFromDirectoryAsync(projectRoot, path, ExcludedDirectories);
 
-        var info = new BackupInfo
+        return new BackupInfo
         {
             Id = id,
             Path = path,
@@ -140,9 +149,6 @@ public sealed class BackupService : IBackupService
             SizeBytes = await _fileService.GetFileSizeAsync(path),
             Trigger = safeTrigger
         };
-
-        if (!beforeRestore) await PruneFolderAsync(folder);
-        return info;
     }
 
     public async Task<IReadOnlyList<BackupInfo>> ListAsync()
@@ -195,6 +201,7 @@ public sealed class BackupService : IBackupService
         if (string.IsNullOrWhiteSpace(projectRoot))
             return false;
 
+        using var lease = await WritingJournalGate.EnterAsync(projectRoot, _fileService);
         var folder = await ResolveBackupFolderAsync(projectRoot);
         var backups = await ListFolderAsync(folder);
         var target = backups.FirstOrDefault(
@@ -206,7 +213,7 @@ public sealed class BackupService : IBackupService
         // when the user restores the wrong archive.
         // Mandatory even with scheduled backups disabled. Delay retention so a
         // quota of one cannot delete the archive we are about to restore.
-        await CreateArchiveAsync(projectRoot, "prerestore", null, beforeRestore: true, folder);
+        await CreateArchiveLockedAsync(projectRoot, folder, "prerestore", null);
 
         await _archiveService.RestoreProjectAsync(target.Path, projectRoot, replaceExisting: true);
         await PruneFolderAsync(folder);
@@ -232,6 +239,7 @@ public sealed class BackupService : IBackupService
                 throw new InvalidOperationException("Choose a location outside the open project.");
         }
         await _archiveService.RestoreProjectAsync(archivePath, destination, replaceExisting: false);
+        await new WritingOperationJournal(destination, _fileService).RecoverAsync();
         var restored = new ProjectService(_fileService);
         var metadata = await restored.LoadProjectAsync(destination);
         metadata.Name = name;

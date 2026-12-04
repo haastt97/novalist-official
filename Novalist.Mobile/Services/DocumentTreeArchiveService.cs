@@ -159,27 +159,32 @@ public sealed class DocumentTreeArchiveService : ICancellableArchiveService
         return path;
     }
 
-    private static async Task CopyAsync(IFileService sourceFiles, string source, IFileService targetFiles,
-        string destination, IReadOnlyCollection<string> excluded, CancellationToken cancellationToken = default)
+    private static Task CopyAsync(IFileService sourceFiles, string sourceRoot, IFileService targetFiles,
+        string destinationRoot, IReadOnlyCollection<string> excluded, CancellationToken cancellationToken = default)
     {
-        using var reads = DocumentTreeReadCancellation.Enter(cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!await sourceFiles.DirectoryExistsAsync(source)) throw new DirectoryNotFoundException("The source folder is unavailable.");
-        await targetFiles.CreateDirectoryAsync(destination);
-        foreach (var file in await sourceFiles.GetFilesAsync(source))
+        return CopyDirectoryAsync(sourceRoot, destinationRoot);
+
+        async Task CopyDirectoryAsync(string source, string destination)
         {
+            using var reads = DocumentTreeReadCancellation.Enter(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (Path.GetDirectoryName(file) != source) continue;
-            var bytes = await sourceFiles.ReadBytesAsync(file);
-            cancellationToken.ThrowIfCancellationRequested();
-            await targetFiles.WriteBytesAsync(Path.Combine(destination, Path.GetFileName(file)), bytes);
-        }
-        foreach (var directory in await sourceFiles.GetDirectoriesAsync(source))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(directory);
-            if (excluded.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-            await CopyAsync(sourceFiles, directory, targetFiles, Path.Combine(destination, name), excluded, cancellationToken);
+            if (!await sourceFiles.DirectoryExistsAsync(source)) throw new DirectoryNotFoundException("The source folder is unavailable.");
+            await targetFiles.CreateDirectoryAsync(destination);
+            foreach (var file in await sourceFiles.GetFilesAsync(source))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Path.GetDirectoryName(file) != source) continue;
+                var bytes = await sourceFiles.ReadBytesAsync(file);
+                cancellationToken.ThrowIfCancellationRequested();
+                await targetFiles.WriteBytesAsync(Path.Combine(destination, Path.GetFileName(file)), bytes);
+            }
+            foreach (var directory in await sourceFiles.GetDirectoriesAsync(source))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(directory);
+                if (ArchiveService.IsExcludedDirectory(sourceRoot, directory, excluded)) continue;
+                await CopyDirectoryAsync(directory, Path.Combine(destination, name));
+            }
         }
     }
 }

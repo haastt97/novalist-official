@@ -162,6 +162,7 @@ function manuscriptExtensions(options?: { extensions?: string[] }): string[] {
 
 
 const novalist: Window['novalist'] = {
+  writingWindowSlot: 0,
   workspaceSnapshot: () => backend.snapshot(),
   retryWorkspaceRecovery: async () => {
     if (bridgeFailed) throw new Error('The mobile connection stopped. Reopen Novalist to recover your work.')

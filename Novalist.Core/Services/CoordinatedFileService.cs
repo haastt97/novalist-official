@@ -10,6 +10,7 @@ namespace Novalist.Core.Services;
 // aislop-ignore-next-line complexity/function-too-long -- Primary-constructor class declaration; the scanner counts independent methods as one constructor body.
 public sealed class CoordinatedFileService(IFileAccessCoordinator coordinator) : IFileService
 {
+    public bool UsesPhysicalPaths => true;
     public Task<string> ReadTextAsync(string path) => coordinator.ReadAsync(path, File.ReadAllText);
     public Task<byte[]> ReadBytesAsync(string path) => coordinator.ReadAsync(path, File.ReadAllBytes);
 

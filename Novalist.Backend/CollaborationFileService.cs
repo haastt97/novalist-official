@@ -8,6 +8,7 @@ internal sealed class CollaborationFileService : IFileService, IBatchTextReader,
 {
     private readonly IFileService inner;
     private readonly Workspace workspace;
+    public bool UsesPhysicalPaths => inner.UsesPhysicalPaths;
 
     internal CollaborationFileService(IFileService inner, Workspace workspace)
     {

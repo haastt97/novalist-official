@@ -7,7 +7,7 @@ using Novalist.Core.Utilities;
 
 namespace Novalist.Core.Services;
 
-public sealed record ImportFolder(string Path, int Files, int Total, string? SuggestedTarget = null);
+public sealed record ImportFolder(string Path, int Files, int Total);
 public sealed record FolderImportIssue(string Path, string Kind);
 public sealed record FolderImportProgress(
     int Total, int Processed, int Imported, int Skipped, int Failed, bool Done,
@@ -15,13 +15,13 @@ public sealed record FolderImportProgress(
 internal sealed record ImportScope(BookData Book, ProjectMetadata Project, ScenesManifest Scenes, string BookRoot);
 
 /// <summary>
-/// A folder import keeps only file paths during discovery and reads one body at
-/// a time. Folder rules inherit down the tree; callers advance bounded batches
-/// so the workspace queue and the interface stay available between requests.
+/// Discovery retains paths and folder suggestions. Callers advance bounded
+/// import batches so the workspace queue stays available between requests.
 /// </summary>
 // aislop-ignore-next-line complexity/function-too-long -- Primary-constructor class declaration; the scanner counts independent methods as one constructor body.
 public sealed partial class FolderImportService(IProjectService projects, IFileService files)
 {
+    private static readonly UTF8Encoding ImportJsonEncoding = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
     private static readonly MarkdownPipeline MarkdownPipeline =
         new MarkdownPipelineBuilder().DisableHtml().UseEmphasisExtras().Build();
     private readonly EntityService _entities = new(projects);
@@ -31,7 +31,6 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
     private readonly Dictionary<string, int> _orders = [];
     private readonly Dictionary<string, string> _imagePaths = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private HashSet<string> _existing = [];
-    private Dictionary<string, string> _rules = [];
     private string _root = string.Empty;
     private string? _bookRoot;
     private string? _draftRoot;
@@ -44,6 +43,7 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
     private int _processed, _imported, _skipped, _failed, _nextChapterOrder;
 
     public IReadOnlyList<ImportFolder> Folders { get; private set; } = [];
+    public IReadOnlyDictionary<string, string> SuggestedTargets { get; private set; } = new Dictionary<string, string>();
     public int Total => _paths.Count;
     public int Unsupported { get; private set; }
 
@@ -55,8 +55,6 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
         _bookRoot = projects.ActiveBookRoot;
         _draftRoot = projects.ActiveDraftRoot;
         var counts = new Dictionary<string, (int Files, int Total)>(StringComparer.Ordinal);
-        var suggestions = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var parser = new FolderImportParser(new FolderImportSchema(projects.ActiveBook, _entities.GetCustomEntityTypes()));
         counts[string.Empty] = (0, 0);
         var pending = new Stack<string>();
         pending.Push(_root);
@@ -76,16 +74,12 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
                 if (!IsMarkdown(relative) && !Path.GetExtension(relative).Equals(".txt", StringComparison.OrdinalIgnoreCase)
                     && !Path.GetExtension(relative).Equals(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    suggestions[Parent(relative)] = null;
                     Unsupported++;
                     continue;
                 }
                 _paths.Add(relative);
                 var folder = Parent(relative);
                 var direct = counts.GetValueOrDefault(folder);
-                var suggestion = SuggestTarget(entry.FullName, relative, parser);
-                if (!suggestions.TryGetValue(folder, out var previous)) suggestions[folder] = suggestion;
-                else if (previous != suggestion) suggestions[folder] = null;
                 counts[folder] = (direct.Files + 1, direct.Total);
                 while (true)
                 {
@@ -98,30 +92,47 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
         }
         _paths.Sort(StringComparer.Ordinal);
         Folders = [.. counts.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new ImportFolder(pair.Key, pair.Value.Files, pair.Value.Total, suggestions.GetValueOrDefault(pair.Key)))];
+            .Select(pair => new ImportFolder(pair.Key, pair.Value.Files, pair.Value.Total))];
+        var parser = new FolderImportParser(new FolderImportSchema(projects.ActiveBook, _entities.GetCustomEntityTypes()));
+        var suggestions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var group in _paths.GroupBy(Parent, StringComparer.Ordinal))
+            if (SuggestTarget(group, parser) is { } target) suggestions.Add(group.Key, target);
+        SuggestedTargets = suggestions;
     }
 
-    private static string? SuggestTarget(string path, string relative, FolderImportParser parser)
+    private string? SuggestTarget(IEnumerable<string> paths, FolderImportParser parser)
     {
-        if (!Path.GetExtension(relative).Equals(".json", StringComparison.OrdinalIgnoreCase)) return null;
+        if (paths.Any(path => !Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))) return null;
+        string? target = null;
         try
         {
-            using var stream = File.OpenRead(path);
-            const int maxBytes = 1024 * 1024;
-            if (stream.Length > maxBytes) return null;
-            using var reader = new BinaryReader(stream);
-            var bytes = reader.ReadBytes((int)stream.Length + 1);
-            if (bytes.Length > maxBytes) return null;
-            return parser.SuggestedTarget(new UTF8Encoding(false, true).GetString(bytes));
+            foreach (var path in paths)
+            {
+                // Keep target discovery bounded even for very large import files.
+                const int maxPreviewBytes = 1024 * 1024;
+                using var stream = File.OpenRead(Path.Combine(_root, path));
+                var length = stream.Length;
+                if (length > maxPreviewBytes) return null;
+                using var preview = new BinaryReader(stream);
+                var bytes = preview.ReadBytes((int)length + 1);
+                if (bytes.Length > maxPreviewBytes) return null;
+                using var content = new StreamReader(new MemoryStream(bytes, writable: false), ImportJsonEncoding);
+                var next = parser.SuggestedTarget(content.ReadToEnd());
+                if (next == null || target != null && target != next) return null;
+                target = next;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
+            // An unreadable or invalid file can still be assigned manually and reported during import.
             return null;
         }
+        return target;
     }
 
     public FolderImportProgress Configure(
-        string defaultTarget, Dictionary<string, string> overrides, string sectionTitle, string? tag = null)
+        string defaultTarget, Dictionary<string, string> overrides, string sectionTitle, string? tag = null,
+        Dictionary<string, string>? directTargets = null)
     {
         EnsureScope();
         if (_configuration != null) throw new InvalidOperationException("This import has already started.");
@@ -129,31 +140,18 @@ public sealed partial class FolderImportService(IProjectService projects, IFileS
         var targets = _entities.GetCustomEntityTypes().Select(type => type.TypeKey)
             .Concat(["skip", "scene", "research", "character", "location", "item", "lore"])
             .ToHashSet(StringComparer.Ordinal);
-        if (!targets.Contains(defaultTarget) || overrides.Any(pair =>
-                !knownFolders.Contains(pair.Key) || (!targets.Contains(pair.Value) && pair.Value != "")))
+        if (!targets.Contains(defaultTarget) || overrides.Concat(directTargets ?? []).Any(pair =>
+                !knownFolders.Contains(pair.Key) || !targets.Contains(pair.Value)))
             throw new ArgumentException("Choose valid folders and import targets.");
-        _rules = new Dictionary<string, string>(overrides, StringComparer.Ordinal);
+        var rules = new Dictionary<string, string>(overrides, StringComparer.Ordinal) { [string.Empty] = defaultTarget };
         _sectionTitle = sectionTitle;
-        var suggestions = Folders.ToDictionary(folder => folder.Path, folder => folder.SuggestedTarget, StringComparer.Ordinal);
-        _configuration = new ImportConfiguration([.. _paths.Select(path => ResolveScanTarget(Parent(path), defaultTarget, suggestions))],
+        var folderTargets = Folders.ToDictionary(folder => folder.Path,
+            folder => directTargets?.GetValueOrDefault(folder.Path) ?? ResolveTarget(folder.Path, rules), StringComparer.Ordinal);
+        _configuration = new ImportConfiguration([.. _paths.Select(path => folderTargets[Parent(path)])],
             new FolderImportParser(new FolderImportSchema(projects.ActiveBook, _entities.GetCustomEntityTypes())));
         _tag = (tag ?? string.Empty).Trim();
         PrepareWriting();
         return Progress();
-    }
-
-    private string ResolveScanTarget(string folder, string fallback, Dictionary<string, string?> suggestions)
-    {
-        var current = folder;
-        while (current.Length > 0)
-        {
-            if (_rules.TryGetValue(current, out var rule) && rule.Length > 0) return rule;
-            current = Parent(current);
-        }
-        if (folder.Length == 0 && _rules.TryGetValue(folder, out var rootRule) && rootRule.Length > 0) return rootRule;
-        if (!_rules.ContainsKey(folder) && suggestions.TryGetValue(folder, out var suggestion) && suggestion != null)
-            return suggestion;
-        return fallback;
     }
 
     internal void ConfigureStructured(string sectionTitle)

@@ -7,13 +7,17 @@ namespace Novalist.Backend.Rpc;
 
 public sealed partial class WritingRpc
 {
+    [JsonRpcMethod("writing/releaseStructure")]
+    public Task ReleaseStructureAsync(string projectPath, string transactionId)
+        => workspace.ReleaseWritingStructureAsync(projectPath, transactionId);
+
     [JsonRpcMethod("writing/structure")]
     public Task<StructureResult> StructureAsync(StructureRequest request)
         => RunStructureAsync(request.ExpectedEpoch, WritingOperationJournal.OperationId(request.TransactionId),
 #if NOVALIST_COLLABORATION
             () => workspace.ExecuteWritingStructureAsync(request));
 #else
-            () => new ManuscriptStructureService(workspace.Projects).ExecuteAsync(request));
+            () => workspace.ExecuteLocalWritingStructureAsync(request));
 #endif
 
     [JsonRpcMethod("writing/undoStructure")]

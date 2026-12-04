@@ -92,36 +92,6 @@ test('File menu imports mixed folders using inherited targets and skips repeated
   }
 })
 
-test('structured folder suggestions stay local and manual choices win', async () => {
-  const h = await launchApp('nl-folder-import-suggestions-')
-  try {
-    await seedBook(h, {})
-    await dismissTour(h.page)
-    const root = join(h.workDir, 'source')
-    const character = (name: string): string => JSON.stringify({ novalistImport: 1, target: 'character', data: { name } })
-    write(root, 'root.json', character('Root'))
-    write(root, 'Cast/a.json', character('Ada'))
-    write(root, 'Cast/b.json', character('Ben'))
-    write(root, 'Cast/Child/note.md', '# Not a character')
-    write(root, 'Mixed/a.json', character('Mixed'))
-    write(root, 'Mixed/b.txt', 'Notes')
-    write(root, 'Skip/a.json', character('Skipped'))
-    await chooseFolder(h, root)
-    const dialog = h.page.getByRole('dialog', { name: 'Import a folder', exact: true })
-    await expect(dialog.getByLabel(root, { exact: true })).toHaveValue('character')
-    await expect(dialog.getByLabel('Cast', { exact: true })).toHaveValue('character')
-    await expect(dialog.getByLabel('Cast/Child', { exact: true })).toHaveValue('')
-    await expect(dialog.getByLabel('Mixed', { exact: true })).toHaveValue('')
-    await dialog.getByLabel('Skip', { exact: true }).selectOption('skip')
-    await dialog.getByRole('button', { name: 'Import files', exact: true }).click()
-    await expect(dialog.getByText('Import complete.', { exact: true })).toBeVisible()
-    const characters = await h.rpc<{ name: string }[]>('entities/list', ['character'])
-    expect(characters.map(character => character.name).sort()).toEqual(['Ada', 'Ben', 'Root'])
-  } finally {
-    await h.close()
-  }
-})
-
 test('folder choices survive pagination and search while only one page is rendered', async () => {
   const h = await launchApp('nl-folder-import-pages-')
   try {
@@ -129,7 +99,11 @@ test('folder choices survive pagination and search while only one page is render
     await dismissTour(h.page)
     const root = join(h.workDir, 'source')
     for (let index = 0; index < 65; index++) {
-      write(root, `Folder${String(index).padStart(2, '0')}/one.md`, `# Entry ${index}\n\nContent`)
+      const path = `Folder${String(index).padStart(2, '0')}`
+      if (index === 64) write(root, `${path}/one.json`, JSON.stringify({
+        novalistImport: 1, target: 'research', data: { title: 'Unvisited page' }, content: 'Notes'
+      }))
+      else write(root, `${path}/one.md`, `# Entry ${index}\n\nContent`)
     }
     await chooseFolder(h, root)
     const dialog = h.page.getByRole('dialog', { name: 'Import a folder', exact: true })
@@ -149,7 +123,8 @@ test('folder choices survive pagination and search while only one page is render
     await expect(h.page.getByLabel('Folder01', { exact: true })).toHaveValue('character')
     await dialog.getByRole('button', { name: 'Import files', exact: true }).click()
     await expect(dialog.getByText('Import complete.', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('2 imported; 63 skipped; 0 could not be imported.')).toBeVisible()
+    await expect(dialog.getByText('3 imported; 62 skipped; 0 could not be imported.')).toBeVisible()
+    expect(await h.rpc('research/list')).toMatchObject([{ title: 'Unvisited page' }])
     expect(await h.rpc('entities/list', ['character'])).toMatchObject([{ name: 'Entry 1' }])
     expect(await h.rpc('entities/list', ['location'])).toMatchObject([{ name: 'Entry 62' }])
   } finally {
@@ -210,7 +185,7 @@ test('Research shortcut defaults to research and shows imported notes after clos
     await h.page.locator('.research-actions').getByRole('button', { name: 'Import a folder', exact: true }).click()
     const dialog = h.page.getByRole('dialog', { name: 'Import a folder', exact: true })
     await dialog.getByRole('button', { name: 'Choose folder…' }).click()
-    await expect(dialog.getByLabel('Default target (includes files in the main folder)')).toHaveValue('research')
+    await expect(dialog.getByLabel('Default target')).toHaveValue('research')
     await dialog.getByRole('button', { name: 'Import files', exact: true }).click()
     await expect(dialog.getByText('Import complete.', { exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
@@ -248,6 +223,7 @@ test('exported book schema prepares JSON imports with typed custom fields visibl
     write(root, 'Cast/ben.md', '---\nname: Ben\nsurname: North\ncustomProperties:\n  Alive: yes\n---\nAge: 28\n| Field | Value |\n| --- | --- |\n| Eye colour | blue |\n## Biography\nA loyal companion.')
     write(root, 'Cast/wrong.json', JSON.stringify({ novalistImport: 1, target: 'location', data: { name: 'Wrong target' } }))
     write(root, 'Factions/guild.json', JSON.stringify({ novalistImport: 1, target: 'faction', data: { name: 'Guild', fields: { strength: '40' } } }))
+    write(root, 'port.json', JSON.stringify({ novalistImport: 1, target: 'location', data: { name: 'Port' } }))
     await chooseFolder(h, root)
     const dialog = h.page.getByRole('dialog', { name: 'Import a folder', exact: true })
     const exportButton = dialog.getByRole('button', { name: 'Export import schema…' })
@@ -272,11 +248,14 @@ test('exported book schema prepares JSON imports with typed custom fields visibl
       properties: { Skill: { type: 'string' }, Alive: { enum: ['true', 'false'] } }
     })
     expect(characterSchema.properties.data.properties.templateId).toMatchObject({ const: templateId })
+    await expect(dialog.getByLabel('Cast', { exact: true })).toHaveValue('')
+    await expect(dialog.getByLabel('Factions', { exact: true })).toHaveValue('faction')
+    await expect(dialog.getByLabel(root, { exact: true })).toHaveValue('location')
+    await dialog.getByLabel(root, { exact: true }).selectOption('skip')
     await dialog.getByLabel('Cast', { exact: true }).selectOption('character')
-    await dialog.getByLabel('Factions', { exact: true }).selectOption('faction')
     await dialog.getByRole('button', { name: 'Import files', exact: true }).click()
     await expect(dialog.getByText('Import complete.', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('3 imported; 0 skipped; 1 could not be imported.')).toBeVisible()
+    await expect(dialog.getByText('3 imported; 1 skipped; 1 could not be imported.')).toBeVisible()
     await expect(dialog.getByText('JSON does not match the selected target’s import schema: Cast/wrong.json')).toBeVisible()
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     const characters = await h.rpc<{ id: string; name: string }[]>('entities/list', ['character'])

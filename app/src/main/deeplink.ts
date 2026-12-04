@@ -16,7 +16,6 @@ import { DEEP_LINK_SCHEME } from '../shared/deepLinkScheme'
 export interface ProjectDeepLink {
   /** The project folder to open. Always present on a valid link. */
   project: string
-  /** Optional book and draft scope for a copied scene link. */
   book?: string
   draft?: string
   /** Chapter to open, when the link points at a scene. */
@@ -27,6 +26,8 @@ export interface ProjectDeepLink {
 
 export type DeepLink = ProjectDeepLink | { steamInvite: string }
 
+export const SCHEME = DEEP_LINK_SCHEME
+
 /**
  * Reads one link, or returns null.
  *
@@ -34,7 +35,7 @@ export type DeepLink = ProjectDeepLink | { steamInvite: string }
  * half-understood one that opened the wrong project would be worse than one
  * that did nothing at all.
  */
-export function parseDeepLink(raw: string | undefined | null, scheme = DEEP_LINK_SCHEME): DeepLink | null {
+export function parseDeepLink(raw: string | undefined | null, scheme = SCHEME): DeepLink | null {
   if (!raw) return null
 
   let url: URL
@@ -63,7 +64,8 @@ export function parseDeepLink(raw: string | undefined | null, scheme = DEEP_LINK
 
   // A scene id means nothing without the chapter that holds it, and opening the
   // project while silently ignoring half the link is the confusing outcome.
-  return { project, chapter, scene: chapter ? scene : undefined, ...(book && { book }), ...(draft && { draft }) }
+  return { project, chapter, scene: chapter ? scene : undefined,
+    ...(book ? { book } : {}), ...(book && draft ? { draft } : {}) }
 }
 
 /**

@@ -6,9 +6,9 @@ Backups are on by default. You do not need to set anything up.
 
 ## What gets archived
 
-Everything in the project folder: `.novalist/`, your books and drafts, the World Bible, images, research, maps, and the snapshot folder.
+Backups include your project settings, books and drafts, World Bible, images, research, maps, and scene snapshots.
 
-One exception: the `.git` folder is skipped. It is already version control, so archiving it would double the size of every backup without giving you any recovery option you did not already have.
+Novalist waits for an active writing save to finish before capturing the project. It skips Git history and the internal files used to recover interrupted saves, retry edits, and undo structural changes in the current editing session. Older backup ZIPs remain restorable.
 
 ## Where backups are written
 

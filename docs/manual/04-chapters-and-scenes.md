@@ -34,7 +34,7 @@ A chapter has:
 
 ### Creating a chapter
 
-Click **Chapter** in the toolbar. Enter a title and optionally set the act and story dates, then confirm with **OK**.
+Click **Chapter** in the toolbar, or choose **Add first chapter** in an empty binder. Enter a title and optionally set the act and story dates, then confirm with **OK**.
 
 ### Renaming a chapter
 

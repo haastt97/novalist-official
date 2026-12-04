@@ -8,8 +8,9 @@ public interface IArchiveService
 {
     /// <summary>
     /// Archives <paramref name="sourceDirectory"/> into <paramref name="destinationZipPath"/>.
-    /// Any directory whose name matches an entry of <paramref name="excludedDirectoryNames"/>
-    /// is skipped wherever it appears in the tree. Returns the number of files written.
+    /// Entries of <paramref name="excludedDirectoryNames"/> with a slash match a path
+    /// relative to the source root. Plain directory names match anywhere in the tree.
+    /// Returns the number of files written.
     /// </summary>
     Task<int> CreateFromDirectoryAsync(
         string sourceDirectory,

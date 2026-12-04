@@ -1,8 +1,20 @@
 // aislop-ignore-file code-quality/duplicate-block -- Project command registry entries share a schema but retain distinct IDs, availability predicates, and actions.
 import type { CommandDef } from './commandTypes'
 import { shell, project, projectOpen } from './commandContext'
+import { localSceneLink } from './sceneLinks'
 
 export const PROJECT_COMMANDS: CommandDef[] = [
+  {
+    id: 'scene.copyLocalLink',
+    labelKey: 'binder.copyLocalSceneLink',
+    categoryKey: 'hotkeys.category.scenes',
+    scope: 'caret',
+    available: () => localSceneLink() !== null,
+    run: () => {
+      const link = localSceneLink()
+      if (link) window.novalist.copyText(link)
+    }
+  },
   /* ── Project: the main toolbar ──────────────────────────────────────── */
   {
     id: 'project.newChapter',

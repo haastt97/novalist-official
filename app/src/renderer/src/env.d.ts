@@ -57,6 +57,7 @@ interface Window {
     reload: () => Promise<void>
   }
   novalist: {
+    writingWindowSlot: number
     /** iOS captures outside the app:// web view using the system microphone. */
     systemMicrophone?: {
       start(): Promise<void>

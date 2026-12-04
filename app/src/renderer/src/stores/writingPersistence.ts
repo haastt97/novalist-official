@@ -117,7 +117,7 @@ class CompoundWritingCommit {
   private conflicted = false
   private resolving: Promise<void> | null = null
 
-  constructor(private readonly transport: CommitTransport) {}
+  constructor(private readonly transport: CommitTransport, private readonly nextTransactionId: WritingDocumentRegistry['nextTransactionId']) {}
 
   async prepareConflictResolution(): Promise<(resolved: boolean) => void> {
     if (this.inFlight) await Promise.allSettled([this.inFlight])
@@ -175,8 +175,8 @@ class CompoundWritingCommit {
     return writing
   }
 
-  private prepare(): NonNullable<CompoundWritingCommit['pending']> {
-    const id = crypto.randomUUID()
+  private async prepare(): Promise<NonNullable<CompoundWritingCommit['pending']>> {
+    const id = await this.nextTransactionId()
     const parts = new Map([...this.releases.keys()].map(registry => [registry, registry.prepareCommit(id)]))
     const requests = [...parts.values()]
     return { parts, request: { transactionId: id, expectedEpoch: requests[0].expectedEpoch,
@@ -186,7 +186,7 @@ class CompoundWritingCommit {
   private async write(): Promise<void> {
     await Promise.all([...this.releases.keys()].map(registry => registry.waitForCommit()))
     while (this.releases.size) {
-      const pending = this.pending ?? this.prepare()
+      const pending = this.pending ?? await this.prepare()
       if (!pending.request.changes.length && !pending.request.annotationChanges.length) {
         for (const registry of this.releases.keys()) this.release(registry)
         return
@@ -220,6 +220,6 @@ export function reserveWritingBatch(registries: readonly WritingDocumentRegistry
   }
   const owners = new Set(registries.map(registry => reservations.get(registry)).filter(owner => owner !== undefined))
   if (owners.size > 1) throw new Error('Wait for earlier compound writing commits before combining their books.')
-  const owner = owners.values().next().value ?? new CompoundWritingCommit(transport)
+  const owner = owners.values().next().value ?? new CompoundWritingCommit(transport, registries[0].nextTransactionId)
   owner.add(registries)
 }

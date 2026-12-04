@@ -72,9 +72,12 @@ public sealed class WritingSceneReadTests
         Assert.Equal(ContentHasher.Hash(result.Html), result.Hash);
         Assert.Null(result.WordCount);
         var counted = await rpc.ReadPassiveAsync(reference.BookId, reference.DraftId,
-            reference.ChapterGuid, reference.SceneId, includeWordCount: true);
+            reference.ChapterGuid, reference.SceneId, ContentHasher.Hash("<p>Older text</p>"));
         Assert.Equal(result.Hash, counted.Hash);
         Assert.Equal(4, counted.WordCount);
+        var unchanged = await rpc.ReadPassiveAsync(reference.BookId, reference.DraftId,
+            reference.ChapterGuid, reference.SceneId, result.Hash);
+        Assert.Null(unchanged.WordCount);
         Assert.Equal(activeDraft, book.ActiveDraftId);
         Assert.Equal(0, opened);
     }

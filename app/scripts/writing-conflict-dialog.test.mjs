@@ -112,7 +112,7 @@ for (const { choice, delayedCounts } of [
         throw new Error('Scene file unavailable')
       }
       const html = isOtherScene ? otherDisk : disk
-      const wordCount = isOtherScene && params[4] ? 4 : undefined
+      const wordCount = isOtherScene && params[4] === '<p>Original other scene</p>' && params[4] !== html ? 4 : undefined
       return { html, hash: html, wordCount }
     }
     if (method === 'scenes/refresh') return holdCounts ? new Promise(resolve => { releaseCounts = resolve }) : { counts: [] }

@@ -5,7 +5,7 @@ import type {
 } from '../views/editor/writingTypes'
 
 export interface WritingDocumentTransport {
-  read(ref: SceneRef, includeWordCount?: boolean): Promise<Pick<SceneSnapshot, 'html' | 'hash' | 'shared'> & {
+  read(ref: SceneRef, countIfChangedSince?: string): Promise<Pick<SceneSnapshot, 'html' | 'hash' | 'shared'> & {
     annotations?: WritingAnnotations; missing?: boolean; wordCount?: number | null
   }>
   activate(ref: SceneRef, context: WritingContext, ownership: WritingActivation): Promise<boolean>
@@ -401,7 +401,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     const saved = document.saved
     const annotations = document.annotations
     const context = this.context
-    const content = await this.transport.read(ref, true)
+    const content = await this.transport.read(ref, saved.hash)
     this.validateRef(ref)
     if (context !== this.context || this.external || this.recovering || this.pendingResolution ||
         document !== this.documents.get(key) || document.saved !== saved || document.annotations !== annotations) return { status: 'unchanged' }
@@ -814,9 +814,9 @@ async function requestWritingRpc<T>(method: string, params: unknown[]): Promise<
 
 export function createWritingRpcTransport(request: WritingRpcRequest = requestWritingRpc): WritingDocumentTransport {
   return {
-    read: (ref, includeWordCount) => {
+    read: (ref, countIfChangedSince) => {
       const params: unknown[] = [ref.bookId, ref.draftId, ref.chapterGuid, ref.sceneId]
-      if (includeWordCount) params.push(true)
+      if (countIfChangedSince !== undefined) params.push(countIfChangedSince)
       return request('scenes/readPassive', params)
     },
     activate: (ref, context, ownership) => request('scenes/activate', [ref.bookId, ref.draftId,

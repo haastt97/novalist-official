@@ -32,6 +32,23 @@ test('project sync can reopen a folder-backed project on another desktop profile
     const storage = join(cloud, folders[0])
     expect((await readdir(storage)).filter(name => name.endsWith('.nvsync'))).toHaveLength(1)
 
+    await guest.page.evaluate(() => {
+      const request = window.novalistRpc.request.bind(window.novalistRpc)
+      const releaseStatus = new Promise<void>(resolve => {
+        window.addEventListener('release-test-sync-status', () => resolve(), { once: true })
+      })
+      window.novalistRpc.request = async <T,>(
+        method: string, params?: unknown, options?: { signal?: AbortSignal }
+      ): Promise<T> => {
+        if (method !== 'projectSync/status') return request<T>(method, params, options)
+        window.novalistRpc.request = request
+        const result = await request<T>(method, params, options)
+        document.documentElement.dataset.testSyncStatus = 'held'
+        await releaseStatus
+        document.documentElement.dataset.testSyncStatus = 'released'
+        return result
+      }
+    })
     await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
     await guestPanel.getByLabel('Sync storage').selectOption('google-drive')
@@ -46,8 +63,12 @@ test('project sync can reopen a folder-backed project on another desktop profile
       .toBe('Opening')
 
     await expect(guestPanel.getByRole('button', { name: 'Sync now', exact: true })).toBeVisible()
+    await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'held')
     const epoch = await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)
     await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    await guest.page.evaluate(() => window.dispatchEvent(new Event('release-test-sync-status')))
+    await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'released')
     await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
     expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
 

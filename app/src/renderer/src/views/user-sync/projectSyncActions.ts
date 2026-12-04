@@ -28,8 +28,12 @@ export const useProjectSync = create<{
 export async function refreshProjectSync(): Promise<SyncStatus | null> {
   const path = useProjectStore.getState().projectPath
   if (!path) return null
+  const previous = useProjectSync.getState().status
   const status = await rpc.request<SyncStatus>('projectSync/status')
   if (useProjectStore.getState().projectPath !== path) return null
+  // A manual sync may finish while this read is in flight.
+  const latest = useProjectSync.getState().status
+  if (latest !== previous) return latest
   useProjectSync.setState({ status })
   return status
 }

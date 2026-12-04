@@ -17,7 +17,7 @@ export function getCurrentWritingConflict(conflict: WritingDiskConflict): Writin
 }
 
 export async function refreshWritingOwners(context: Pick<WritingContext, 'workspaceId' | 'workspaceEpoch'>,
-  reference?: SceneRef): Promise<WritingDiskConflict[]> {
+  reference?: SceneRef, { continueOnReadError = false } = {}): Promise<WritingDiskConflict[]> {
   const conflicts: WritingDiskConflict[] = []
   for (const owner of getWritingRegistries(context)) {
     if (reference && (reference.bookId !== owner.context.bookId || reference.draftId !== owner.context.draftId)) continue
@@ -29,7 +29,7 @@ export async function refreshWritingOwners(context: Pick<WritingContext, 'worksp
         if (result.status === 'conflict') conflicts.push(result.conflict)
       } catch (error) {
         if (error instanceof WritingContextError) break
-        throw error
+        if (!continueOnReadError) throw error
       }
     }
   }

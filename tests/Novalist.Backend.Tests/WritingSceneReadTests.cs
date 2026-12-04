@@ -56,7 +56,8 @@ public sealed class WritingSceneReadTests
         var book = projects.ActiveBook!;
         var chapter = await projects.CreateChapterAsync("Chapter");
         var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
-        await projects.WriteSceneContentAsync(chapter, scene, "<p>First draft</p>");
+        const string firstDraft = "<p>你好世界</p>";
+        await projects.WriteSceneContentAsync(chapter, scene, firstDraft);
         var reference = new SceneRef(book.Id, book.ActiveDraftId!, chapter.Guid, scene.Id);
         await projects.CreateDraftAsync("Second");
         await projects.SwitchDraftAsync(book.Drafts.Last().Id);
@@ -64,10 +65,16 @@ public sealed class WritingSceneReadTests
         _ = workspace.ExtensionsHost;
         var opened = 0;
         workspace.HostServices!.SceneOpened += _ => opened++;
-        var result = await new ScenesRpc(workspace).ReadPassiveAsync(reference.BookId, reference.DraftId,
+        var rpc = new ScenesRpc(workspace);
+        var result = await rpc.ReadPassiveAsync(reference.BookId, reference.DraftId,
             reference.ChapterGuid, reference.SceneId);
-        Assert.Equal("<p>First draft</p>", result.Html);
+        Assert.Equal(firstDraft, result.Html);
         Assert.Equal(ContentHasher.Hash(result.Html), result.Hash);
+        Assert.Null(result.WordCount);
+        var counted = await rpc.ReadPassiveAsync(reference.BookId, reference.DraftId,
+            reference.ChapterGuid, reference.SceneId, includeWordCount: true);
+        Assert.Equal(result.Hash, counted.Hash);
+        Assert.Equal(4, counted.WordCount);
         Assert.Equal(activeDraft, book.ActiveDraftId);
         Assert.Equal(0, opened);
     }

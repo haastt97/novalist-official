@@ -28,6 +28,7 @@ could encounter in a previously released version.
 ### Fixed
 
 - Scene word counts now count adjacent list items separately when Novalist refreshes saved text from disk.
+- After a writing conflict is resolved, other open scenes refresh from disk automatically.
 
 ---
 

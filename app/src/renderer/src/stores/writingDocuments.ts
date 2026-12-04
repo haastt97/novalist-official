@@ -5,7 +5,9 @@ import type {
 } from '../views/editor/writingTypes'
 
 export interface WritingDocumentTransport {
-  read(ref: SceneRef): Promise<Pick<SceneSnapshot, 'html' | 'hash' | 'shared'> & { annotations?: WritingAnnotations; missing?: boolean }>
+  read(ref: SceneRef, includeWordCount?: boolean): Promise<Pick<SceneSnapshot, 'html' | 'hash' | 'shared'> & {
+    annotations?: WritingAnnotations; missing?: boolean; wordCount?: number | null
+  }>
   activate(ref: SceneRef, context: WritingContext, ownership: WritingActivation): Promise<boolean>
   commit(request: WritingCommitRequest): Promise<WritingCommitResult>
 }
@@ -14,7 +16,7 @@ export interface WritingDocumentOptions {
   context: WritingContext
   isCurrent(context: WritingContext): boolean
   transport?: WritingDocumentTransport
-  onSaved?(context: WritingContext, current: SceneSnapshot): void
+  onSaved?(context: WritingContext, current: SceneSnapshot, wordCount?: number | null): void
 }
 
 export interface ExternalWritingChange {
@@ -399,7 +401,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     const saved = document.saved
     const annotations = document.annotations
     const context = this.context
-    const content = await this.transport.read(ref)
+    const content = await this.transport.read(ref, true)
     this.validateRef(ref)
     if (context !== this.context || this.external || this.recovering || this.pendingResolution ||
         document !== this.documents.get(key) || document.saved !== saved || document.annotations !== annotations) return { status: 'unchanged' }
@@ -416,7 +418,7 @@ export class WritingDocumentRegistry implements WritingRegistry {
     document.saved = document.current
     if (content.annotations) document.annotations = structuredClone(content.annotations)
     this.notify(key, document.current)
-    this.onSaved?.(this.context, document.current)
+    this.onSaved?.(this.context, document.current, content.wordCount)
     return { status: 'refreshed' }
   }
 
@@ -812,7 +814,11 @@ async function requestWritingRpc<T>(method: string, params: unknown[]): Promise<
 
 export function createWritingRpcTransport(request: WritingRpcRequest = requestWritingRpc): WritingDocumentTransport {
   return {
-    read: ref => request('scenes/readPassive', [ref.bookId, ref.draftId, ref.chapterGuid, ref.sceneId]),
+    read: (ref, includeWordCount) => {
+      const params: unknown[] = [ref.bookId, ref.draftId, ref.chapterGuid, ref.sceneId]
+      if (includeWordCount) params.push(true)
+      return request('scenes/readPassive', params)
+    },
     activate: (ref, context, ownership) => request('scenes/activate', [ref.bookId, ref.draftId,
       ref.chapterGuid, ref.sceneId, context.workspaceEpoch, ownership.sourceId,
       ownership.focusGeneration, ownership.activationGeneration]),

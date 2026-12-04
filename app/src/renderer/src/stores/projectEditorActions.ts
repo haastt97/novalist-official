@@ -26,7 +26,7 @@ export const createProjectEditorActions: ProjectSlice<'getWritingRegistry' | 'op
       bookId: state.activeBookId, draftId: state.activeDraftId }
     if (captured.workspaceId !== state.projectPath || captured.workspaceEpoch !== state.workspaceEpoch) return null
     const registry = getWritingDocumentRegistry({ context: captured,
-      onSaved: (owner, snapshot) => set(state => writingSavedCounts(state, owner, snapshot)), isCurrent: (owner) => {
+      onSaved: (owner, snapshot, wordCount) => set(state => writingSavedCounts(state, owner, snapshot, wordCount)), isCurrent: (owner) => {
       const current = get()
       return current.projectPath === owner.workspaceId && current.workspaceEpoch === owner.workspaceEpoch
     } })

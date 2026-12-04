@@ -71,7 +71,8 @@ export function refreshWritingScenesAfterConflict(context: WritingContext): Prom
   return queueRefresh(async () => {
     if (!matchesWorkspace(useProjectStore.getState(), context)) return
     capturePendingWrites()
-    for (const conflict of await refreshWritingOwners(context)) publishWritingConflict(conflict)
+    const conflicts = await refreshWritingOwners(context, undefined, { continueOnReadError: true })
+    for (const conflict of conflicts) publishWritingConflict(conflict)
   })
 }
 

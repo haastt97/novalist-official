@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Novalist.Core.Models;
 using Novalist.Core.Services;
 using Novalist.Core.Utilities;
@@ -373,6 +374,8 @@ public sealed record SceneContentDto(string SceneId, string Html, string Hash, S
 {
     public WritingAnnotations? Annotations { get; init; }
     public bool Missing { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? WordCount { get; init; }
 }
 public sealed record SharedSceneContentDto(Guid SessionId, Guid ItemId, byte[] State, bool Presence = false);
 

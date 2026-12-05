@@ -76,21 +76,22 @@ internal sealed partial class ProjectSyncWorkspace(
         workspace.RequireNoSharedSession();
         var root = WorkingCopyPath(destination, mustBeEmpty: null);
         var link = await ReadLinkAsync(root, ct);
-        if (link is not null && !IsDeviceMode(link.Mode))
-            throw new InvalidOperationException("Choose another local folder, or open its project and turn off the old folder sync setup first.");
+        var legacy = link is not null && !IsDeviceMode(link.Mode);
+        const string legacyGuidance = "Choose another local folder, or open its project and turn off the old folder sync setup first.";
         if (link is { PendingJoin: false })
-            throw new InvalidOperationException("This folder already has a sync setup. Open it from the bookshelf.");
-        if (link is not null && link.Mode != PairedMode)
-            throw new InvalidOperationException("Choose another local folder for the paired copy.");
-        if (link is null)
+            throw new InvalidOperationException(legacy ? legacyGuidance : "This folder already has a sync setup. Open it from the bookshelf.");
+        if (link is null || legacy)
         {
-            _ = WorkingCopyPath(root, mustBeEmpty: true);
+            try { _ = WorkingCopyPath(root, mustBeEmpty: true); }
+            catch (IOException error) when (legacy) { throw new InvalidOperationException(legacyGuidance, error); }
             if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("Scan or paste the pairing code.");
             link = new Link(Guid.NewGuid(), PairedMode, null, PendingJoin: true);
             var access = await PeerSyncClient.PairAsync(code.Trim(), ct);
             await WriteSecretAsync(link, access, CancellationToken.None);
             await SaveLinkAsync(root, link, CancellationToken.None);
         }
+        else if (link.Mode != PairedMode)
+            throw new InvalidOperationException("Choose another local folder for the paired copy.");
 
         var store = await GetStoreAsync(link, ct);
         var revisions = await store.ListAsync(ct);

@@ -286,9 +286,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         else Assert.Equal("disabled", (await sync.GetStatusAsync(Ct)).State);
     }
 
-    private static string SettingsLinkPath(Workspace workspace)
+    private static string SettingsLinkPath(Workspace workspace, string? destination = null)
     {
-        var root = workspace.Projects.ProjectRoot!;
+        var root = destination ?? workspace.Projects.ProjectRoot!;
         var normalizedRoot = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedRoot))) + ".json";
         return Path.Combine(workspace.SettingsDirectory!, "ProjectSync", name);

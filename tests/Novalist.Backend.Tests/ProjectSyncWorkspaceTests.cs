@@ -225,6 +225,54 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("uploaded", (await sync.EnableAsync("devices", null, "127.0.0.1", Ct)).State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUnfinishedFolderJoinCanBeReplacedOnlyAfterPairingSucceeds(bool destinationExists)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
+        await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        await ownerSync.EnableAsync("devices", null, "127.0.0.1", Ct);
+        var code = await ownerSync.PairingCodeAsync(Ct);
+        var destination = temporary.Combine("Guest working copy");
+        var config = SettingsLinkPath(guest, destination);
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        var oldLink = JsonSerializer.Serialize(new
+        {
+            Id = Guid.NewGuid(), Mode = "google-drive", Folder = "Previous storage", PendingJoin = true
+        });
+        await File.WriteAllTextAsync(config, oldLink, Ct);
+
+        if (destinationExists)
+        {
+            Directory.CreateDirectory(destination);
+            var existingFile = Path.Combine(destination, "Existing work.txt");
+            await File.WriteAllTextAsync(existingFile, "Keep this work", Ct);
+            var blocked = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => guestSync.JoinAsync("paired", null, code, destination, Ct));
+            Assert.Contains("turn off the old folder sync setup first", blocked.Message);
+            Assert.Equal("Keep this work", await File.ReadAllTextAsync(existingFile, Ct));
+            Assert.Equal(oldLink, await File.ReadAllTextAsync(config, Ct));
+            File.Delete(existingFile);
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => guestSync.JoinAsync("paired", null, "invalid pairing code", destination, Ct));
+        Assert.Equal(oldLink, await File.ReadAllTextAsync(config, Ct));
+        Assert.Equal(destinationExists, Directory.Exists(destination));
+        if (destinationExists) Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+
+        Assert.Equal("downloaded", (await guestSync.JoinAsync("paired", null, code, destination, Ct)).Status.State);
+        var paired = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(config, Ct))!;
+        Assert.Equal("paired", paired.Mode);
+        Assert.False(paired.PendingJoin);
+        Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
+    }
+
     private static string HostRevisionFolder(Workspace host) =>
         Assert.Single(Directory.GetDirectories(Path.Combine(host.SettingsDirectory!, "ProjectSync", "Devices")));
 

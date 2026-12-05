@@ -15,6 +15,17 @@ public sealed class MobileCollaborationHost(Func<object, CancellationToken, Task
     {
         ct.ThrowIfCancellationRequested();
         if (method == "collaboration/documents") return await documents(parameters, ct);
+        if (method == "collaboration/icloudFolder")
+        {
+#if IOS && NOVALIST_ICLOUD_DOCUMENTS
+            var folder = await ICloudDriveFolder.ResolveAsync(ct).ConfigureAwait(false);
+            return JsonSerializer.SerializeToElement(new { path = folder.Path, accountId = folder.AccountId });
+#elif IOS
+            throw new InvalidOperationException("This build cannot access Novalist’s iCloud Drive folder. Install a build signed for Novalist’s iCloud container.");
+#else
+            throw new PlatformNotSupportedException("iCloud Drive sync uses the Apple Account on an Apple device.");
+#endif
+        }
         if (method != "collaboration/credentials") throw new InvalidOperationException("Unknown mobile collaboration operation.");
         var request = JsonSerializer.SerializeToElement(parameters);
         var key = request.GetProperty("key").GetString();

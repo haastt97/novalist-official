@@ -70,13 +70,13 @@ test('an extension panel follows the interface direction only in a language it s
       })
 
     await setLanguage('en')
+    // Wait for startup to register the panel before changing the active project.
+    await expect.poll(view).toEqual({ title: 'Test panel', language: 'en' })
     await seedBook(h, { One: ['A'] }, 'Spec', false)
     await dismissTour(page)
-    await page.evaluate(async () => {
-      await window.novalistStores.extensions.getState().load()
+    await page.evaluate(() =>
       window.novalistStores.shell.getState().setExtView({ extensionId: 'test.throwing', key: 'test.panel' })
-    })
-    expect(await view()).toEqual({ title: 'Test panel', language: 'en' })
+    )
 
     const root = page.frameLocator('iframe[src^="novalist-ext://test.throwing/"]').locator('html')
     // Which half of the panel an element with only a logical margin sits in:

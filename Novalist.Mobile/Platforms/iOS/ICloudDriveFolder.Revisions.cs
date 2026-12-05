@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Foundation;
@@ -11,7 +13,14 @@ internal static partial class ICloudDriveFolder
     private const string Extension = ".nvsync";
     private const string StagingPrefix = ".novalist-icloud-";
     private const string StagingExtension = ".stage";
+    private const uint RenameExclusive = 0x00000004;
     private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(20);
+
+    [DllImport("libSystem.dylib", EntryPoint = "renamex_np", SetLastError = true)]
+    private static extern int Rename(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination,
+        uint flags);
 
     internal static async Task<string[]> ListAsync(string accountId, string? projectFolder, CancellationToken ct)
     {
@@ -67,7 +76,9 @@ internal static partial class ICloudDriveFolder
                 }
                 ct.ThrowIfCancellationRequested();
                 RequireSameAccount(accountId);
-                File.Move(temporary, revision, overwrite: false);
+                if (Rename(temporary, revision, RenameExclusive) != 0)
+                    throw new IOException("iCloud Drive could not save a new project revision.",
+                        new Win32Exception(Marshal.GetLastPInvokeError()));
                 return true;
             }
             finally { File.Delete(temporary); }

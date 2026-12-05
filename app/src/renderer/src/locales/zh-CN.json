@@ -4351,8 +4351,12 @@
     "appStore": "从网站直接下载的桌面版支持手稿 MCP 服务器。",
     "scope": "正在共享《{{book}}》的草稿「{{draft}}」",
     "url": "Streamable HTTP 地址",
+    "configuration": "MCP 客户端配置（JSON）",
+    "configurationHint": "复制前可根据客户端的需要编辑 JSON。请妥善保管访问令牌。",
+    "resetConfiguration": "恢复生成的配置",
+    "connectionChanged": "连接已更改。请检查新配置后重新复制。",
     "copy": "复制 MCP 配置",
-    "copied": "已复制配置，其中包含私密访问令牌。"
+    "copied": "已复制配置。"
   },
   "importApi": {
     "readyHint": "复制说明并交给你的代理。",

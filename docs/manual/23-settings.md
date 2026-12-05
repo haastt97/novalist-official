@@ -656,7 +656,7 @@ Choose **Download update** to download in the background. **Continue writing** o
 
 ### Manuscript MCP server
 
-Use the direct desktop download for this feature on macOS. Open the draft you want to share and enable **Manuscript MCP server**. Use **Copy MCP configuration** to copy the URL and private access token. Use a local MCP client with **Streamable HTTP** and custom headers. For clients with individual connection fields, set the displayed URL and use the copied `Authorization` header. Its value starts with `Bearer `. Keep the token private.
+Use the direct desktop download for this feature on macOS. Open the draft you want to share and enable **Manuscript MCP server**. The **MCP client configuration (JSON)** field shows the complete settings for a local client with **Streamable HTTP** and custom headers. Edit the JSON for your client, then choose **Copy MCP configuration** to copy the field as shown. **Restore generated configuration** discards your edits. Edits are temporary and apply to the copy you paste into your client. Reopening the panel or starting a new connection restores the generated JSON. For clients with individual connection fields, use the displayed URL and the `Authorization` header from the JSON. The header value starts with `Bearer `. Keep the token private.
 
 A connected client can list chapters and scenes, read saved scene prose, and read the Codex context eligible for that scene under the AI inclusion settings. Archived, inactive and export-excluded scenes are withheld. Reads reflect saved files. The client can send retrieved text to its configured model.
 

@@ -21,6 +21,10 @@ could encounter in a previously released version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Manuscript MCP configuration** is visible and editable in Settings before you copy it into a client.
+
 ### Fixed
 
 - Desktop project pairing shows the QR code and copyable text. Paste the code when joining or reconnecting from a computer. Scanning is available on phones and tablets.

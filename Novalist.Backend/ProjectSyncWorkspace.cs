@@ -137,37 +137,70 @@ internal sealed partial class ProjectSyncWorkspace(
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
+        if (link.Mode != GoogleMode) return await SyncCoreAsync(root, link, ct);
+        if (!activeDriveSyncs.TryAdd(link.Id, 0))
+            throw new InvalidOperationException("Google Drive is already syncing this project.");
+        try { return await SyncCoreAsync(root, link, ct); }
+        finally { activeDriveSyncs.TryRemove(link.Id, out _); }
+    }
+
+    private async Task<SyncResult> SyncCoreAsync(string root, Link link, CancellationToken ct)
+    {
+        var epoch = workspace.Coordinator?.Epoch;
         var store = await GetStoreAsync(link, root, ct);
-        var versions = await store.ListAsync(ct);
+        var versions = await RunSyncStorageAsync(link, () => store.ListAsync(ct));
+        await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
         await using var capture = await CaptureAsync(root, ct);
         var contentHash = await UserSyncCheckpoint.GetContentHashAsync(capture, ct);
         var decision = Decide(versions, link, contentHash);
         switch (decision.Action)
         {
             case UserSyncAction.Upload:
-                var published = await PublishAsync(store, capture, link.Baseline, ct);
+                var published = await RunSyncStorageAsync(link, () => PublishAsync(store, capture, link.Baseline, ct));
+                await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                // The upload published the captured working copy. A later local edit stays
+                // on disk and will be compared with this exact revision on the next run.
                 await SaveLinkAsync(root, link with { Baseline = published.Id, BaselineLocalHash = null }, CancellationToken.None);
                 return new(View(link, "uploaded"));
             case UserSyncAction.Pull:
-                var incoming = decision.RemoteRevision!;
-                return workspace.Coordinator is { } coordinator
-                    ? await coordinator.RunAsync("projectSync/run", ApplyAsync)
-                    : await ApplyAsync();
-                async Task<SyncResult> ApplyAsync()
-                {
-                    if (CurrentRoot() != root)
-                        throw new InvalidOperationException("The project changed while sync was waiting. Open it and retry.");
-                    await InstallAsync(store, incoming, root, ct, contentHash);
-                    var project = await workspace.OpenProjectAsync(root);
-                    await RememberInstalledAsync(root, link, incoming.Id);
-                    return new(View(link, "downloaded"), project);
-                }
+                return await PullAsync(decision.RemoteRevision!);
             case UserSyncAction.Conflict:
                 return new(View(link, "conflict") with { Versions = UserSyncHistory.Heads(versions).Select(revision => revision.Id).ToArray() });
             default:
                 if (decision.RemoteRevision is { } matching && matching.Id != link.Baseline)
                     await SaveLinkAsync(root, link with { Baseline = matching.Id, BaselineLocalHash = null }, ct);
                 return new(View(link, "current"));
+        }
+
+        async Task<SyncResult> PullAsync(UserSyncRevision incoming)
+        {
+            var staged = link.Mode == GoogleMode
+                ? await RunSyncStorageAsync(link, () => OpenArchiveAsync(store, incoming.Id, ct))
+                : null;
+            SyncResult result;
+            await using (staged)
+            {
+                await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                result = workspace.Coordinator is { } coordinator
+                    ? await coordinator.RunAsync("projectSync/run", ApplyAsync)
+                    : await ApplyAsync();
+            }
+            return result;
+
+            async Task<SyncResult> ApplyAsync()
+            {
+                if (CurrentRoot() != root)
+                    throw new InvalidOperationException("The project changed while sync was waiting. Open it and retry.");
+                if (staged is null) await InstallAsync(store, incoming, root, ct, contentHash);
+                else
+                {
+                    await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                    await InstallAsync(staged, incoming, root, ct, contentHash);
+                }
+                var project = await workspace.OpenProjectAsync(root);
+                await RememberInstalledAsync(root, link, incoming.Id);
+                return new(View(link, "downloaded"), project);
+            }
         }
     }
 
@@ -176,6 +209,8 @@ internal sealed partial class ProjectSyncWorkspace(
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
+        if (link.Mode == GoogleMode && activeDriveSyncs.ContainsKey(link.Id))
+            throw new InvalidOperationException("Google Drive is already syncing this project.");
         var store = await GetStoreAsync(link, root, ct);
         var versions = await store.ListAsync(ct);
         var heads = UserSyncHistory.Heads(versions);

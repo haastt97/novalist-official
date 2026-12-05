@@ -1,4 +1,5 @@
 #if NOVALIST_COLLABORATION
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text.Json;
 using Novalist.Core.Services;
@@ -9,6 +10,29 @@ namespace Novalist.Backend;
 
 internal sealed partial class ProjectSyncWorkspace
 {
+    private readonly ConcurrentDictionary<Guid, byte> activeDriveSyncs = new();
+
+    private static async Task<T> RunSyncStorageAsync<T>(Link link, Func<Task<T>> operation)
+    {
+        if (link.Mode != GoogleMode || WorkspaceRequestContext.Lease is not { Held: true } lease)
+            return await operation();
+
+        // The store and archive are already fixed to this link. Keep the lease while
+        // touching the workspace, and let unrelated saves run during Drive requests.
+        lease.Yield();
+        try { return await operation(); }
+        finally { await lease.ReacquireAsync(); }
+    }
+
+    private async Task EnsureDriveSyncCurrentAsync(string root, Link link, long? epoch, CancellationToken ct)
+    {
+        if (link.Mode != GoogleMode) return;
+        if (workspace.Coordinator?.Epoch != epoch || workspace.Projects.ProjectRoot is null ||
+            CurrentRoot() != root || await ReadLinkAsync(root, ct) != link)
+            throw new InvalidOperationException("The project or sync setup changed while waiting for Google Drive. Open the current project and retry.");
+        workspace.RequireNoSharedSession();
+    }
+
     private async Task<string> CloudFolderAsync(string mode, string? folder, string root)
     {
         if (mode != FolderMode) throw new ArgumentException("Choose a sync storage option.");
@@ -123,6 +147,12 @@ internal sealed partial class ProjectSyncWorkspace
         IUserSyncStore store, UserSyncRevision incoming, string root, CancellationToken ct, string? expectedLocal = null)
     {
         await using var archive = await OpenArchiveAsync(store, incoming.Id, ct);
+        await InstallAsync(archive, incoming, root, ct, expectedLocal);
+    }
+
+    private async Task InstallAsync(
+        Stream archive, UserSyncRevision incoming, string root, CancellationToken ct, string? expectedLocal)
+    {
         await UserSyncCheckpoint.VerifyAsync(incoming, archive, ct);
         if (expectedLocal is not null)
         {

@@ -219,7 +219,9 @@ public sealed class GoogleDriveSyncStorageTests
             if (url.AbsolutePath == "/drive/v3/files/generateIds") return Json(new { ids = new[] { UploadId } });
             if (url.AbsolutePath == "/drive/v3/files")
             {
-                Assert.Contains($"'{FolderId}' in parents", Uri.UnescapeDataString(url.Query));
+                var query = Uri.UnescapeDataString(url.Query);
+                Assert.Contains($"'{FolderId}' in parents", query);
+                Assert.DoesNotContain("name contains", query);
                 return Json(new
                 {
                     files = bytes.Length == 0 || bytes.Length != length ? [] : DuplicateFile

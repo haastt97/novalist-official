@@ -139,7 +139,8 @@ public sealed partial class GoogleDriveSyncStorage
             if (directory != root) throw new IOException("The requested folder does not belong to this sync project.");
             var folder = Project(await drive.GetFileAsync(id, FolderFields, ct));
             if (folder.Id != id) throw new IOException("Google Drive returned a different sync project folder.");
-            var files = await drive.ListFilesAsync($"trashed = false and '{id}' in parents and name contains '{Extension}'",
+            // Drive's name search matches prefixes, so check the revision suffix locally.
+            var files = await drive.ListFilesAsync($"trashed = false and '{id}' in parents",
                 RevisionFields, ct);
             var next = new Dictionary<string, DriveFile>(StringComparer.Ordinal);
             foreach (var file in files.Where(file => IsRevisionName(file.Name)))

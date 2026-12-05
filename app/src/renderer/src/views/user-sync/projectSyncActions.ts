@@ -21,7 +21,7 @@ export interface CloudProjectChoice { id: string; name: string }
 export interface SyncStatus {
   mode: StorageMode | 'paired' | 'google-drive' | 'icloud' | null
   folder?: string
-  state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
+  state: 'disabled' | 'ready' | 'setup-pending' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
   versions?: string[]
   recoveryPath?: string
 }
@@ -80,8 +80,9 @@ function applyResult(result: SyncResult): void {
   useProjectSync.setState({ status: result.status })
 }
 
-export function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
+export async function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
+  await syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
+  if (mode !== 'devices' && useProjectSync.getState().error) await refreshProjectSync().catch(() => {})
 }
 
 export function joinProjectSync(
@@ -110,6 +111,7 @@ export function useProjectSyncSchedule(): void {
   const path = useProjectStore(state => state.projectPath)
   const changing = useProjectStore(state => state.workspaceBusy || state.workspaceSuspended || state.closingProject)
   const mode = useProjectSync(state => state.status?.mode)
+  const pendingSetup = useProjectSync(state => state.status?.state === 'setup-pending')
   const lastPath = useRef<string | null>(null)
   useEffect(() => {
     if (changing) return
@@ -126,7 +128,7 @@ export function useProjectSyncSchedule(): void {
   }, [path, changing])
 
   useEffect(() => {
-    if (!path || !mode) return
+    if (!path || !mode || pendingSetup) return
     let stopped = false
     let timer = 0
 
@@ -153,5 +155,5 @@ export function useProjectSyncSchedule(): void {
       stop()
       window.clearTimeout(timer)
     }
-  }, [path, mode])
+  }, [path, mode, pendingSetup])
 }

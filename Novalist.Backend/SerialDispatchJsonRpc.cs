@@ -121,6 +121,11 @@ internal sealed class SerialDispatchJsonRpc : JsonRpc
     [
         "git/",
         "collaboration/account/",
+        // Provider credentials and browser sign-in never change the working copy.
+        "projectSync/connectGoogle",
+        "projectSync/disconnectGoogle",
+        "projectSync/cloudProviders",
+        "projectSync/cloudProjects",
         // Backups must share the workspace queue: restore replaces files and
         // reloads models, and creation/pruning must not race that replacement.
         // Export compilation reads the current book, draft and Codex throughout

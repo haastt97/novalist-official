@@ -47,9 +47,7 @@ internal sealed partial class ProjectSyncWorkspace
         }
         if (mode != AppleMode) throw new ArgumentException("Choose a cloud account provider.");
         var folder = await ResolveAppleAsync(ct);
-        return (await workspace.FileService.GetDirectoriesAsync(folder.Path))
-            .Select(Path.GetFileName)
-            .OfType<string>()
+        return (await AppleProjectNamesAsync(folder, ct))
             .Order(StringComparer.CurrentCultureIgnoreCase)
             .Select(name => AppleProjectName().Match(name))
             .Where(match => match.Success)
@@ -77,15 +75,26 @@ internal sealed partial class ProjectSyncWorkspace
             Guid baseline;
             if (heads.Count == 1)
             {
-                await VerifyInstalledIdentityAsync(store, heads[0], root, ct);
-                baseline = heads[0].Id;
+                var initial = revisions.SingleOrDefault(revision => revision.Id == link.Baseline)
+                    ?? throw new IOException("This cloud folder already contains a different initial revision. Cancel setup or open it as a separate copy.");
+                await VerifyInstalledIdentityAsync(store, initial, root, ct);
+                baseline = initial.Id;
             }
             else
             {
                 await using var capture = await CaptureAsync(root, ct);
-                baseline = (await PublishAsync(store, capture, null, ct)).Id;
+                var revision = await UserSyncCheckpoint.DescribeAsync(capture, null, ct);
+                // Store the initial revision before uploading. A retry must never
+                // adopt a later revision as a baseline it has not applied.
+                if (link.PendingContentHash is { } original && original != revision.ContentHash)
+                    throw new IOException("The working copy changed before the initial upload completed. Wait for the original upload to appear, or cancel setup and start again.");
+                baseline = link.Baseline ?? revision.Id;
+                link = link with { Baseline = baseline, PendingContentHash = revision.ContentHash };
+                await SaveLinkAsync(root, link, CancellationToken.None);
+                capture.Position = 0;
+                await store.PublishAsync(revision with { Id = baseline }, capture, ct);
             }
-            link = link with { Baseline = baseline, PendingSetup = false };
+            link = link with { Baseline = baseline, PendingSetup = false, PendingContentHash = null };
             await SaveLinkAsync(root, link, CancellationToken.None);
             return View(link, "uploaded");
         }
@@ -122,7 +131,7 @@ internal sealed partial class ProjectSyncWorkspace
         }
         var folder = await ResolveAppleAsync(ct);
         var match = AppleProjectName().Match(id);
-        if (!match.Success || !await workspace.FileService.DirectoryExistsAsync(SharedProjectPath.Resolve(folder.Path, id)))
+        if (!match.Success || !await AppleProjectExistsAsync(folder, id, ct))
             throw new IOException("That project is unavailable in this iCloud Drive account.");
         return new(Guid.NewGuid(), mode, id, null, PendingJoin: true, AccountId: folder.AccountId, CloudName: match.Groups["title"].Value);
     }
@@ -138,10 +147,23 @@ internal sealed partial class ProjectSyncWorkspace
             throw new InvalidOperationException("Sign in to the Apple Account used to set up this sync.");
         if (!AppleProjectName().IsMatch(location)) throw new InvalidDataException("The saved iCloud project folder is invalid.");
         var path = AppleProjectPath(folder.Path, location, root);
-        if (!await workspace.FileService.DirectoryExistsAsync(path))
+        if (!await AppleProjectExistsAsync(folder, location, ct))
             throw new IOException("The project folder is unavailable in iCloud Drive.");
-        return CloudStore(path, coordinated: OperatingSystem.IsIOS());
+        return appleFiles is { } files
+            ? new FolderUserSyncStore(path, new AppleAccountSyncFolder(path, location, account, files))
+            : CloudStore(path, coordinated: OperatingSystem.IsIOS());
     }
+
+    private async Task<IEnumerable<string>> AppleProjectNamesAsync(AppleDriveFolder folder, CancellationToken ct)
+    {
+        var physical = (await workspace.FileService.GetDirectoriesAsync(folder.Path)).Select(Path.GetFileName).OfType<string>();
+        return appleFiles is null ? physical :
+            physical.Concat(await appleFiles.List(folder.AccountId, null, ct)).Distinct(StringComparer.Ordinal);
+    }
+
+    private async Task<bool> AppleProjectExistsAsync(AppleDriveFolder folder, string name, CancellationToken ct) =>
+        await workspace.FileService.DirectoryExistsAsync(SharedProjectPath.Resolve(folder.Path, name)) ||
+        appleFiles is not null && (await appleFiles.List(folder.AccountId, null, ct)).Contains(name, StringComparer.Ordinal);
 
     private static string AppleProjectPath(string provider, string name, string root)
     {

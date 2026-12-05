@@ -2286,6 +2286,9 @@
     "cloudProject": "云端项目",
     "chooseCloudProject": "选择已同步的项目",
     "switchCloudHint": "请先关闭此项目当前的同步方式，再选择其他方式。",
+    "setupPending": "云同步设置尚未完成。",
+    "retrySetup": "重试设置",
+    "cancelSetup": "取消设置",
     "qr": {
       "label": "设备配对二维码",
       "copy": "复制配对码",

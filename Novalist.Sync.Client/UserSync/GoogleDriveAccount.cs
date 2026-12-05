@@ -23,6 +23,8 @@ public sealed class GoogleDriveAccount(
     };
     private readonly HttpClient http = transport ?? DefaultTransport;
     private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly SemaphoreSlim signInGate = new(1, 1);
+    private long signOutVersion;
     private string? activeAccount;
     private AccessToken? activeToken;
 
@@ -51,9 +53,12 @@ public sealed class GoogleDriveAccount(
     {
 #if NOVALIST_LOOPBACK_SIGNIN
         if (!IsConfigured) throw new InvalidOperationException("This build needs a Google Drive OAuth client to sign in.");
-        await gate.WaitAsync(ct);
+        var version = Interlocked.Read(ref signOutVersion);
+        await signInGate.WaitAsync(ct);
         try
         {
+            if (Interlocked.Read(ref signOutVersion) != version)
+                throw new OperationCanceledException("Google Drive was disconnected during sign-in.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(5));
             ct = timeout.Token;
@@ -86,12 +91,18 @@ public sealed class GoogleDriveAccount(
                 throw new InvalidOperationException("Google Drive did not grant ongoing access. Sign in again and allow access.");
             var user = await new GoogleDriveSyncStorage(http, _ => Task.FromResult(token.Value)).GetUserAsync(ct);
             var account = new SavedAccount(clientId!, user, result.RefreshToken);
-            await credentials.WriteAsync(Credential, JsonSerializer.Serialize(account), ct);
-            activeAccount = user.Id;
-            activeToken = token;
-            return user;
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (signOutVersion != version) throw new OperationCanceledException("Google Drive was disconnected during sign-in.");
+                await credentials.WriteAsync(Credential, JsonSerializer.Serialize(account), ct);
+                activeAccount = user.Id;
+                activeToken = token;
+                return user;
+            }
+            finally { gate.Release(); }
         }
-        finally { gate.Release(); }
+        finally { signInGate.Release(); }
 #else
         await Task.CompletedTask;
         throw new PlatformNotSupportedException("Google Drive browser sign-in is available in the desktop app.");
@@ -104,6 +115,7 @@ public sealed class GoogleDriveAccount(
         try
         {
             await credentials.RemoveAsync(Credential, ct);
+            Interlocked.Increment(ref signOutVersion);
             activeAccount = null;
             activeToken = null;
         }

@@ -2251,6 +2251,9 @@
     "cloudProject": "Cloud project",
     "chooseCloudProject": "Choose a synced project",
     "switchCloudHint": "Turn off this project’s current sync method before choosing a different one.",
+    "setupPending": "Cloud sync setup is incomplete.",
+    "retrySetup": "Retry setup",
+    "cancelSetup": "Cancel setup",
     "qr": {
       "label": "Device pairing QR code",
       "copy": "Copy pairing code",

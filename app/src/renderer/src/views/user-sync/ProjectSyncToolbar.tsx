@@ -17,7 +17,8 @@ const modeLabels: Record<StorageMode, string> = {
 
 const statusLabels = {
   disabled: 'userSync.disabled', ready: 'userSync.ready', current: 'userSync.current',
-  uploaded: 'userSync.uploaded', downloaded: 'userSync.downloaded', conflict: 'userSync.conflict'
+  uploaded: 'userSync.uploaded', downloaded: 'userSync.downloaded', conflict: 'userSync.conflict',
+  'setup-pending': 'userSync.setupPending'
 }
 
 export function ProjectSyncToolbar(): React.JSX.Element {
@@ -195,7 +196,9 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
         resetCloudSelection()
         setCode('')
       }}>
-        {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+        {Object.entries(modeLabels)
+          .filter(([value]) => value !== 'icloud-account' || window.novalist.platform === 'darwin')
+          .map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select>
       {mode === 'devices' ? join ? <PairingCodeInput value={code} onChange={setCode} disabled={busy}/> : <>
         <p className="settings-hint">{t('userSync.deviceHint')}</p>
@@ -235,7 +238,10 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       </>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
       <div className="project-sync-actions">
-        <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>
+        {status.state === 'setup-pending' && (status.mode === 'google-drive-account' || status.mode === 'icloud-account') ?
+          <button type="button" className="dialog-button primary" disabled={busy}
+            onClick={() => void setupProjectSync(status.mode as CloudStorageMode, null, null)}>{t('userSync.retrySetup')}</button> :
+          <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>}
         {status.mode === 'devices' && <button type="button" className="dialog-button" disabled={busy}
           onClick={() => void syncAction(() => rpc.request<string>('projectSync/pairingCode'), setCode)}>{t('userSync.addDevice')}</button>}
       </div>
@@ -272,7 +278,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
           onClick={() => void disableProjectSync().then(() => { setConfirmDisable(false); setCode('') })}>{t('userSync.turnOff')}</button>
         <button type="button" className="dialog-button" disabled={busy}
           onClick={() => setConfirmDisable(false)}>{t('dialog.cancel')}</button>
-      </div> : <button type="button" className="dialog-button" disabled={busy} onClick={() => setConfirmDisable(true)}>{t('userSync.turnOff')}</button>}
+      </div> : <button type="button" className="dialog-button" disabled={busy} onClick={() => setConfirmDisable(true)}>{t(status.state === 'setup-pending' ? 'userSync.cancelSetup' : 'userSync.turnOff')}</button>}
     </>}
     {busy && <p role="status">{t(signingIn ? 'collaboration.browserPending' : 'userSync.syncing')}</p>}
     {error && <p className="collaboration-error" role="alert">{error}</p>}

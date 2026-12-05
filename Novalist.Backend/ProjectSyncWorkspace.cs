@@ -12,7 +12,8 @@ namespace Novalist.Backend;
 
 internal sealed partial class ProjectSyncWorkspace(
     Workspace workspace, ICollaborationCredentials credentials, Func<string[]>? localAddresses = null,
-    GoogleDriveAccount? googleAccount = null, Func<CancellationToken, Task<ProjectSyncWorkspace.AppleDriveFolder>>? appleFolder = null) : IAsyncDisposable
+    GoogleDriveAccount? googleAccount = null, Func<CancellationToken, Task<ProjectSyncWorkspace.AppleDriveFolder>>? appleFolder = null,
+    ProjectSyncWorkspace.AppleFileOperations? appleFiles = null) : IAsyncDisposable
 {
     private const string HostMode = "devices";
     private const string PairedMode = "paired";
@@ -21,7 +22,7 @@ internal sealed partial class ProjectSyncWorkspace(
     private readonly Dictionary<Guid, PeerSyncHost> hosts = [];
     private readonly Dictionary<string, FolderUserSyncStore> cloudStores = new(StringComparer.Ordinal);
 
-    internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false);
+    internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false, string? PendingContentHash = null);
     internal sealed record Status(string? Mode, string? Folder, string State, Guid[]? Versions = null, string? RecoveryPath = null);
     internal sealed record SyncResult(Status Status, ProjectStateDto? Project = null);
 
@@ -31,7 +32,8 @@ internal sealed partial class ProjectSyncWorkspace(
     private async Task<Status> GetStatusAsync(string? root, CancellationToken ct)
     {
         var link = root is null ? null : await ReadLinkAsync(root, ct);
-        return link is null or { PendingJoin: true } or { PendingSetup: true } ? new(null, null, "disabled") : View(link, "ready");
+        return link is null or { PendingJoin: true } ? new(null, null, "disabled") :
+            View(link, link.PendingSetup ? "setup-pending" : "ready");
     }
 
     internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct)
@@ -275,7 +277,8 @@ internal sealed partial class ProjectSyncWorkspace(
     internal async Task<Status> DisableAsync(CancellationToken ct)
     {
         var root = CurrentRoot();
-        var link = await RequireLinkAsync(root, ct);
+        var link = await ReadLinkAsync(root, ct);
+        if (link is null or { PendingJoin: true }) throw new InvalidOperationException("There is no project sync setup to turn off.");
         if (hosts.Remove(link.Id, out var host)) await host.DisposeAsync();
         if (link.Mode is HostMode or PairedMode) await credentials.RemoveAsync(SecretKey(link), ct);
         if (link.Folder is { } folder && cloudStores.Remove(folder)) workspace.ReleaseSyncStoragePath(folder);

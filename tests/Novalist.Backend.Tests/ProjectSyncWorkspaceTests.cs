@@ -155,6 +155,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         await File.WriteAllTextAsync(config, JsonSerializer.Serialize(installed with { PendingJoin = true }), Ct);
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Keep this local edit</p>");
         Assert.Equal("disabled", (await guestSync.GetStatusAsync(Ct)).State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.DisableAsync(Ct));
         await guestSync.JoinAsync("paired", null, null, local, Ct);
         Assert.Equal("<p>Keep this local edit</p>", await ReadAsync(guest, chapter, scene));
         Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
@@ -169,6 +170,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
         await CreateNovelAsync(owner, temporary.Path);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.DisableAsync(Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("other", null, null, Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("devices", temporary.Path, "127.0.0.1", Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.JoinAsync("paired", null, "", temporary.Combine("New"), Ct));
@@ -178,6 +180,15 @@ public sealed partial class ProjectSyncWorkspaceTests
         await sync.EnableAsync("devices", null, "127.0.0.1", Ct);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("devices", null, "127.0.0.1", Ct));
         Assert.Equal("ready", (await sync.GetStatusAsync(Ct)).State);
+
+        var settings = SettingsLinkPath(owner);
+        var hosted = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(settings, Ct))!;
+        var unexpectedPendingHost = JsonSerializer.Serialize(hosted with { PendingJoin = true });
+        await File.WriteAllTextAsync(settings, unexpectedPendingHost, Ct);
+        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sync.JoinAsync("paired", null, null, owner.Projects.ProjectRoot!, Ct));
+        Assert.Contains("Choose another local folder", blocked.Message);
+        Assert.Equal(unexpectedPendingHost, await File.ReadAllTextAsync(settings, Ct));
     }
 
     [Theory]

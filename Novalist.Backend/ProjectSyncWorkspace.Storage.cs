@@ -1,7 +1,6 @@
 #if NOVALIST_COLLABORATION
 using System.IO.Compression;
 using System.Text.Json;
-using Novalist.Core.Services;
 using Novalist.Sync.Client;
 using Novalist.Sync.Client.UserSync;
 
@@ -9,33 +8,13 @@ namespace Novalist.Backend;
 
 internal sealed partial class ProjectSyncWorkspace
 {
-    private async Task<string> CloudFolderAsync(string mode, string? folder, string root)
-    {
-        if (mode is not ("icloud" or "google-drive")) throw new ArgumentException("Choose a sync storage option.");
-        if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Choose the provider folder.");
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace.ResolveSyncStoragePath(folder)));
-        if (IsWithin(root, path) || IsWithin(path, root))
-            throw new IOException("Choose a sync storage folder separate from this project’s local working copy.");
-        if (!await workspace.FileService.DirectoryExistsAsync(path))
-            throw new IOException("The sync folder is unavailable. Check the cloud provider or choose its folder again.");
-        return path;
-    }
-
-    private FolderUserSyncStore CloudStore(string path)
-    {
-        if (cloudStores.TryGetValue(path, out var store)) return store;
-        store = new(path, workspace.FileService.UsesPhysicalPaths ? null : new ProviderSyncFolder(workspace.FileService));
-        cloudStores.Add(path, store);
-        return store;
-    }
-
     private static string WorkingCopyPath(string folder, bool? mustBeEmpty)
     {
         if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Choose a local working copy folder.");
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var parent = Path.GetDirectoryName(path);
         if (parent is null || !Directory.Exists(parent))
-            throw new IOException("Choose a working copy on this device. Cloud folders are selected separately.");
+            throw new IOException("Choose a working copy on this device.");
         _ = SharedProjectPath.Resolve(path, ".novalist/project.json");
         if (mustBeEmpty == true && (File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any()))
             throw new IOException("Choose a new or empty folder for the local copy.");
@@ -44,22 +23,7 @@ internal sealed partial class ProjectSyncWorkspace
         return path;
     }
 
-    private static bool IsWithin(string parent, string child)
-    {
-        var relative = Path.GetRelativePath(parent, child);
-        return !Path.IsPathRooted(relative) && relative != ".." &&
-            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-    }
-
-    private static string SafeFolderName(string name)
-    {
-        var characters = name.Where(c => !char.IsControl(c) && !"/\\:*?\"<>|".Contains(c)).Take(64).ToArray();
-        var result = new string(characters).Trim().Trim('.');
-        return result.Length == 0 ? "Project" : result;
-    }
-
     // Build a portable sync checkpoint, using the same project boundary as collaboration.
-    // Physical working copies are intentionally separate from the cloud provider.
     private async Task<FileStream> CaptureAsync(string root, CancellationToken ct)
     {
         var capture = TemporaryArchive();
@@ -157,56 +121,5 @@ internal sealed partial class ProjectSyncWorkspace
         if (published.RootElement.GetProperty("id").GetString() != existing.RootElement.GetProperty("id").GetString())
             throw new IOException("The local folder belongs to another project. Choose a new local folder.");
     }
-
-    internal sealed class ProviderSyncFolder(IFileService files) : IUserSyncFolder
-    {
-        // The mobile document tree seam materializes a provider file in memory.
-        private const long ProviderFileLimit = 128 * 1024 * 1024;
-
-        public Task<IReadOnlyList<string>> GetFilesAsync(string directory, CancellationToken ct) => files.GetFilesAsync(directory);
-
-        public async Task<UserSyncFileStamp?> GetFileStampAsync(string path, CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            var length = await files.GetFileSizeAsync(path);
-            var modified = await files.GetLastWriteTimeUtcAsync(path);
-            return new UserSyncFileStamp(length, modified);
-        }
-
-        public async Task<Stream> OpenReadAsync(string path, CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (await files.GetFileSizeAsync(path) > ProviderFileLimit)
-                throw new IOException("This project’s sync data is too large for the selected mobile folder provider.");
-            return new MemoryStream(await files.ReadBytesAsync(path), writable: false);
-        }
-
-        public async Task StageAsync(string path, Func<Stream, CancellationToken, Task> write, CancellationToken ct)
-        {
-            await using var spool = new FileStream(Path.GetTempFileName(), FileMode.Truncate,
-                FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-            await write(spool, ct);
-            if (spool.Length > ProviderFileLimit)
-                throw new IOException("This project’s sync data is too large for the selected mobile folder provider.");
-            var bytes = new byte[checked((int)spool.Length)];
-            spool.Position = 0;
-            await spool.ReadExactlyAsync(bytes, ct);
-            await files.WriteBytesAsync(path, bytes);
-        }
-
-        public Task MoveAsync(string source, string destination, CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            return files.MoveFileAsync(source, destination);
-        }
-
-        public Task DeleteAsync(string path, CancellationToken ct) => files.DeleteFileAsync(path);
-    }
-}
-
-public sealed partial class Workspace
-{
-    internal string ResolveSyncStoragePath(string path) => _storedPaths?.Resolve(path) ?? path;
-    internal void ReleaseSyncStoragePath(string path) => _storedPaths?.Release(path);
 }
 #endif

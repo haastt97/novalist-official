@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Cloud, X } from 'lucide-react'
+import { RefreshCw, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useProjectStore } from '../../stores/projectStore'
 import { useShellStore } from '../../stores/shellStore'
@@ -8,16 +8,13 @@ import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
 import { CollaborationDestination, type CollaborationDestinationValue } from '../settings/CollaborationDestination'
 import { PairingCode, PairingCodeInput } from './PairingCode'
 import { disableProjectSync, joinProjectSync, repairProjectSync, resolveProjectSync, runProjectSync, setupProjectSync,
-  syncAction, useProjectSync, type StorageMode } from './projectSyncActions'
+  syncAction, useProjectSync } from './projectSyncActions'
 import './projectSync.css'
-
-const modeLabels: Record<StorageMode, string> = {
-  devices: 'userSync.devices', icloud: 'userSync.icloud', 'google-drive': 'userSync.googleDrive'
-}
 
 const statusLabels = {
   disabled: 'userSync.disabled', ready: 'userSync.ready', current: 'userSync.current',
-  uploaded: 'userSync.uploaded', downloaded: 'userSync.downloaded', conflict: 'userSync.conflict'
+  uploaded: 'userSync.uploaded', downloaded: 'userSync.downloaded', conflict: 'userSync.conflict',
+  'folder-unavailable': 'userSync.folderUnavailable'
 }
 
 export function ProjectSyncToolbar(): React.JSX.Element {
@@ -31,7 +28,7 @@ export function ProjectSyncToolbar(): React.JSX.Element {
     <button className="toolbar-button toolbar-action" type="button" disabled={!ready}
       aria-expanded={open} aria-haspopup="dialog" aria-label={t('userSync.title')} title={label}
       onClick={() => open ? close() : setOpen(true)}>
-      <Cloud size={16} strokeWidth={1.75}/><span>{label}</span>
+      <RefreshCw size={16} strokeWidth={1.75}/><span>{label}</span>
     </button>
     {open && <ProjectSyncPanel close={close}/>}
   </div>
@@ -45,18 +42,16 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
   const busy = useProjectSync(state => state.busy)
   const error = useProjectSync(state => state.error)
   const [join, setJoin] = useState(!project)
-  const [mode, setMode] = useState<StorageMode>('devices')
-  const [folder, setFolder] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const [address, setAddress] = useState('')
   const [addresses, setAddresses] = useState<string[]>([])
   const [destination, setDestination] = useState<CollaborationDestinationValue>({ path: '', valid: false, existing: false })
   const [confirmDisable, setConfirmDisable] = useState(false)
   const [repair, setRepair] = useState(false)
-  const configuring = !status?.mode || join || !project
+  const configuring = (!status?.mode && status?.state !== 'folder-unavailable') || join || !project
 
   useEffect(() => {
-    if (!(configuring && !join && mode === 'devices') && !(repair && status?.mode === 'devices')) return
+    if (!(configuring && !join) && !(repair && status?.mode === 'devices')) return
     let current = true
     void rpc.request<string[]>('projectSync/addresses').then(items => {
       if (!current) return
@@ -64,32 +59,25 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
       setAddress(previous => items.includes(previous) ? previous : (items[0] ?? ''))
     }).catch(() => { if (current) setAddresses([]) })
     return () => { current = false }
-  }, [configuring, join, mode, repair, status?.mode])
-
-  function chooseFolder(): void {
-    void syncAction(() => window.novalist.pickFolder(t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')), picked => {
-      if (picked) setFolder(picked)
-    })
-  }
+  }, [configuring, join, repair, status?.mode])
 
   function chooseJoin(next: boolean): void {
     setJoin(next)
     setRepair(false)
     setCode('')
-    setFolder(null)
     useProjectSync.setState({ error: null })
   }
 
   function submit(): void {
     if (join) {
-      void joinProjectSync(mode, folder, code, destination.path).then(() => {
+      void joinProjectSync(code, destination.path).then(() => {
         if (!useProjectSync.getState().error) chooseJoin(false)
       })
-    } else void setupProjectSync(mode, folder, address || null)
+    } else void setupProjectSync(address)
   }
 
   const versions = status?.versions ?? []
-  const validStorage = mode === 'devices' ? (join ? code.trim().length > 0 : Boolean(address)) : Boolean(folder)
+  const validSetup = join ? Boolean(code.trim()) && destination.valid : Boolean(address)
   return <div className="collaboration-panel project-sync-panel" role="dialog" aria-label={t('userSync.title')} {...keyboard}>
     <div className="collaboration-panel-heading">
       <h2>{t('userSync.title')}</h2>
@@ -100,16 +88,7 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
       <button type="button" className="dialog-button" aria-pressed={join} disabled={busy} onClick={() => chooseJoin(true)}>{t('userSync.openSynced')}</button>
     </div>}
     {configuring || !status ? <>
-      <label className="inspector-label" htmlFor="project-sync-storage">{t('userSync.storage')}</label>
-      <select id="project-sync-storage" className="dialog-input" disabled={busy} value={mode} onChange={event => {
-        const value = event.target.value as StorageMode
-        setMode(value)
-        setFolder(null)
-        setCode('')
-      }}>
-        {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-      </select>
-      {mode === 'devices' ? join ? <PairingCodeInput value={code} onChange={setCode} disabled={busy}/> : <>
+      {join ? <PairingCodeInput value={code} onChange={setCode} disabled={busy}/> : <>
         <p className="settings-hint">{t('userSync.deviceHint')}</p>
         {addresses.length > 1 && <>
           <label className="inspector-label" htmlFor="project-sync-address">{t('userSync.address')}</label>
@@ -119,35 +98,25 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
           </select>
         </>}
         {addresses.length === 0 && <p className="settings-hint">{t('userSync.noAddress')}</p>}
-      </> : <>
-        <p className="settings-hint">{t(mode === 'icloud' ? 'userSync.icloudHint' : 'userSync.googleHint')}</p>
-        <button type="button" className="dialog-button" disabled={busy} onClick={chooseFolder}>
-          {t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')}
-        </button>
-        {folder && <p className="settings-hint project-sync-path">{folder}</p>}
       </>}
       {join && <CollaborationDestination id="project-sync-copy" busy={busy} allowExisting={false} onChange={setDestination}/>}
-      <button type="button" className="dialog-button primary" disabled={busy || !validStorage || (join && !destination.valid)}
+      <button type="button" className="dialog-button primary" disabled={busy || !validSetup}
         onClick={submit}>{t(join ? 'userSync.openSynced' : 'userSync.enable')}</button>
     </> : <>
       {!busy && <p role="status">{t(statusLabels[status.state])}</p>}
-      {status.folder && <>
-        <p className="settings-hint project-sync-path">{status.folder}</p>
-        <p className="settings-hint">{t('userSync.providerPending')}</p>
-      </>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
-      <div className="project-sync-actions">
+      {status.mode && <div className="project-sync-actions">
         <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>
         {status.mode === 'devices' && <button type="button" className="dialog-button" disabled={busy}
           onClick={() => void syncAction(() => rpc.request<string>('projectSync/pairingCode'), setCode)}>{t('userSync.addDevice')}</button>}
-      </div>
+      </div>}
       {status.mode === 'devices' && code && !repair && <>
         <p className="settings-hint">{t('userSync.pairingHint')}</p>
         <PairingCode value={code}/>
       </>}
       {(status.mode === 'devices' || status.mode === 'paired') && <button type="button" className="dialog-button" disabled={busy}
         aria-expanded={repair} onClick={() => { setRepair(!repair); setCode('') }}>{t('userSync.repair')}</button>}
-      {repair && <>
+      {repair && status.mode && <>
         {status.mode === 'devices' ? <>
           <label className="inspector-label" htmlFor="project-sync-repair-address">{t('userSync.address')}</label>
           <select id="project-sync-repair-address" className="dialog-input" value={address} disabled={busy}

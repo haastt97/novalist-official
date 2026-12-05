@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Novalist.Backend.Tests.TestHelpers;
-using Novalist.Core.Services;
 using Novalist.Sync.Client;
 using Novalist.Sync.Client.UserSync;
 using NSubstitute;
@@ -20,19 +19,17 @@ public sealed partial class ProjectSyncWorkspaceTests
     public async Task IncomingSyncDoesNotReplaceChangesMadeWhilePreparingTheWorkspace(bool switchedProject)
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         using var owner = new Workspace(temporary.Combine("Owner settings"));
         using var guest = new Workspace(temporary.Combine("Guest settings"));
         using var other = new Workspace(temporary.Combine("Other settings"));
-        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
         await other.Projects.CreateProjectAsync(temporary.Path, "Other novel", "Book");
         var otherRoot = other.Projects.ProjectRoot!;
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
+        await ownerSync.EnableAsync("devices", null, "127.0.0.1", Ct);
         var local = temporary.Combine("Guest copy");
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("paired", null, await ownerSync.PairingCodeAsync(Ct), local, Ct);
         await owner.Projects.WriteSceneContentAsync(chapter, scene, "<p>Incoming edit</p>");
         Assert.Equal("uploaded", (await ownerSync.SyncAsync(Ct)).Status.State);
 
@@ -71,16 +68,14 @@ public sealed partial class ProjectSyncWorkspaceTests
     public async Task KeepingLocalEditsPublishesAResolutionAndRejectsAStaleConflictAction()
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         using var owner = new Workspace(temporary.Combine("Owner settings"));
         using var guest = new Workspace(temporary.Combine("Guest settings"));
-        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
-        await guestSync.JoinAsync("icloud", cloud, null, temporary.Combine("Guest copy"), Ct);
-        var store = new FolderUserSyncStore(cloud);
+        await ownerSync.EnableAsync("devices", null, "127.0.0.1", Ct);
+        await guestSync.JoinAsync("paired", null, await ownerSync.PairingCodeAsync(Ct), temporary.Combine("Guest copy"), Ct);
+        var store = new FolderUserSyncStore(HostRevisionFolder(owner));
         var initialHead = Assert.Single(UserSyncHistory.Heads(await store.ListAsync(Ct)));
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(
             () => ownerSync.ResolveAsync(null, [initialHead.Id], Ct));
@@ -101,49 +96,27 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Fact]
-    public async Task FailedCaptureLeavesNoPartialCloudSetupOrTemporaryArchive()
+    public async Task FailedCaptureLeavesNoPartialDeviceSetupOrTemporaryArchive()
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         var settings = temporary.Combine("Settings");
         using var owner = new Workspace(settings);
-        await using var sync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
+        await using var sync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await CreateNovelAsync(owner, temporary.Path);
         var metadata = Path.Combine(owner.Projects.ProjectRoot!, ".novalist", "project.json");
         var original = await File.ReadAllTextAsync(metadata, Ct);
 
         File.Delete(metadata);
-        var missing = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", provider, null, Ct));
+        var missing = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("devices", null, "127.0.0.1", Ct));
         Assert.Contains("Use a local working copy", missing.Message);
         await File.WriteAllTextAsync(metadata, "{", Ct);
-        await Assert.ThrowsAnyAsync<JsonException>(() => sync.EnableAsync("icloud", provider, null, Ct));
+        await Assert.ThrowsAnyAsync<JsonException>(() => sync.EnableAsync("devices", null, "127.0.0.1", Ct));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(settings, "ProjectSync")));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(provider));
+        Assert.False(Directory.Exists(Path.Combine(settings, "ProjectSync", "Devices")));
         Assert.Equal("disabled", (await sync.GetStatusAsync(Ct)).State);
 
         await File.WriteAllTextAsync(metadata, original, Ct);
-        Assert.Equal("uploaded", (await sync.EnableAsync("icloud", provider, null, Ct)).State);
-    }
-
-    [Fact]
-    public async Task ProviderRejectsArchivesAboveTheMobileSizeLimitBeforeReadingOrWriting()
-    {
-        const long oversized = 128L * 1024 * 1024 + 1;
-        var files = Substitute.For<IFileService>();
-        files.GetFileSizeAsync("archive").Returns(oversized);
-        var folder = new ProjectSyncWorkspace.ProviderSyncFolder(files);
-
-        var read = await Assert.ThrowsAsync<IOException>(() => folder.OpenReadAsync("archive", Ct));
-        Assert.Contains("too large", read.Message);
-        await files.DidNotReceive().ReadBytesAsync(Arg.Any<string>());
-        var write = await Assert.ThrowsAsync<IOException>(() => folder.StageAsync("archive", (spool, _) =>
-        {
-            spool.SetLength(oversized);
-            return Task.CompletedTask;
-        }, Ct));
-        Assert.Contains("too large", write.Message);
-        await files.DidNotReceive().WriteBytesAsync(Arg.Any<string>(), Arg.Any<byte[]>());
+        Assert.Equal("uploaded", (await sync.EnableAsync("devices", null, "127.0.0.1", Ct)).State);
     }
 
     [Fact]
@@ -181,17 +154,15 @@ public sealed partial class ProjectSyncWorkspaceTests
     public async Task InterruptedJoinCannotAdoptALocalFolderWithAnUnverifiedIdentity(bool missingArchiveIdentity)
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         var guestSettings = temporary.Combine("Guest settings");
         using var owner = new Workspace(temporary.Combine("Owner settings"));
         using var guest = new Workspace(guestSettings);
-        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
+        await ownerSync.EnableAsync("devices", null, "127.0.0.1", Ct);
         var local = temporary.Combine("Guest copy");
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("paired", null, await ownerSync.PairingCodeAsync(Ct), local, Ct);
         var config = Assert.Single(Directory.GetFiles(Path.Combine(guestSettings, "ProjectSync"), "*.json"));
         var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(config, Ct))!;
         if (missingArchiveIdentity)
@@ -204,7 +175,7 @@ public sealed partial class ProjectSyncWorkspaceTests
             }
             var revision = await UserSyncCheckpoint.DescribeAsync(archive, link.Baseline, Ct);
             archive.Position = 0;
-            await new FolderUserSyncStore(cloud).PublishAsync(revision, archive, Ct);
+            await new FolderUserSyncStore(HostRevisionFolder(owner)).PublishAsync(revision, archive, Ct);
             link = link with { Baseline = revision.Id };
         }
         else
@@ -216,7 +187,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         }
         await File.WriteAllTextAsync(config, JsonSerializer.Serialize(link with { PendingJoin = true }), Ct);
 
-        var error = await Record.ExceptionAsync(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+        var error = await Record.ExceptionAsync(() => guestSync.JoinAsync("paired", null, null, local, Ct));
         if (missingArchiveIdentity)
             Assert.Contains("no valid project identity", Assert.IsType<InvalidDataException>(error).Message);
         else
@@ -278,10 +249,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         });
         await using var sync = new ProjectSyncWorkspace(owner, credentialStore, () => ["127.0.0.1", "127.0.0.2"]);
         await CreateNovelAsync(owner, temporary.Path);
-        var root = owner.Projects.ProjectRoot!;
-        var normalizedRoot = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
-        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedRoot))) + ".json";
-        var config = Path.Combine(settings, "ProjectSync", name);
+        var config = SettingsLinkPath(owner);
         var restore = temporary.Combine("Original configuration");
 
         if (repairing)
@@ -316,6 +284,14 @@ public sealed partial class ProjectSyncWorkspaceTests
             Assert.Single(await new PeerSyncClient(access).ListAsync(Ct));
         }
         else Assert.Equal("disabled", (await sync.GetStatusAsync(Ct)).State);
+    }
+
+    private static string SettingsLinkPath(Workspace workspace)
+    {
+        var root = workspace.Projects.ProjectRoot!;
+        var normalizedRoot = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedRoot))) + ".json";
+        return Path.Combine(workspace.SettingsDirectory!, "ProjectSync", name);
     }
 
     private static async Task<MemoryStream> CaptureCheckpointAsync(Workspace workspace)

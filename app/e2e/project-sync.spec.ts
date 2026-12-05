@@ -1,6 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { mkdir, readdir } from 'node:fs/promises'
-import { join } from 'node:path'
 import { copiedText, dismissTour, launchApp, seedBook, type Harness } from './harness'
 
 async function chooseFolder(app: Harness, path: string): Promise<void> {
@@ -9,7 +7,7 @@ async function chooseFolder(app: Harness, path: string): Promise<void> {
   }, path)
 }
 
-test('project sync can reopen a folder-backed project on another desktop profile', async () => {
+test('project sync exchanges changes between paired desktop profiles', async () => {
   const owner = await launchApp('novalist-sync-owner-')
   const guest = await launchApp('novalist-sync-guest-')
   try {
@@ -18,19 +16,13 @@ test('project sync can reopen a folder-backed project on another desktop profile
     const scene = chapter.scenes[0]
     await dismissTour(owner.page)
     await dismissTour(guest.page)
-    const cloud = join(owner.workDir, 'Cloud files')
-    await mkdir(cloud)
-    await chooseFolder(owner, cloud)
     await owner.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const hostPanel = owner.page.getByRole('dialog', { name: 'Project sync', exact: true })
-    await hostPanel.getByLabel('Sync storage').selectOption('google-drive')
-    await hostPanel.getByRole('button', { name: 'Choose sync storage folder', exact: true }).click()
+    await expect(hostPanel.getByLabel('Sync storage')).toHaveCount(0)
     await hostPanel.getByRole('button', { name: 'Set up sync', exact: true }).click()
-    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
-    const folders = await readdir(cloud)
-    expect(folders).toHaveLength(1)
-    const storage = join(cloud, folders[0])
-    expect((await readdir(storage)).filter(name => name.endsWith('.nvsync'))).toHaveLength(1)
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved for paired devices.')
+    await hostPanel.getByRole('button', { name: 'Add a device', exact: true }).click()
+    const code = await hostPanel.getByRole('textbox', { name: 'Pairing code', exact: true }).inputValue()
 
     await guest.page.evaluate(() => {
       const request = window.novalistRpc.request.bind(window.novalistRpc)
@@ -51,9 +43,8 @@ test('project sync can reopen a folder-backed project on another desktop profile
     })
     await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
-    await guestPanel.getByLabel('Sync storage').selectOption('google-drive')
-    await chooseFolder(guest, storage)
-    await guestPanel.getByRole('button', { name: 'Choose existing Novalist Sync folder', exact: true }).click()
+    await expect(guestPanel.getByLabel('Sync storage')).toHaveCount(0)
+    await guestPanel.getByLabel('Paste a pairing code').fill(code)
     await chooseFolder(guest, guest.workDir)
     await guestPanel.getByRole('button', { name: 'Choose parent folder', exact: true }).click()
     await guestPanel.getByRole('button', { name: 'Open synced project', exact: true }).click()
@@ -66,16 +57,16 @@ test('project sync can reopen a folder-backed project on another desktop profile
     await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'held')
     const epoch = await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)
     await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
-    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date.')
     await guest.page.evaluate(() => window.dispatchEvent(new Event('release-test-sync-status')))
     await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'released')
-    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date.')
     expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
 
     const edited = 'The first device added a paragraph.'
     await owner.rpc('scenes/write', [chapter.guid, scene.id, '<p>' + edited + '</p>', edited])
     await hostPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
-    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved for paired devices.')
     await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
     await expect(guestPanel.getByRole('status')).toHaveText('Synced to this device.')
     await expect.poll(async () => (await guest.rpc<{ html: string }>('scenes/read', [chapter.guid, scene.id])).html)

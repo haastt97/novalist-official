@@ -29,6 +29,10 @@ could encounter in a previously released version.
 
 - Desktop project pairing shows the QR code and copyable text. Paste the code when joining or reconnecting from a computer. Scanning is available on phones and tablets.
 
+### Removed
+
+- Project sync uses direct device pairing. If a project used a sync folder, turn off its old link before pairing devices. The working copy and saved revisions are kept.
+
 ---
 
 ## [3.8.2] - 2026-12-04

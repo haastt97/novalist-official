@@ -254,30 +254,26 @@ Because everything is a regular folder of regular files, your options for safeke
 
 Each scene also has its own version history. You can take snapshots manually, and Novalist takes them automatically before manuscript cleanup and bulk replacement of notes and synopses. See [Snapshots](17-snapshots.md).
 
-### Sync with your own devices or storage
+### Sync with paired devices
 
-Open **Project sync** in the top bar of your local working copy. Select one sync
-location for this project:
-
-- **My devices** keeps revisions on the device that sets up sync. Choose **Add a
-  device** to show the one-time pairing code as text and a QR code. On the second
-  device, open **Project sync → Open synced project**, paste the pairing code,
-  and choose where to save the local working copy. On a phone or tablet, you can
-  scan the QR code. Both devices need the same local network, and the first device
-  needs Novalist open to exchange edits. If its network address changes, use
-  **Repair device connection** and use a new pairing code on each paired device.
-- **iCloud Drive** and **Google Drive** save revisions in a separate folder inside
-  a writable cloud folder you select. The operating system or installed file
-  provider must expose that folder in its picker and synchronize it. On another
-  device, choose the same **Novalist Sync** folder under **Open synced project**,
-  then choose where to keep a local working copy.
+Open **Project sync** in the top bar of your local working copy. Choose **Set up
+sync**, then **Add a device** to show the one-time pairing code as text and a QR
+code. On the second device, open **Project sync → Open synced project**, paste
+the code, and choose where to save the local working copy. On a phone or
+tablet, you can scan the QR code. Both devices need the same local network, and
+the first device needs Novalist open to exchange edits. If its network address
+changes, use **Repair device connection** and use a new pairing code on each
+paired device.
 
 Keep writing in the local copy while offline. Novalist checks for changes while
-the project is open and idle. **Sync now** checks immediately. For cloud storage,
-wait for your provider to finish its own upload and download before switching
-devices. If changes diverge, Novalist asks which version to use and keeps the
-other revisions. Choosing the remote version also saves the previous local
-working copy as a separate project.
+the project is open and idle. **Sync now** checks immediately. If changes
+diverge, Novalist asks which version to use and keeps the other revisions.
+Choosing the remote version also saves the previous local working copy as a
+separate project.
+
+If you previously used a sync folder, open the working copy from the bookshelf
+and choose **Project sync → Turn off sync**. Your working copy and the saved
+revisions in the old folder are kept. You can then set up device pairing.
 
 Project sync includes manuscript, project structure, Codex, research, and assets.
 Device preferences, backups, and local scene snapshot history stay on the

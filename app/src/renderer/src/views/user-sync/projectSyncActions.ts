@@ -8,11 +8,9 @@ import type { ProjectStateDto } from '../../stores/projectTypes'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
 import { listenForUserActivity } from '../../mobile/userActivity'
 
-export type StorageMode = 'devices' | 'icloud' | 'google-drive'
 export interface SyncStatus {
-  mode: StorageMode | 'paired' | null
-  folder?: string
-  state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
+  mode: 'devices' | 'paired' | null
+  state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict' | 'folder-unavailable'
   versions?: string[]
   recoveryPath?: string
 }
@@ -70,14 +68,12 @@ function applyResult(result: SyncResult): void {
   useProjectSync.setState({ status: result.status })
 }
 
-export function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
+export function setupProjectSync(address: string): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', ['devices', null, address])), status => useProjectSync.setState({ status }))
 }
 
-export function joinProjectSync(
-  mode: StorageMode, folder: string | null, code: string, destination: string
-): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', [mode === 'devices' ? 'paired' : mode, folder, code || null, destination])), applyResult)
+export function joinProjectSync(code: string, destination: string): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', ['paired', null, code, destination])), applyResult)
 }
 
 export function runProjectSync(): Promise<void> {

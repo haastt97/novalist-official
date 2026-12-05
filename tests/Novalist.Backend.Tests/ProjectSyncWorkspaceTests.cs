@@ -5,7 +5,6 @@ using Novalist.Core.Models;
 using Novalist.Core.Services;
 using Novalist.Sync.Client;
 using Novalist.Sync.Client.UserSync;
-using NSubstitute;
 using Xunit;
 
 namespace Novalist.Backend.Tests;
@@ -14,31 +13,27 @@ public sealed partial class ProjectSyncWorkspaceTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Theory]
-    [InlineData("icloud")]
-    [InlineData("google-drive")]
-    public async Task CloudFoldersCarryOfflineEditsInBothDirectionsAndRetainConflictVersions(string mode)
+    [Fact]
+    public async Task PairedDevicesCarryOfflineEditsInBothDirectionsAndRetainConflictVersions()
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Cloud");
-        Directory.CreateDirectory(provider);
         using var owner = new Workspace(temporary.Combine("Owner settings"));
         using var guest = new Workspace(temporary.Combine("Guest settings"));
-        await using var ownerSync = new ProjectSyncWorkspace(owner, Substitute.For<ICollaborationCredentials>());
-        await using var guestSync = new ProjectSyncWorkspace(guest, Substitute.For<ICollaborationCredentials>());
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
+        await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var ownerRpc = new ProjectSyncRpc(ownerSync);
         var guestRpc = new ProjectSyncRpc(guestSync);
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
         Assert.Equal("disabled", (await ownerRpc.StatusAsync(Ct)).State);
         Assert.Equal("disabled", (await guestRpc.StatusAsync(Ct)).State);
-        var enabled = await ownerRpc.EnableAsync(mode, provider, null, Ct);
-        var folder = Assert.IsType<string>(enabled.Folder);
-        Assert.StartsWith(provider, folder);
+        var enabled = await ownerRpc.EnableAsync("devices", null, "127.0.0.1", Ct);
+        var storage = HostRevisionFolder(owner);
         Assert.Equal("uploaded", enabled.State);
-        Assert.Equal(mode, (await ownerRpc.StatusAsync(Ct)).Mode);
-        Assert.Single(Directory.GetFiles(folder, "*.nvsync"));
+        Assert.Equal("devices", (await ownerRpc.StatusAsync(Ct)).Mode);
+        Assert.Single(Directory.GetFiles(storage, "*.nvsync"));
 
-        var joined = await guestRpc.JoinAsync(mode, folder, null, temporary.Combine("Guest working copy"), Ct);
+        var code = await ownerRpc.PairingCodeAsync(Ct);
+        var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Guest working copy"), Ct);
         Assert.Equal("downloaded", joined.Status.State);
         Assert.Equal(guest.Projects.ProjectRoot, joined.Project?.ProjectPath);
         Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
@@ -66,7 +61,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("<p>Owner offline text</p>", await ReadAsync(restored, chapter, scene));
         Assert.Equal("current", (await guestRpc.RunAsync(Ct)).Status.State);
         Assert.Equal("disabled", (await guestRpc.DisableAsync(Ct)).State);
-        Assert.Equal(4, Directory.GetFiles(folder, "*.nvsync").Length);
+        Assert.Equal(4, Directory.GetFiles(storage, "*.nvsync").Length);
         Assert.Equal("<p>Guest additional text</p>", await ReadAsync(guest, chapter, scene));
     }
 
@@ -133,40 +128,34 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Fact]
-    public async Task AnInterruptedCloudJoinResumesWithoutReplacingAnEditedWorkingCopy()
+    public async Task AnInterruptedPairingResumesWithoutReplacingAnEditedWorkingCopy()
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         var guestSettings = temporary.Combine("Guest settings");
         using var owner = new Workspace(temporary.Combine("Owner settings"));
         using var guest = new Workspace(guestSettings);
-        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
-        var revision = Assert.Single(Directory.GetFiles(cloud));
-        var parked = temporary.Combine("Revision held by provider");
+        await ownerSync.EnableAsync("devices", null, "127.0.0.1", Ct);
+        var code = await ownerSync.PairingCodeAsync(Ct);
+        var revision = Assert.Single(Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync"));
+        var parked = temporary.Combine("Revision temporarily unavailable");
         File.Move(revision, parked);
         var local = temporary.Combine("Guest copy");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
-        var changedBeforeDownload = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
-        Assert.Contains("Choose a sync folder with one current project version", changedBeforeDownload.Message);
+        var pending = await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("paired", null, code, local, Ct));
+        Assert.Contains("does not have one current project version", pending.Message);
         File.Move(parked, revision);
-        Assert.Equal("downloaded", (await guestSync.JoinAsync("icloud", cloud, null, local, Ct)).Status.State);
+        Assert.Equal("downloaded", (await guestSync.JoinAsync("paired", null, null, local, Ct)).Status.State);
         var alreadyJoined = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+            () => guestSync.JoinAsync("paired", null, null, local, Ct));
         Assert.Contains("Open it from the bookshelf", alreadyJoined.Message);
-        var configuration = Assert.Single(Directory.GetFiles(Path.Combine(guestSettings, "ProjectSync"), "*.json"));
-        var installed = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(configuration, Ct))!;
-        await File.WriteAllTextAsync(configuration, JsonSerializer.Serialize(installed with { PendingJoin = true }), Ct);
+        var config = SettingsLinkPath(guest);
+        var installed = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(config, Ct))!;
+        await File.WriteAllTextAsync(config, JsonSerializer.Serialize(installed with { PendingJoin = true }), Ct);
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Keep this local edit</p>");
         Assert.Equal("disabled", (await guestSync.GetStatusAsync(Ct)).State);
-        var changedAfterDownload = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
-        Assert.Contains("Resume with the original sync storage", changedAfterDownload.Message);
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("paired", null, null, local, Ct);
         Assert.Equal("<p>Keep this local edit</p>", await ReadAsync(guest, chapter, scene));
         Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
     }
@@ -175,63 +164,69 @@ public sealed partial class ProjectSyncWorkspaceTests
     public async Task InvalidSetupCannotOverwriteExistingProjectsOrReconfigureAnActiveLink()
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider");
-        Directory.CreateDirectory(provider);
         using var owner = new Workspace(temporary.Combine("Settings"));
-        await using var sync = new ProjectSyncWorkspace(owner, Substitute.For<ICollaborationCredentials>());
+        await using var sync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
         await CreateNovelAsync(owner, temporary.Path);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("other", provider, null, Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("icloud", null, null, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", owner.Projects.ProjectRoot, null, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", temporary.Combine("Missing"), null, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("other", null, null, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("devices", temporary.Path, "127.0.0.1", Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.JoinAsync("paired", null, "", temporary.Combine("New"), Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("icloud", provider, null, owner.Projects.ProjectRoot!, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("icloud", provider, null, temporary.Combine("Missing", "New"), Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.JoinAsync("icloud", provider, null, temporary.Combine("Empty"), Ct));
-        var configured = await sync.EnableAsync("icloud", provider, null, Ct);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("google-drive", provider, null, Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.PairingCodeAsync(Ct));
-        var cloudCannotPair = await Assert.ThrowsAsync<InvalidOperationException>(() => sync.RepairAsync(null, null, Ct));
-        Assert.Contains("My devices", cloudCannotPair.Message);
-        Directory.Move(configured.Folder!, temporary.Combine("Disconnected drive"));
-        await Assert.ThrowsAsync<IOException>(() => sync.SyncAsync(Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.JoinAsync("paired", temporary.Path, "", temporary.Combine("New"), Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("paired", null, null, owner.Projects.ProjectRoot!, Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("paired", null, null, temporary.Combine("Missing", "New"), Ct));
+        await sync.EnableAsync("devices", null, "127.0.0.1", Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("devices", null, "127.0.0.1", Ct));
+        Assert.Equal("ready", (await sync.GetStatusAsync(Ct)).State);
     }
 
-    [Fact]
-    public async Task CloudSyncWorksThroughAProviderFileService()
+    [Theory]
+    [InlineData("icloud", false)]
+    [InlineData("google-drive", false)]
+    [InlineData("icloud", true)]
+    public async Task RemovedFolderLinksCanBeDisconnectedWithoutDeletingWorkingFilesOrRevisions(string mode, bool pendingJoin)
     {
         using var temporary = new TempDir();
-        var provider = temporary.Combine("Provider folder");
-        Directory.CreateDirectory(provider);
-        var files = Substitute.For<IFileService>();
-        var system = new FileService();
-        files.DirectoryExistsAsync(Arg.Any<string>()).Returns(call => system.DirectoryExistsAsync(call.Arg<string>()));
-        files.CreateDirectoryAsync(Arg.Any<string>()).Returns(call => system.CreateDirectoryAsync(call.Arg<string>()));
-        files.GetFileSizeAsync(Arg.Any<string>()).Returns(call => system.GetFileSizeAsync(call.Arg<string>()));
-        files.GetLastWriteTimeUtcAsync(Arg.Any<string>()).Returns(call => system.GetLastWriteTimeUtcAsync(call.Arg<string>()));
-        files.GetFilesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(call =>
-            system.GetFilesAsync(call.ArgAt<string>(0), call.ArgAt<string>(1), call.Arg<bool>()));
-        files.ReadBytesAsync(Arg.Any<string>()).Returns(call => system.ReadBytesAsync(call.Arg<string>()));
-        files.WriteBytesAsync(Arg.Any<string>(), Arg.Any<byte[]>()).Returns(call =>
-            system.WriteBytesAsync(call.Arg<string>(), call.Arg<byte[]>()));
-        files.MoveFileAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
-            system.MoveFileAsync(call.ArgAt<string>(0), call.ArgAt<string>(1)));
-        files.DeleteFileAsync(Arg.Any<string>()).Returns(call => system.DeleteFileAsync(call.Arg<string>()));
-        var folder = new FolderUserSyncStore(provider, new ProjectSyncWorkspace.ProviderSyncFolder(files));
         using var workspace = new Workspace(temporary.Combine("Settings"));
-        await CreateNovelAsync(workspace, temporary.Path);
-        using var archive = new MemoryStream();
-        var root = workspace.Projects.ProjectRoot!;
-        await ProjectCheckpoint.CreateAsync(root, archive, () => ProjectContentSelection.Read(root), Ct);
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials(), () => ["127.0.0.1"]);
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        var folder = Directory.CreateDirectory(temporary.Combine("Previous sync folder")).FullName;
+        var destination = temporary.Combine("Another working copy");
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync(mode, folder, null, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.JoinAsync(mode, folder, null, destination, Ct));
+        Assert.False(Directory.Exists(destination));
+        Assert.Empty(Directory.GetFiles(folder));
+
+        var store = new FolderUserSyncStore(folder);
+        using var archive = await CaptureCheckpointAsync(workspace);
         var revision = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
         archive.Position = 0;
-        await folder.PublishAsync(revision, archive, Ct);
-        Assert.Equal(revision, Assert.Single(await folder.ListAsync(Ct)));
-        await using var opened = await folder.OpenAsync(revision.Id, Ct);
-        await UserSyncCheckpoint.VerifyAsync(revision, opened, Ct);
+        await store.PublishAsync(revision, archive, Ct);
+        var revisionFile = Assert.Single(Directory.GetFiles(folder, "*.nvsync"));
+        var contents = await File.ReadAllBytesAsync(revisionFile, Ct);
+        var config = SettingsLinkPath(workspace);
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new
+        {
+            Id = Guid.NewGuid(), Mode = mode, Folder = folder, Baseline = revision.Id, PendingJoin = pendingJoin
+        }), Ct);
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Local edits were never synced</p>");
+
+        var legacy = await sync.GetStatusAsync(Ct);
+        Assert.Null(legacy.Mode);
+        Assert.Equal("folder-unavailable", legacy.State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("devices", null, "127.0.0.1", Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.PairingCodeAsync(Ct));
+        Assert.Equal("disabled", (await sync.DisableAsync(Ct)).State);
+        Assert.False(File.Exists(config));
+        Assert.Equal(contents, await File.ReadAllBytesAsync(revisionFile, Ct));
+        Assert.Equal("<p>Local edits were never synced</p>", await ReadAsync(workspace, chapter, scene));
+        Assert.Equal("uploaded", (await sync.EnableAsync("devices", null, "127.0.0.1", Ct)).State);
     }
+
+    private static string HostRevisionFolder(Workspace host) =>
+        Assert.Single(Directory.GetDirectories(Path.Combine(host.SettingsDirectory!, "ProjectSync", "Devices")));
 
     private static async Task<(ChapterData, SceneData)> CreateNovelAsync(Workspace workspace, string parent)
     {

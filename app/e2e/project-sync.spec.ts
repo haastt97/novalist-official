@@ -112,7 +112,7 @@ test('desktop pairing shows a QR and text code and accepts the pasted code witho
     await ownerPanel.getByRole('button', { name: 'Copy pairing code', exact: true }).click()
     const code = await displayedCode.inputValue()
     expect(code.startsWith('novalist-sync:')).toBe(true)
-    expect(await copiedText(owner) === code).toBe(true)
+    await expect.poll(async () => (await copiedText(owner)) === code).toBe(true)
 
     await guestPanel.getByLabel('Paste a pairing code').fill(code)
     await chooseFolder(guest, guest.workDir)

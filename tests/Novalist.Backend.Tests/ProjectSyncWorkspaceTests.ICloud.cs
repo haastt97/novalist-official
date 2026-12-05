@@ -222,8 +222,8 @@ public sealed partial class ProjectSyncWorkspaceTests
         {
             Assert.Single(before);
             // Simulate an interrupted final settings write, after a complete
-            // cloud publication became visible.
-            await WriteICloudLinkAsync(config, saved with { PendingSetup = true, Baseline = null });
+            // cloud publication became visible and the initial ID was saved.
+            await WriteICloudLinkAsync(config, saved with { PendingSetup = true });
         }
         else
         {
@@ -232,7 +232,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         }
 
         await using var restarted = new ProjectSyncWorkspace(workspace, new MemoryCredentials(), appleFolder: Resolve);
-        Assert.Equal("disabled", (await restarted.GetStatusAsync(Ct)).State);
+        var pending = await restarted.GetStatusAsync(Ct);
+        Assert.Equal("setup-pending", pending.State);
+        Assert.Equal(ICloudAccountMode, pending.Mode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => restarted.SyncAsync(Ct));
         Assert.Equal("uploaded", (await restarted.EnableAsync(ICloudAccountMode, null, null, Ct)).State);
         Assert.Equal(linkedFolder, Assert.Single(Directory.GetDirectories(cloud)));
         var head = Assert.Single(await store.ListAsync(Ct));
@@ -241,6 +244,65 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.False(completed.PendingSetup);
         Assert.Equal(saved.Id, completed.Id);
         Assert.Equal(head.Id, completed.Baseline);
+    }
+
+    [Fact]
+    public async Task ICloudSetupRetryKeepsItsOriginalBaselineWhenASecondDeviceAdvancesTheHistory()
+    {
+        using var temporary = new TempDir();
+        var cloud = temporary.Combine("iCloud Drive", "Novalist");
+        Directory.CreateDirectory(cloud);
+        var settings = temporary.Combine("Owner settings");
+        using var owner = new Workspace(settings);
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        Task<ProjectSyncWorkspace.AppleDriveFolder> Resolve(CancellationToken _) =>
+            Task.FromResult(new ProjectSyncWorkspace.AppleDriveFolder(cloud, "account"));
+        await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials(), appleFolder: Resolve);
+        await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials(), appleFolder: Resolve);
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        await ownerSync.EnableAsync(ICloudAccountMode, null, null, Ct);
+        var choice = Assert.Single(await guestSync.ListCloudProjectsAsync(ICloudAccountMode, Ct));
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var initial = await ReadICloudLinkAsync(linkPath);
+        await WriteICloudLinkAsync(linkPath, initial with { PendingSetup = true });
+
+        await guestSync.JoinAsync(ICloudAccountMode, choice.Id, null, temporary.Combine("Guest working copy"), Ct);
+        await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Newer edit from the second device</p>");
+        Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
+        Assert.Equal("setup-pending", (await ownerSync.GetStatusAsync(Ct)).State);
+        Assert.Equal("uploaded", (await ownerSync.EnableAsync(ICloudAccountMode, null, null, Ct)).State);
+        Assert.Equal(initial.Baseline, (await ReadICloudLinkAsync(linkPath)).Baseline);
+        Assert.Equal("<p>Initial text</p>", await ReadAsync(owner, chapter, scene));
+        Assert.Equal("downloaded", (await ownerSync.SyncAsync(Ct)).Status.State);
+        Assert.Equal("<p>Newer edit from the second device</p>", await ReadAsync(owner, chapter, scene));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(cloud, choice.Id), "*.nvsync").Length);
+    }
+
+    [Fact]
+    public async Task ICloudPendingSetupCanBeCancelledAfterAnAccountChangeWithoutDeletingCloudRevisions()
+    {
+        using var temporary = new TempDir();
+        var cloud = temporary.Combine("iCloud Drive", "Novalist");
+        Directory.CreateDirectory(cloud);
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        var account = "account A";
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials(),
+            appleFolder: _ => Task.FromResult(new ProjectSyncWorkspace.AppleDriveFolder(cloud, account)));
+        await CreateNovelAsync(workspace, temporary.Path);
+        await sync.EnableAsync(ICloudAccountMode, null, null, Ct);
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var link = await ReadICloudLinkAsync(linkPath);
+        await WriteICloudLinkAsync(linkPath, link with { PendingSetup = true });
+
+        account = "account B";
+        Assert.Equal("setup-pending", (await sync.GetStatusAsync(Ct)).State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync(ICloudAccountMode, null, null, Ct));
+        Assert.Equal("disabled", (await sync.DisableAsync(Ct)).State);
+        Assert.False(File.Exists(linkPath));
+        Assert.Single(Directory.GetFiles(Path.Combine(cloud, link.Folder!), "*.nvsync"));
+        Assert.Equal("uploaded", (await sync.EnableAsync(ICloudAccountMode, null, null, Ct)).State);
+        Assert.Equal(2, Directory.GetDirectories(cloud).Length);
     }
 
     [Fact]
@@ -271,8 +333,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Empty(Directory.GetDirectories(cloud));
     }
 
-    [Fact]
-    public async Task ICloudSetupRetryDoesNotReplaceDivergentCloudRevisions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ICloudSetupRetryDoesNotReplaceCloudRevisionsItCannotLink(bool divergent)
     {
         using var temporary = new TempDir();
         var cloud = temporary.Combine("iCloud Drive", "Novalist");
@@ -288,17 +352,20 @@ public sealed partial class ProjectSyncWorkspaceTests
         await WriteICloudLinkAsync(linkPath, link with { PendingSetup = true, Baseline = null });
 
         await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Another revision</p>");
-        var project = workspace.Projects.ProjectRoot!;
-        using var archive = new MemoryStream();
-        await ProjectCheckpoint.CreateAsync(project, archive, () => ProjectContentSelection.Read(project), Ct);
-        var alternate = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
         var store = new FolderUserSyncStore(Path.Combine(cloud, link.Folder!));
-        archive.Position = 0;
-        await store.PublishAsync(alternate, archive, Ct);
+        if (divergent)
+        {
+            var project = workspace.Projects.ProjectRoot!;
+            using var archive = new MemoryStream();
+            await ProjectCheckpoint.CreateAsync(project, archive, () => ProjectContentSelection.Read(project), Ct);
+            var alternate = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
+            archive.Position = 0;
+            await store.PublishAsync(alternate, archive, Ct);
+        }
 
         var conflict = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(ICloudAccountMode, null, null, Ct));
-        Assert.Contains("different versions", conflict.Message);
-        Assert.Equal(2, UserSyncHistory.Heads(await store.ListAsync(Ct)).Count);
+        Assert.Contains(divergent ? "different versions" : "different initial revision", conflict.Message);
+        Assert.Equal(divergent ? 2 : 1, UserSyncHistory.Heads(await store.ListAsync(Ct)).Count);
         Assert.Equal("<p>Another revision</p>", await ReadAsync(workspace, chapter, scene));
         Assert.True((await ReadICloudLinkAsync(linkPath)).PendingSetup);
     }

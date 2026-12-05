@@ -102,6 +102,9 @@ public sealed class SerialDispatchTests : IDisposable
         [JsonRpcMethod("writing/releaseStructure")]
         public Task<int> ReleaseStructureAsync() => HeldSlowAsync();
 
+        [JsonRpcMethod("projectSync/connectGoogle")]
+        public Task<int> ConnectGoogleAsync() => HeldSlowAsync();
+
         [JsonRpcMethod("spec/fail")]
         public static void Fail(string privateText)
             => throw new InvalidOperationException("Rejected: " + privateText);
@@ -193,6 +196,26 @@ public sealed class SerialDispatchTests : IDisposable
             }
             finally { target.ReleaseHeldSlow.TrySetResult(); }
             await cleanup;
+        }
+    }
+
+    [Fact]
+    public async Task WaitingForGoogleSignInDoesNotQueueSceneSaves()
+    {
+        Assert.True(SerialDispatchJsonRpc.IsReentrant("projectSync/connectGoogle"));
+        var (client, target, server) = Pair(serial: true);
+        using (client)
+        using (server)
+        {
+            var signIn = client.InvokeAsync<int>("projectSync/connectGoogle");
+            try
+            {
+                await target.HeldSlowEntered.Task.WaitAsync(TestWait.Deadline);
+                await client.InvokeAsync<int>("scenes/write").WaitAsync(TestWait.Deadline);
+                Assert.False(signIn.IsCompleted);
+            }
+            finally { target.ReleaseHeldSlow.TrySetResult(); }
+            await signIn.WaitAsync(TestWait.Deadline);
         }
     }
 
@@ -308,6 +331,10 @@ public sealed class SerialDispatchTests : IDisposable
                      "git/status",
                      "git/changedScenes",
                      "export/formats", "export/tokens", "writing/releaseStructure",
+                     // Account sign-in waits for the browser. Provider operations
+                     // may wait on the account or on cloud storage.
+                     "projectSync/connectGoogle", "projectSync/disconnectGoogle",
+                     "projectSync/cloudProviders", "projectSync/cloudProjects",
                      // Posts the scene to a language server and waits up to
                      // thirty seconds. Queued, one grammar check held every
                      // other screen in the app behind it.
@@ -327,6 +354,8 @@ public sealed class SerialDispatchTests : IDisposable
                      "backup/create", "backup/createMilestone", "backup/prune", "backup/delete",
                      "backup/restore", "backup/restoreAsNewProject",
                      "export/run", "export/saveReplacements", "export/preview", "export/codexSections",
+                     "projectSync/status", "projectSync/enable", "projectSync/join", "projectSync/run",
+                     "projectSync/resolve", "projectSync/disable",
                      // This is useful only when it waits behind earlier
                      // workspace writes; making it reentrant defeats the fence.
                      "system/barrier"

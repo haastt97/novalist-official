@@ -2233,7 +2233,7 @@
     "recovered": "The previous local version is available as a separate project at {{path}}.",
     "syncNow": "Sync now",
     "addDevice": "Add a device",
-    "pairingHint": "Open Project sync on your other device and scan this code. It expires in five minutes and can be used once.",
+    "pairingHint": "Open Project sync on your other device and paste the pairing code. On a phone or tablet, you can scan the QR code. The code expires in five minutes and works once.",
     "keepThisDevice": "Keep this device’s version",
     "useOtherVersion": "Use the other version",
     "useVersion": "Use version {{number}}",
@@ -2242,13 +2242,12 @@
     "repair": "Repair device connection",
     "applyConnection": "Update connection",
     "qr": {
+      "code": "Pairing code",
       "label": "Device pairing QR code",
       "copy": "Copy pairing code",
       "copied": "Pairing code copied.",
       "input": "Paste a pairing code",
       "scan": "Scan QR code",
-      "stop": "Stop scanning",
-      "preview": "Pairing camera preview",
       "cameraError": "Could not use the camera. Check camera access or paste the pairing code.",
       "noCode": "No Novalist pairing code found. Try another photo or paste the code."
     }

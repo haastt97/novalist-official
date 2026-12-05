@@ -247,6 +247,51 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Fact]
+    public async Task ICloudSetupRetryCannotReuseTheInitialRevisionIdForChangedContent()
+    {
+        using var temporary = new TempDir();
+        var cloud = Directory.CreateDirectory(temporary.Combine("iCloud Drive", "Novalist")).FullName;
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        var commits = 0;
+        var provider = new ProjectSyncWorkspace.AppleFileOperations(
+            (_, _, _) => Task.FromResult(Array.Empty<string>()),
+            (_, _, _, _) => Task.FromResult(true),
+            (_, folder, revision, stagedPath, _) =>
+            {
+                if (++commits == 1) throw new IOException("The initial publication was interrupted.");
+                File.Copy(stagedPath, Path.Combine(cloud, folder, revision));
+                return Task.CompletedTask;
+            });
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials(),
+            appleFolder: _ => Task.FromResult(new ProjectSyncWorkspace.AppleDriveFolder(cloud, "account")),
+            appleFiles: provider);
+
+        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(ICloudAccountMode, null, null, Ct));
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var pending = await ReadICloudLinkAsync(linkPath);
+        Assert.True(pending.PendingSetup);
+        Assert.NotNull(pending.Baseline);
+        Assert.NotNull(pending.PendingContentHash);
+
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Different text</p>");
+        var changed = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(ICloudAccountMode, null, null, Ct));
+        Assert.Contains("working copy changed", changed.Message);
+        Assert.Equal(1, commits);
+        Assert.Equal(pending, await ReadICloudLinkAsync(linkPath));
+
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Initial text</p>");
+        Assert.Equal("uploaded", (await sync.EnableAsync(ICloudAccountMode, null, null, Ct)).State);
+        var completed = await ReadICloudLinkAsync(linkPath);
+        Assert.Equal(pending.Baseline, completed.Baseline);
+        Assert.False(completed.PendingSetup);
+        Assert.Null(completed.PendingContentHash);
+        var store = new FolderUserSyncStore(Path.Combine(cloud, completed.Folder!));
+        Assert.Equal(pending.Baseline, Assert.Single(await store.ListAsync(Ct)).Id);
+    }
+
+    [Fact]
     public async Task ICloudSetupRetryKeepsItsOriginalBaselineWhenASecondDeviceAdvancesTheHistory()
     {
         using var temporary = new TempDir();

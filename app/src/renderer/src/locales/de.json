@@ -4318,8 +4318,12 @@
     "appStore": "Der MCP-Server für Manuskripte ist in der direkt heruntergeladenen Desktop-Version verfügbar.",
     "scope": "Freigabe für {{book}}, Entwurf {{draft}}",
     "url": "URL für Streamable HTTP",
+    "configuration": "MCP-Client-Konfiguration (JSON)",
+    "configurationHint": "Bearbeite vor dem Kopieren das JSON für deinen Client. Halte das Zugriffstoken geheim.",
+    "resetConfiguration": "Erzeugte Konfiguration wiederherstellen",
+    "connectionChanged": "Die Verbindung hat sich geändert. Prüfe die neue Konfiguration und kopiere sie erneut.",
     "copy": "MCP-Konfiguration kopieren",
-    "copied": "Konfiguration kopiert. Sie enthält ein vertrauliches Zugriffstoken."
+    "copied": "Konfiguration kopiert."
   },
   "importApi": {
     "readyHint": "Kopiere die Anleitung und gib sie deinem Agenten.",

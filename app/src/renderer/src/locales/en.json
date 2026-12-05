@@ -4310,8 +4310,12 @@
     "appStore": "The manuscript MCP server is available in the direct desktop download.",
     "scope": "Sharing {{book}}, draft {{draft}}",
     "url": "Streamable HTTP URL",
+    "configuration": "MCP client configuration (JSON)",
+    "configurationHint": "Edit the JSON for your client before copying it. Keep the access token private.",
+    "resetConfiguration": "Restore generated configuration",
+    "connectionChanged": "The connection changed. Review the new configuration and copy it again.",
     "copy": "Copy MCP configuration",
-    "copied": "Configuration copied. It includes a private access token."
+    "copied": "Configuration copied."
   },
   "importApi": {
     "readyHint": "Copy the instructions and give them to your agent.",

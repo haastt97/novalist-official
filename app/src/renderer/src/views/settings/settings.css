@@ -447,6 +447,19 @@
   font-family: var(--nl-font-mono);
 }
 
+.settings-mcp-code {
+  inline-size: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--nl-font-mono);
+}
+
+.settings-mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nl-space-sm);
+}
+
 /* Installed extensions */
 .settings-extension-list {
   display: flex;

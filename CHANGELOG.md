@@ -21,16 +21,9 @@ could encounter in a previously released version.
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- **Project sync** — pair your devices with a QR code on your local network or store sync revisions in a folder managed by your iCloud Drive or Google Drive provider. Keep a local working copy for offline editing and choose which version to continue from when edits diverge.
-- **Manuscript MCP server** — optionally let a local AI client read saved scenes and eligible Codex context from the open draft through Settings → Updates and integrations. A separate option lets connected clients edit scenes and saves a snapshot before each change.
-
-### Fixed
-
-- Scene word counts now count adjacent list items separately when Novalist refreshes saved text from disk.
-- After a writing conflict is resolved, other open scenes refresh from disk automatically.
-- The synopsis popover stays inside the editor when its text grows in a narrow writing pane.
+- **Manuscript MCP configuration** is visible and editable in Settings before you copy it into a client.
 
 ---
 

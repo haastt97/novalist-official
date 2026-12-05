@@ -8,7 +8,7 @@ interface McpResponse {
   isError?: boolean
 }
 
-test('Manuscript MCP starts read-only and can grant and revoke scene edits from Settings', async () => {
+test('Manuscript MCP copies edited JSON and starts each connection with fresh read-only settings', async () => {
   const h = await launchApp('nl-manuscript-mcp-')
   try {
     const book = await seedBook(h, { Chapter: ['Scene'] })
@@ -35,17 +35,29 @@ test('Manuscript MCP starts read-only and can grant and revoke scene edits from 
 
     await toggle.click()
     const endpoint = h.page.getByRole('textbox', { name: 'Streamable HTTP URL' })
+    const editorConfig = h.page.getByRole('textbox', { name: 'MCP client configuration (JSON)' })
+    const copy = h.page.getByRole('button', { name: 'Copy MCP configuration' })
+    const reset = h.page.getByRole('button', { name: 'Restore generated configuration' })
     await expect(toggle).toBeChecked()
     await expect(editToggle).toBeEnabled()
     await expect(editToggle).not.toBeChecked()
     await expect(endpoint).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
-    await h.page.getByRole('button', { name: 'Copy MCP configuration' }).click()
-    await expect(h.page.getByText('Configuration copied.', { exact: false })).toBeVisible()
-
-    await expect.poll(async () => Boolean(await copiedText(h))).toBe(true)
-    const config = JSON.parse(await copiedText(h))
+    await expect(editorConfig).toBeEditable()
+    const generated = await editorConfig.inputValue()
+    const config = JSON.parse(generated)
     const { url, headers } = config.mcpServers['novalist-manuscript']
     expect(url).toBe(await endpoint.inputValue())
+    expect(config.mcpServers['novalist-manuscript'].type).toBe('http')
+    expect(/^Bearer [0-9a-f]{64}$/.test(headers.Authorization)).toBe(true)
+    await copy.click()
+    await expect(h.page.getByText('Configuration copied.', { exact: true })).toBeVisible()
+    await expect.poll(async () => await copiedText(h) === generated).toBe(true)
+
+    const edited = JSON.stringify({ ...config, customClientPreference: true }, null, 4)
+    await editorConfig.fill(edited)
+    await copy.click()
+    await expect.poll(async () => await copiedText(h) === edited).toBe(true)
+
     let id = 0
     const request = async (method: string, params: object = {}): Promise<McpResponse> => {
       const response = await fetch(url, {
@@ -72,6 +84,8 @@ test('Manuscript MCP starts read-only and can grant and revoke scene edits from 
 
     await editToggle.click()
     await expect(editToggle).toBeChecked()
+    await expect(editorConfig).toBeEditable()
+    expect(await editorConfig.inputValue() === edited).toBe(true)
     expect(await toolNames()).toContain('replace_scene_text')
     const identifiers = { chapterId: chapter.guid, sceneId: scene.id }
     const latest = await request('tools/call', { name: 'read_scene', arguments: identifiers })
@@ -92,6 +106,9 @@ test('Manuscript MCP starts read-only and can grant and revoke scene edits from 
 
     await editToggle.click()
     await expect(editToggle).not.toBeChecked()
+    await expect(reset).toBeEnabled()
+    await reset.click()
+    expect(await editorConfig.inputValue() === generated).toBe(true)
     expect(await toolNames()).not.toContain('replace_scene_text')
     expect((await request('tools/call', {
       name: 'replace_scene_text',
@@ -99,9 +116,21 @@ test('Manuscript MCP starts read-only and can grant and revoke scene edits from 
         originalText: 'dimmed', replacementText: 'brightened' }
     })).isError).toBe(true)
 
+    await editorConfig.fill(edited)
     await toggle.click()
     await expect(toggle).not.toBeChecked()
     await expect(endpoint).toHaveCount(0)
+    await expect(editorConfig).toHaveCount(0)
     await expect(request('tools/list')).rejects.toThrow()
+
+    await toggle.click()
+    await expect(editorConfig).toBeEditable()
+    await expect(editToggle).not.toBeChecked()
+    const restarted = JSON.parse(await editorConfig.inputValue())
+    const resumed = restarted.mcpServers['novalist-manuscript']
+    expect(resumed.url).toBe(await endpoint.inputValue())
+    expect(restarted.customClientPreference).toBeUndefined()
+    expect(/^Bearer [0-9a-f]{64}$/.test(resumed.headers.Authorization)).toBe(true)
+    expect(resumed.headers.Authorization !== headers.Authorization).toBe(true)
   } finally { await h.close() }
 })

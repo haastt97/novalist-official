@@ -12,11 +12,11 @@ import { disableProjectSync, joinProjectSync, repairProjectSync, resolveProjectS
 import './projectSync.css'
 
 const modeLabels: Record<StorageMode, string> = {
-  devices: 'userSync.devices', 'icloud-account': 'userSync.icloud', 'google-drive-account': 'userSync.googleDrive'
+  devices: 'userSync.devices', folder: 'userSync.folder', 'google-drive-account': 'userSync.googleDrive'
 }
 
 const statusLabels = {
-  disabled: 'userSync.disabled', ready: 'userSync.ready', current: 'userSync.current',
+  disabled: 'userSync.disabled', ready: 'userSync.ready', unavailable: 'userSync.unavailable', current: 'userSync.current',
   uploaded: 'userSync.uploaded', downloaded: 'userSync.downloaded', conflict: 'userSync.conflict',
   'setup-pending': 'userSync.setupPending'
 }
@@ -51,11 +51,6 @@ export function CloudProjectSyncSettings(): React.JSX.Element {
         onClick={() => setProvider(provider === 'google-drive-account' ? null : 'google-drive-account')}>
         {t('userSync.googleDrive')}
       </button>
-      {window.novalist.platform === 'darwin' && <button type="button" className="dialog-button" disabled={busy}
-        aria-expanded={provider === 'icloud-account'}
-        onClick={() => setProvider(provider === 'icloud-account' ? null : 'icloud-account')}>
-        {t('userSync.icloud')}
-      </button>}
     </div>
     {provider && <ProjectSyncPanel key={provider} initialMode={provider} close={() => setProvider(null)} />}
   </section>
@@ -71,6 +66,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
   const [join, setJoin] = useState(!project)
   const [mode, setMode] = useState<StorageMode>(initialMode ?? 'devices')
   const [remoteId, setRemoteId] = useState('')
+  const [folder, setFolder] = useState<string | null>(null)
   const [cloudProjects, setCloudProjects] = useState<CloudProjectChoice[] | null>(null)
   const [providers, setProviders] = useState<CloudProviders | null>(null)
   const [signingIn, setSigningIn] = useState(false)
@@ -81,13 +77,13 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
   const [destination, setDestination] = useState<CollaborationDestinationValue>({ path: '', valid: false, existing: false })
   const [confirmDisable, setConfirmDisable] = useState(false)
   const [repair, setRepair] = useState(false)
-  const configuring = !status?.mode || join || !project
+  const configuring = (!status?.mode && status?.state !== 'unavailable') || join || !project
 
   useEffect(() => {
     let mounted = true
     void rpc.request<CloudProviders>('projectSync/cloudProviders')
       .then(result => { if (mounted) setProviders(result) })
-      .catch(() => { if (mounted) setProviders({ appleAvailable: false, googleAvailable: false }) })
+      .catch(() => { if (mounted) setProviders({ googleAvailable: false }) })
     return () => { mounted = false; signIn.current?.abort() }
   }, [])
 
@@ -141,25 +137,33 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
     })
   }
 
+  function chooseFolder(): void {
+    void syncAction(() => window.novalist.pickFolder(t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')), picked => {
+      if (picked) setFolder(picked)
+    })
+  }
+
   function chooseJoin(next: boolean): void {
     setJoin(next)
     setRepair(false)
     setCode('')
+    setFolder(null)
     resetCloudSelection()
     useProjectSync.setState({ error: null })
   }
 
   function submit(): void {
     if (join) {
-      void joinProjectSync(mode, remoteId || null, code, destination.path).then(() => {
+      void joinProjectSync(mode, mode === 'folder' ? folder : remoteId || null, code, destination.path).then(() => {
         if (!useProjectSync.getState().error) chooseJoin(false)
       })
-    } else void setupProjectSync(mode, null, address || null)
+    } else void setupProjectSync(mode, mode === 'folder' ? folder : null, address || null)
   }
 
   const versions = status?.versions ?? []
-  const cloudReady = mode === 'google-drive-account' ? Boolean(providers?.googleAccount) : providers?.appleAvailable === true
-  const validStorage = mode === 'devices' ? (join ? code.trim().length > 0 : Boolean(address)) : cloudReady && (!join || Boolean(remoteId))
+  const cloudReady = Boolean(providers?.googleAccount)
+  const validStorage = { devices: join ? code.trim().length > 0 : Boolean(address),
+    folder: Boolean(folder), 'google-drive-account': cloudReady && (!join || Boolean(remoteId)) }[mode]
   const switching = initialMode && !configuring && status?.mode && status.mode !== initialMode
   const showGoogle = mode === 'google-drive-account' || (!configuring && status?.mode === 'google-drive-account')
   return <div className={initialMode ? 'project-sync-panel project-sync-panel-inline' : 'collaboration-panel project-sync-panel'}
@@ -170,7 +174,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
     </div>}
     {showGoogle && <>
       {providers && (!providers.googleAvailable ? <p className="settings-hint">{t(window.novalist.isMobile ? 'userSync.googleDesktop' : 'userSync.googleUnavailable')}</p> : <>
-        {providers.googleAccount && <p className="settings-hint">{t('userSync.connectedAs', { email: providers.googleAccount.email })}</p>}
+        <p className="settings-hint">{providers.googleAccount ? t('userSync.connectedAs', { email: providers.googleAccount.email }) : t('userSync.googleDisclosure')}</p>
         <div className="project-sync-actions">
           {signingIn ? <button type="button" className="dialog-button" onClick={() => signIn.current?.abort()}>
             {t('dialog.cancel')}
@@ -193,12 +197,11 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       <select id="project-sync-storage" className="dialog-input" disabled={busy} value={mode} onChange={event => {
         const value = event.target.value as StorageMode
         setMode(value)
+        setFolder(null)
         resetCloudSelection()
         setCode('')
       }}>
-        {Object.entries(modeLabels)
-          .filter(([value]) => value !== 'icloud-account' || window.novalist.platform === 'darwin')
-          .map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+        {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select>
       {mode === 'devices' ? join ? <PairingCodeInput value={code} onChange={setCode} disabled={busy}/> : <>
         <p className="settings-hint">{t('userSync.deviceHint')}</p>
@@ -210,9 +213,14 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
           </select>
         </>}
         {addresses.length === 0 && <p className="settings-hint">{t('userSync.noAddress')}</p>}
+      </> : mode === 'folder' ? <>
+        <p className="settings-hint">{t('userSync.folderHint')}</p>
+        <button type="button" className="dialog-button" disabled={busy} onClick={chooseFolder}>
+          {t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')}
+        </button>
+        {folder && <p className="settings-hint project-sync-path">{folder}</p>}
       </> : <>
-        {mode === 'icloud-account' && <p className="settings-hint">{t('userSync.icloudAccountHint')}</p>}
-        {mode === 'google-drive-account' && providers?.googleAccount && <p className="settings-hint">{t('userSync.googleAccountHint')}</p>}
+        {!join && providers?.googleAccount && <p className="settings-hint">{t('userSync.googleAccountHint')}</p>}
         {join && <>
           <button type="button" className="dialog-button" disabled={busy || !cloudReady} onClick={findCloudProjects}>
             {t('userSync.findCloudProjects')}
@@ -234,17 +242,17 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       {!busy && <p role="status">{t(statusLabels[status.state])}</p>}
       {status.folder && <>
         <p className="settings-hint project-sync-path">{status.folder}</p>
-        {status.mode !== 'google-drive-account' && <p className="settings-hint">{t('userSync.providerPending')}</p>}
+        {status.mode === 'folder' && <p className="settings-hint">{t('userSync.providerPending')}</p>}
       </>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
-      <div className="project-sync-actions">
-        {status.state === 'setup-pending' && (status.mode === 'google-drive-account' || status.mode === 'icloud-account') ?
+      {status.state !== 'unavailable' && <div className="project-sync-actions">
+        {status.state === 'setup-pending' && status.mode === 'google-drive-account' ?
           <button type="button" className="dialog-button primary" disabled={busy}
-            onClick={() => void setupProjectSync(status.mode as CloudStorageMode, null, null)}>{t('userSync.retrySetup')}</button> :
+            onClick={() => void setupProjectSync('google-drive-account', null, null)}>{t('userSync.retrySetup')}</button> :
           <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>}
         {status.mode === 'devices' && <button type="button" className="dialog-button" disabled={busy}
           onClick={() => void syncAction(() => rpc.request<string>('projectSync/pairingCode'), setCode)}>{t('userSync.addDevice')}</button>}
-      </div>
+      </div>}
       {status.mode === 'devices' && code && !repair && <>
         <p className="settings-hint">{t('userSync.pairingHint')}</p>
         <PairingCode value={code}/>

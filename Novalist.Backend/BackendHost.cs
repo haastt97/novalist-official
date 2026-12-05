@@ -112,9 +112,7 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
             Environment.GetEnvironmentVariable("NOVALIST_GOOGLE_DRIVE_CLIENT_ID") ??
             AppContext.GetData("Novalist.GoogleDriveClientId") as string,
             Environment.GetEnvironmentVariable("NOVALIST_GOOGLE_DRIVE_CLIENT_SECRET"));
-        var appleFolder = ProjectSyncWorkspace.AppleResolver(OperatingSystem.IsMacOS() || OperatingSystem.IsIOS(), RequestHost);
-        _projectSync = new(_workspace, credentials, googleAccount: googleDrive, appleFolder: appleFolder,
-            appleFiles: ProjectSyncWorkspace.AppleFiles(appleFolder is not null, RequestHost));
+        _projectSync = new(_workspace, credentials, googleAccount: googleDrive);
         rpc.AddLocalRpcTarget(new ProjectSyncRpc(_projectSync), new JsonRpcTargetOptions { DisposeOnDisconnect = false });
         var accounts = new Sync.Client.HostedAccounts(credentials, CollaborationHost?.SignInBrowser);
         _workspace.PeerProjects = new(_workspace, credentials, accounts);

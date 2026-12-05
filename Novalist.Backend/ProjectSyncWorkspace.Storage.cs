@@ -11,8 +11,8 @@ internal sealed partial class ProjectSyncWorkspace
 {
     private async Task<string> CloudFolderAsync(string mode, string? folder, string root)
     {
-        if (mode is not ("icloud" or "google-drive")) throw new ArgumentException("Choose a sync storage option.");
-        if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Choose the provider folder.");
+        if (mode != FolderMode) throw new ArgumentException("Choose a sync storage option.");
+        if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Choose the sync storage folder.");
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace.ResolveSyncStoragePath(folder)));
         if (IsWithin(root, path) || IsWithin(path, root))
             throw new IOException("Choose a sync storage folder separate from this project’s local working copy.");
@@ -21,10 +21,10 @@ internal sealed partial class ProjectSyncWorkspace
         return path;
     }
 
-    private FolderUserSyncStore CloudStore(string path, bool coordinated = false)
+    private FolderUserSyncStore CloudStore(string path)
     {
         if (cloudStores.TryGetValue(path, out var store)) return store;
-        store = new(path, !coordinated && workspace.FileService.UsesPhysicalPaths ? null : new ProviderSyncFolder(workspace.FileService));
+        store = new(path, workspace.FileService.UsesPhysicalPaths ? null : new ProviderSyncFolder(workspace.FileService));
         cloudStores.Add(path, store);
         return store;
     }

@@ -40,13 +40,6 @@
     <MtouchInterpreter>-all</MtouchInterpreter>
   </PropertyGroup>
 
-  <!-- Production/development profiles must authorize the fork's iCloud Documents
-       container. The ad-hoc simulator preview has no such Apple entitlement. -->
-  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and '$(ApplicationId)' == 'com.novalist.fork' and '$(NovalistICloudDocuments)' == 'true'">
-    <CodesignEntitlements Condition="'$(CodesignEntitlements)' == ''">Platforms/iOS/ForkICloud.entitlements</CodesignEntitlements>
-    <DefineConstants>$(DefineConstants);NOVALIST_ICLOUD_DOCUMENTS</DefineConstants>
-  </PropertyGroup>
-
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidPackageFormats>apk</AndroidPackageFormats>

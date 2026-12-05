@@ -34,7 +34,6 @@ public sealed partial class ProjectSyncWorkspaceTests
 
         var providers = await publisher.CloudProvidersAsync(Ct);
         Assert.True(providers.GoogleAvailable);
-        Assert.False(providers.AppleAvailable);
         Assert.Equal("owner@example.test", providers.GoogleAccount?.Email);
         Assert.Empty(await publisher.CloudProjectsAsync(mode, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConnectGoogleAsync(Ct));

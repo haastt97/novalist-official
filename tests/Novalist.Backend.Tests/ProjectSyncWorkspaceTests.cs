@@ -14,11 +14,10 @@ public sealed partial class ProjectSyncWorkspaceTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Theory]
-    [InlineData("icloud")]
-    [InlineData("google-drive")]
-    public async Task CloudFoldersCarryOfflineEditsInBothDirectionsAndRetainConflictVersions(string mode)
+    [Fact]
+    public async Task CloudFoldersCarryOfflineEditsInBothDirectionsAndRetainConflictVersions()
     {
+        const string mode = "folder";
         using var temporary = new TempDir();
         var provider = temporary.Combine("Cloud");
         Directory.CreateDirectory(provider);
@@ -68,6 +67,66 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("disabled", (await guestRpc.DisableAsync(Ct)).State);
         Assert.Equal(4, Directory.GetFiles(folder, "*.nvsync").Length);
         Assert.Equal("<p>Guest additional text</p>", await ReadAsync(guest, chapter, scene));
+    }
+
+    [Fact]
+    public async Task SavedFolderLinksKeepTheirRevisionHistoryUnderTheSyncFolderLabel()
+    {
+        using var temporary = new TempDir();
+        var provider = Directory.CreateDirectory(temporary.Combine("Storage")).FullName;
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials());
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        var folder = (await sync.EnableAsync("folder", provider, null, Ct)).Folder!;
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(linkPath, Ct))!;
+
+        foreach (var legacyMode in new[] { "icloud", "google-drive" })
+        {
+            await File.WriteAllTextAsync(linkPath, JsonSerializer.Serialize(link with { Mode = legacyMode }), Ct);
+            var status = await sync.GetStatusAsync(Ct);
+            Assert.Equal("ready", status.State);
+            Assert.Equal("folder", status.Mode);
+            Assert.Equal(folder, status.Folder);
+            Assert.Equal("current", (await sync.SyncAsync(Ct)).Status.State);
+        }
+
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Added to the existing history</p>");
+        Assert.Equal("uploaded", (await sync.SyncAsync(Ct)).Status.State);
+        var history = await new FolderUserSyncStore(folder).ListAsync(Ct);
+        Assert.Equal(2, history.Count);
+        Assert.Equal(link.Baseline, Assert.Single(UserSyncHistory.Heads(history)).ParentId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovedCloudAccountLinksCanBeDisconnectedWithoutDeletingFiles(bool pendingJoin)
+    {
+        using var temporary = new TempDir();
+        var provider = Directory.CreateDirectory(temporary.Combine("Storage")).FullName;
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials());
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("icloud-account", provider, null, Ct));
+        var folder = (await sync.EnableAsync("folder", provider, null, Ct)).Folder!;
+        var revisionFile = Assert.Single(Directory.GetFiles(folder));
+        var initialRevision = await File.ReadAllBytesAsync(revisionFile, Ct);
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(linkPath, Ct))!;
+        await File.WriteAllTextAsync(linkPath, JsonSerializer.Serialize(link with { Mode = "icloud-account", PendingJoin = pendingJoin }), Ct);
+
+        var unavailable = await sync.GetStatusAsync(Ct);
+        Assert.Equal("unavailable", unavailable.State);
+        Assert.Null(unavailable.Mode);
+        Assert.Null(unavailable.Folder);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
+        Assert.Equal("disabled", (await sync.DisableAsync(Ct)).State);
+        Assert.False(File.Exists(linkPath));
+        Assert.Equal(initialRevision, await File.ReadAllBytesAsync(revisionFile, Ct));
+        Assert.Equal("<p>Initial text</p>", await ReadAsync(workspace, chapter, scene));
     }
 
     [Fact]
@@ -144,19 +203,20 @@ public sealed partial class ProjectSyncWorkspaceTests
         await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
+        var cloud = (await ownerSync.EnableAsync("folder", provider, null, Ct)).Folder!;
         var revision = Assert.Single(Directory.GetFiles(cloud));
         var parked = temporary.Combine("Revision held by provider");
         File.Move(revision, parked);
         var local = temporary.Combine("Guest copy");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guestSync.JoinAsync("folder", cloud, null, local, Ct));
+        var otherStorage = Directory.CreateDirectory(temporary.Combine("Other sync folder")).FullName;
         var changedBeforeDownload = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
+            () => guestSync.JoinAsync("folder", otherStorage, null, local, Ct));
         Assert.Contains("Choose a sync folder with one current project version", changedBeforeDownload.Message);
         File.Move(parked, revision);
-        Assert.Equal("downloaded", (await guestSync.JoinAsync("icloud", cloud, null, local, Ct)).Status.State);
+        Assert.Equal("downloaded", (await guestSync.JoinAsync("folder", cloud, null, local, Ct)).Status.State);
         var alreadyJoined = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+            () => guestSync.JoinAsync("folder", cloud, null, local, Ct));
         Assert.Contains("Open it from the bookshelf", alreadyJoined.Message);
         var configuration = Assert.Single(Directory.GetFiles(Path.Combine(guestSettings, "ProjectSync"), "*.json"));
         var installed = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(configuration, Ct))!;
@@ -164,9 +224,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Keep this local edit</p>");
         Assert.Equal("disabled", (await guestSync.GetStatusAsync(Ct)).State);
         var changedAfterDownload = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => guestSync.JoinAsync("google-drive", cloud, null, local, Ct));
+            () => guestSync.JoinAsync("paired", null, null, local, Ct));
         Assert.Contains("Resume with the original sync storage", changedAfterDownload.Message);
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("folder", cloud, null, local, Ct);
         Assert.Equal("<p>Keep this local edit</p>", await ReadAsync(guest, chapter, scene));
         Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
     }
@@ -183,15 +243,15 @@ public sealed partial class ProjectSyncWorkspaceTests
         await CreateNovelAsync(owner, temporary.Path);
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SyncAsync(Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("other", provider, null, Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("icloud", null, null, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", owner.Projects.ProjectRoot, null, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", temporary.Combine("Missing"), null, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => sync.EnableAsync("folder", null, null, Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("folder", owner.Projects.ProjectRoot, null, Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("folder", temporary.Combine("Missing"), null, Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => sync.JoinAsync("paired", null, "", temporary.Combine("New"), Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("icloud", provider, null, owner.Projects.ProjectRoot!, Ct));
-        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("icloud", provider, null, temporary.Combine("Missing", "New"), Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.JoinAsync("icloud", provider, null, temporary.Combine("Empty"), Ct));
-        var configured = await sync.EnableAsync("icloud", provider, null, Ct);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("google-drive", provider, null, Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("folder", provider, null, owner.Projects.ProjectRoot!, Ct));
+        await Assert.ThrowsAsync<IOException>(() => sync.JoinAsync("folder", provider, null, temporary.Combine("Missing", "New"), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.JoinAsync("folder", provider, null, temporary.Combine("Empty"), Ct));
+        var configured = await sync.EnableAsync("folder", provider, null, Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sync.EnableAsync("devices", null, null, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => sync.PairingCodeAsync(Ct));
         var cloudCannotPair = await Assert.ThrowsAsync<InvalidOperationException>(() => sync.RepairAsync(null, null, Ct));
         Assert.Contains("My devices", cloudCannotPair.Message);

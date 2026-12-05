@@ -23,7 +23,7 @@ could encounter in a previously released version.
 
 ### Changed
 
-- Connect Google Drive through browser sign-in and create a project folder directly in My Drive. On Apple devices, use the system Apple Account to create a visible iCloud Drive folder. Cloud project storage is also available in Backups settings.
+- Connect Google Drive through browser sign-in in Project sync or Settings → Backups and create a project folder directly in My Drive. Choose Sync folder to store revisions in a folder you manage.
 
 ---
 

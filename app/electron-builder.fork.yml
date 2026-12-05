@@ -12,12 +12,6 @@ includePdb: false
 mac:
   identity: null
   notarize: false
-  extendInfo:
-    NSUbiquitousContainers:
-      iCloud.com.novalist.fork:
-        NSUbiquitousContainerIsDocumentScopePublic: true
-        NSUbiquitousContainerName: Novalist
-        NSUbiquitousContainerSupportedFolderLevels: Any
   artifactName: novalist-fork-macos-${arch}.${ext}
 win:
   artifactName: novalist-fork-windows-${arch}-setup.${ext}

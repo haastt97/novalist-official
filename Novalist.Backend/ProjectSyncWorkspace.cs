@@ -12,11 +12,11 @@ namespace Novalist.Backend;
 
 internal sealed partial class ProjectSyncWorkspace(
     Workspace workspace, ICollaborationCredentials credentials, Func<string[]>? localAddresses = null,
-    GoogleDriveAccount? googleAccount = null, Func<CancellationToken, Task<ProjectSyncWorkspace.AppleDriveFolder>>? appleFolder = null,
-    ProjectSyncWorkspace.AppleFileOperations? appleFiles = null) : IAsyncDisposable
+    GoogleDriveAccount? googleAccount = null) : IAsyncDisposable
 {
     private const string HostMode = "devices";
     private const string PairedMode = "paired";
+    private const string FolderMode = "folder";
     private readonly string settings = Path.Combine(workspace.SettingsDirectory ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Novalist"), "ProjectSync");
     private readonly Dictionary<Guid, PeerSyncHost> hosts = [];
@@ -32,15 +32,16 @@ internal sealed partial class ProjectSyncWorkspace(
     private async Task<Status> GetStatusAsync(string? root, CancellationToken ct)
     {
         var link = root is null ? null : await ReadLinkAsync(root, ct);
-        return link is null or { PendingJoin: true } ? new(null, null, "disabled") :
-            View(link, link.PendingSetup ? "setup-pending" : "ready");
+        if (link is null) return new(null, null, "disabled");
+        if (!IsSupportedMode(link.Mode)) return new(null, null, "unavailable");
+        return link.PendingJoin ? new(null, null, "disabled") : View(link, link.PendingSetup ? "setup-pending" : "ready");
     }
 
     internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct)
     {
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
-        if (IsAccountMode(mode)) return await EnableAccountAsync(mode, root, ct);
+        if (mode == GoogleMode) return await EnableAccountAsync(root, ct);
         if (await ReadLinkAsync(root, ct) is not null)
             throw new InvalidOperationException("Turn off the current sync setup before choosing another one.");
         var link = new Link(Guid.NewGuid(), mode, null, null);
@@ -94,7 +95,7 @@ internal sealed partial class ProjectSyncWorkspace(
         if (link is { PendingJoin: false })
             throw new InvalidOperationException("This folder already has a sync setup. Open it from the bookshelf.");
         if (link is null) _ = WorkingCopyPath(root, mustBeEmpty: true);
-        var requested = IsAccountMode(mode) ? await SelectAccountLinkAsync(mode, folder, ct) :
+        var requested = mode == GoogleMode ? await SelectAccountLinkAsync(folder, ct) :
             new Link(Guid.NewGuid(), mode, mode == PairedMode ? null : await CloudFolderAsync(mode, folder, root), null, PendingJoin: true);
         if (link is not null && (link.Mode != mode || link.Folder != requested.Folder || link.AccountId != requested.AccountId))
             throw new InvalidOperationException("Resume with the original sync storage, or choose another local folder.");
@@ -278,7 +279,8 @@ internal sealed partial class ProjectSyncWorkspace(
     {
         var root = CurrentRoot();
         var link = await ReadLinkAsync(root, ct);
-        if (link is null or { PendingJoin: true }) throw new InvalidOperationException("There is no project sync setup to turn off.");
+        if (link is null || link.PendingJoin && IsSupportedMode(link.Mode))
+            throw new InvalidOperationException("There is no project sync setup to turn off.");
         if (hosts.Remove(link.Id, out var host)) await host.DisposeAsync();
         if (link.Mode is HostMode or PairedMode) await credentials.RemoveAsync(SecretKey(link), ct);
         if (link.Folder is { } folder && cloudStores.Remove(folder)) workspace.ReleaseSyncStoragePath(folder);
@@ -299,7 +301,7 @@ internal sealed partial class ProjectSyncWorkspace(
     private async Task<IUserSyncStore> GetStoreAsync(Link link, string root, CancellationToken ct)
     {
         if (link.Mode == PairedMode) return new PeerSyncClient(await ReadSecretAsync<PeerSyncAccess>(link, ct));
-        if (IsAccountMode(link.Mode)) return await GetAccountStoreAsync(link, root, ct);
+        if (link.Mode == GoogleMode) return GetAccountStore(link);
         if (link.Mode == HostMode)
         {
             await StartHostAsync(link, ct);
@@ -316,17 +318,26 @@ internal sealed partial class ProjectSyncWorkspace(
         OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root))) + ".json");
     private static string SecretKey(Link link) => "project-sync:" + link.Id.ToString("N");
 
-    private async Task<Link> RequireLinkAsync(string root, CancellationToken ct) =>
-        await ReadLinkAsync(root, ct) is { PendingJoin: false, PendingSetup: false } link ? link :
+    private static bool IsSupportedMode(string mode) => mode is HostMode or PairedMode or FolderMode or GoogleMode;
+
+    private async Task<Link> RequireLinkAsync(string root, CancellationToken ct)
+    {
+        var link = await ReadLinkAsync(root, ct);
+        if (link is not null && !IsSupportedMode(link.Mode))
+            throw new InvalidOperationException("This sync setup is unavailable. Turn it off in Project sync to choose a different method.");
+        return link is { PendingJoin: false, PendingSetup: false } ? link :
             throw new InvalidOperationException("Finish setting up sync for this project first.");
+    }
 
     private async Task<Link?> ReadLinkAsync(string root, CancellationToken ct)
     {
         var path = LinkPath(root);
         if (!File.Exists(path)) return null;
         await using var input = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<Link>(input, cancellationToken: ct)
+        var link = await JsonSerializer.DeserializeAsync<Link>(input, cancellationToken: ct)
             ?? throw new InvalidDataException("The saved sync setup is invalid.");
+        // Older versions used the provider name for folders chosen through the file picker.
+        return link.Mode is "icloud" or "google-drive" ? link with { Mode = FolderMode } : link;
     }
 
     private async Task SaveLinkAsync(string root, Link link, CancellationToken ct)

@@ -20,7 +20,7 @@ async function simulateGoogleDrive(app: Harness, localStorageFolder: string): Pr
       method: string, params?: unknown, options?: { signal?: AbortSignal }
     ): Promise<T> => {
       if (method === 'projectSync/cloudProviders')
-        return { googleAvailable: true, appleAvailable: false, googleAccount: connected ? account : null } as T
+        return { googleAvailable: true, googleAccount: connected ? account : null } as T
       if (method === 'projectSync/connectGoogle') {
         connected = true
         return account as T
@@ -32,11 +32,11 @@ async function simulateGoogleDrive(app: Harness, localStorageFolder: string): Pr
       }
       if (method === 'projectSync/enable' && args[0] === 'google-drive-account') {
         if (args[1] !== null) throw new Error('Google Drive setup must not receive a local folder')
-        return request<T>(method, ['google-drive', storage, null], options)
+        return request<T>(method, ['folder', storage, null], options)
       }
       if (method === 'projectSync/join' && args[0] === 'google-drive-account') {
         if (args[1] !== 'remote-folder-id') throw new Error('Expected the selected remote folder ID')
-        return request<T>(method, ['google-drive', storage, null, args[3]], options)
+        return request<T>(method, ['folder', storage, null, args[3]], options)
       }
       return request<T>(method, params, options)
     }
@@ -56,9 +56,9 @@ test('Backups connects Google Drive and opens a synced project by its cloud ID',
     await mkdir(cloud)
     await simulateGoogleDrive(owner, cloud)
     await owner.page.evaluate(() => window.novalistStores.shell.getState().openSettings('backups'))
-    if (process.platform !== 'darwin') await expect(owner.page.getByRole('button', { name: 'iCloud Drive', exact: true })).toHaveCount(0)
     await owner.page.getByRole('button', { name: 'Google Drive', exact: true }).click()
     const hostPanel = owner.page.getByRole('group', { name: 'Project sync', exact: true })
+    await expect(hostPanel.getByText('Novalist uses your Google account email to identify the connection', { exact: false })).toBeVisible()
     await hostPanel.getByRole('button', { name: 'Connect Google Drive', exact: true }).click()
     await expect(hostPanel.getByText('Connected as writer@example.test')).toBeVisible()
     await hostPanel.getByRole('button', { name: 'Set up sync', exact: true }).click()
@@ -89,7 +89,7 @@ test('Backups connects Google Drive and opens a synced project by its cloud ID',
     await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
     const storageMode = guestPanel.getByLabel('Sync storage')
-    if (process.platform !== 'darwin') await expect(storageMode.locator('option[value="icloud-account"]')).toHaveCount(0)
+    await expect(storageMode.locator('option')).toHaveText(['My devices', 'Sync folder', 'Google Drive'])
     await storageMode.selectOption('google-drive-account')
     await guestPanel.getByRole('button', { name: 'Connect Google Drive', exact: true }).click()
     await guestPanel.getByRole('button', { name: 'Find synced projects', exact: true }).click()

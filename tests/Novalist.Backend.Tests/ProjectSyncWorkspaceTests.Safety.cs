@@ -30,9 +30,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
         await other.Projects.CreateProjectAsync(temporary.Path, "Other novel", "Book");
         var otherRoot = other.Projects.ProjectRoot!;
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
+        var cloud = (await ownerSync.EnableAsync("folder", provider, null, Ct)).Folder!;
         var local = temporary.Combine("Guest copy");
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("folder", cloud, null, local, Ct);
         await owner.Projects.WriteSceneContentAsync(chapter, scene, "<p>Incoming edit</p>");
         Assert.Equal("uploaded", (await ownerSync.SyncAsync(Ct)).Status.State);
 
@@ -78,8 +78,8 @@ public sealed partial class ProjectSyncWorkspaceTests
         await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
-        await guestSync.JoinAsync("icloud", cloud, null, temporary.Combine("Guest copy"), Ct);
+        var cloud = (await ownerSync.EnableAsync("folder", provider, null, Ct)).Folder!;
+        await guestSync.JoinAsync("folder", cloud, null, temporary.Combine("Guest copy"), Ct);
         var store = new FolderUserSyncStore(cloud);
         var initialHead = Assert.Single(UserSyncHistory.Heads(await store.ListAsync(Ct)));
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -114,16 +114,16 @@ public sealed partial class ProjectSyncWorkspaceTests
         var original = await File.ReadAllTextAsync(metadata, Ct);
 
         File.Delete(metadata);
-        var missing = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("icloud", provider, null, Ct));
+        var missing = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync("folder", provider, null, Ct));
         Assert.Contains("Use a local working copy", missing.Message);
         await File.WriteAllTextAsync(metadata, "{", Ct);
-        await Assert.ThrowsAnyAsync<JsonException>(() => sync.EnableAsync("icloud", provider, null, Ct));
+        await Assert.ThrowsAnyAsync<JsonException>(() => sync.EnableAsync("folder", provider, null, Ct));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(settings, "ProjectSync")));
         Assert.Empty(Directory.EnumerateFileSystemEntries(provider));
         Assert.Equal("disabled", (await sync.GetStatusAsync(Ct)).State);
 
         await File.WriteAllTextAsync(metadata, original, Ct);
-        Assert.Equal("uploaded", (await sync.EnableAsync("icloud", provider, null, Ct)).State);
+        Assert.Equal("uploaded", (await sync.EnableAsync("folder", provider, null, Ct)).State);
     }
 
     [Fact]
@@ -189,9 +189,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         await using var ownerSync = new ProjectSyncWorkspace(owner, new MemoryCredentials());
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials());
         await CreateNovelAsync(owner, temporary.Path);
-        var cloud = (await ownerSync.EnableAsync("icloud", provider, null, Ct)).Folder!;
+        var cloud = (await ownerSync.EnableAsync("folder", provider, null, Ct)).Folder!;
         var local = temporary.Combine("Guest copy");
-        await guestSync.JoinAsync("icloud", cloud, null, local, Ct);
+        await guestSync.JoinAsync("folder", cloud, null, local, Ct);
         var config = Assert.Single(Directory.GetFiles(Path.Combine(guestSettings, "ProjectSync"), "*.json"));
         var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(config, Ct))!;
         if (missingArchiveIdentity)
@@ -216,7 +216,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         }
         await File.WriteAllTextAsync(config, JsonSerializer.Serialize(link with { PendingJoin = true }), Ct);
 
-        var error = await Record.ExceptionAsync(() => guestSync.JoinAsync("icloud", cloud, null, local, Ct));
+        var error = await Record.ExceptionAsync(() => guestSync.JoinAsync("folder", cloud, null, local, Ct));
         if (missingArchiveIdentity)
             Assert.Contains("no valid project identity", Assert.IsType<InvalidDataException>(error).Message);
         else

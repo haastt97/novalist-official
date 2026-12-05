@@ -8,20 +8,19 @@ import type { ProjectStateDto } from '../../stores/projectTypes'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
 import { listenForUserActivity } from '../../mobile/userActivity'
 
-export type CloudStorageMode = 'icloud-account' | 'google-drive-account'
-export type StorageMode = 'devices' | CloudStorageMode
+export type CloudStorageMode = 'google-drive-account'
+export type StorageMode = 'devices' | 'folder' | CloudStorageMode
 
 export interface CloudProviders {
   googleAvailable: boolean
   googleAccount?: { id: string; email: string }
-  appleAvailable: boolean
 }
 
 export interface CloudProjectChoice { id: string; name: string }
 export interface SyncStatus {
-  mode: StorageMode | 'paired' | 'google-drive' | 'icloud' | null
+  mode: StorageMode | 'paired' | null
   folder?: string
-  state: 'disabled' | 'ready' | 'setup-pending' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
+  state: 'disabled' | 'ready' | 'unavailable' | 'setup-pending' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
   versions?: string[]
   recoveryPath?: string
 }
@@ -82,7 +81,7 @@ function applyResult(result: SyncResult): void {
 
 export async function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
   await syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
-  if (mode !== 'devices' && useProjectSync.getState().error) await refreshProjectSync().catch(() => {})
+  if (mode === 'google-drive-account' && useProjectSync.getState().error) await refreshProjectSync().catch(() => {})
 }
 
 export function joinProjectSync(

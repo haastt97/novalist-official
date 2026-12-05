@@ -36,8 +36,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         await Assert.ThrowsAsync<IOException>(() => missing.List("account", null, Ct));
     }
 
-    [Fact]
-    public async Task AppleCloudMetadataDiscoversAProjectBeforeTheFilesAreDownloaded()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AppleCloudMetadataDiscoversAProjectBeforeTheFilesAreDownloaded(bool hasPlaceholder)
     {
         using var temporary = new TempDir();
         var publisherDrive = Directory.CreateDirectory(temporary.Combine("Publisher iCloud")).FullName;
@@ -65,7 +67,7 @@ public sealed partial class ProjectSyncWorkspaceTests
             {
                 if (downloaded) return Task.FromResult(true);
                 var target = Directory.CreateDirectory(Path.Combine(receiverDrive, project)).FullName;
-                File.Copy(uploaded[revision], Path.Combine(target, revision));
+                File.Copy(uploaded[revision], Path.Combine(target, revision), overwrite: true);
                 downloaded = true;
                 return Task.FromResult(false);
             }
@@ -81,6 +83,11 @@ public sealed partial class ProjectSyncWorkspaceTests
         await ownerSync.EnableAsync(mode, null, null, Ct);
         var project = Assert.Single(await receiverSync.ListCloudProjectsAsync(mode, Ct));
         Assert.Empty(Directory.EnumerateFileSystemEntries(receiverDrive));
+        if (hasPlaceholder)
+        {
+            var onDisk = Directory.CreateDirectory(Path.Combine(receiverDrive, project.Id));
+            await File.WriteAllBytesAsync(Path.Combine(onDisk.FullName, Assert.Single(uploaded.Keys)), [], Ct);
+        }
         var local = temporary.Combine("Receiver working copy");
         var waiting = await Assert.ThrowsAsync<IOException>(() => receiverSync.JoinAsync(mode, project.Id, null, local, Ct));
         Assert.Contains("downloading", waiting.Message, StringComparison.OrdinalIgnoreCase);
@@ -88,5 +95,25 @@ public sealed partial class ProjectSyncWorkspaceTests
         var joined = await receiverSync.JoinAsync(mode, project.Id, null, local, Ct);
         Assert.Equal("downloaded", joined.Status.State);
         Assert.Equal("<p>Initial text</p>", await ReadAsync(receiver, chapter, scene));
+    }
+    [Fact]
+    public async Task AppleCloudStageWriterFailureRemovesThePrivateSpool()
+    {
+        using var temporary = new TempDir();
+        var files = new ProjectSyncWorkspace.AppleFileOperations(
+            (_, _, _) => Task.FromResult(Array.Empty<string>()),
+            (_, _, _, _) => Task.FromResult(true),
+            (_, _, _, _, _) => throw new InvalidOperationException("Failed spools cannot be committed."));
+        var drive = new ProjectSyncWorkspace.AppleAccountSyncFolder(temporary.Path, "Novel (1234abcd Novalist Sync)", "account", files);
+        string? spool = null;
+        await Assert.ThrowsAsync<IOException>(() => drive.StageAsync(Path.Combine(temporary.Path, "stage"), (output, _) =>
+        {
+            spool = Assert.IsType<FileStream>(output).Name;
+            Assert.True(File.Exists(spool));
+            throw new IOException("The fixture stopped writing.");
+        }, Ct));
+
+        Assert.NotNull(spool);
+        Assert.False(File.Exists(spool));
     }
 }

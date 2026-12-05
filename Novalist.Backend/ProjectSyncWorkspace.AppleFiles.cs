@@ -26,7 +26,7 @@ internal sealed partial class ProjectSyncWorkspace
                 request("collaboration/icloudCommit", new { accountId, projectFolder, revisionName, stagedPath }, ct));
     }
 
-    private sealed class AppleAccountSyncFolder(string directory, string project, string account, AppleFileOperations files) : IUserSyncFolder
+    internal sealed class AppleAccountSyncFolder(string directory, string project, string account, AppleFileOperations files) : IUserSyncFolder
     {
         private readonly ConcurrentDictionary<string, string> staging = new(StringComparer.Ordinal);
 

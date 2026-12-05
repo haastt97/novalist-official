@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Novalist.Backend.Rpc;
 using Novalist.Backend.Tests.TestHelpers;
+using Novalist.Sync.Client;
 using Novalist.Sync.Client.UserSync;
 using Xunit;
 
@@ -268,6 +269,38 @@ public sealed partial class ProjectSyncWorkspaceTests
         var missing = await Assert.ThrowsAsync<IOException>(() => sync.SyncAsync(Ct));
         Assert.Contains("unavailable in iCloud Drive", missing.Message);
         Assert.Empty(Directory.GetDirectories(cloud));
+    }
+
+    [Fact]
+    public async Task ICloudSetupRetryDoesNotReplaceDivergentCloudRevisions()
+    {
+        using var temporary = new TempDir();
+        var cloud = temporary.Combine("iCloud Drive", "Novalist");
+        Directory.CreateDirectory(cloud);
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        await using var sync = new ProjectSyncWorkspace(workspace, new MemoryCredentials(),
+            appleFolder: _ => Task.FromResult(new ProjectSyncWorkspace.AppleDriveFolder(cloud, "account")));
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        await sync.EnableAsync(ICloudAccountMode, null, null, Ct);
+        var linkPath = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+        var link = await ReadICloudLinkAsync(linkPath);
+        await WriteICloudLinkAsync(linkPath, link with { PendingSetup = true, Baseline = null });
+
+        await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Another revision</p>");
+        var project = workspace.Projects.ProjectRoot!;
+        using var archive = new MemoryStream();
+        await ProjectCheckpoint.CreateAsync(project, archive, () => ProjectContentSelection.Read(project), Ct);
+        var alternate = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
+        var store = new FolderUserSyncStore(Path.Combine(cloud, link.Folder!));
+        archive.Position = 0;
+        await store.PublishAsync(alternate, archive, Ct);
+
+        var conflict = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(ICloudAccountMode, null, null, Ct));
+        Assert.Contains("different versions", conflict.Message);
+        Assert.Equal(2, UserSyncHistory.Heads(await store.ListAsync(Ct)).Count);
+        Assert.Equal("<p>Another revision</p>", await ReadAsync(workspace, chapter, scene));
+        Assert.True((await ReadICloudLinkAsync(linkPath)).PendingSetup);
     }
 
     [Fact(SkipWhen = nameof(IsWindows), Skip = "Windows symlink creation requires developer mode or administrator rights.")]

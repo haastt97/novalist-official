@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Cloud, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useProjectStore } from '../../stores/projectStore'
@@ -8,11 +8,11 @@ import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
 import { CollaborationDestination, type CollaborationDestinationValue } from '../settings/CollaborationDestination'
 import { PairingCode, PairingCodeInput } from './PairingCode'
 import { disableProjectSync, joinProjectSync, repairProjectSync, resolveProjectSync, runProjectSync, setupProjectSync,
-  syncAction, useProjectSync, type StorageMode } from './projectSyncActions'
+  syncAction, useProjectSync, type CloudProjectChoice, type CloudProviders, type CloudStorageMode, type StorageMode } from './projectSyncActions'
 import './projectSync.css'
 
 const modeLabels: Record<StorageMode, string> = {
-  devices: 'userSync.devices', icloud: 'userSync.icloud', 'google-drive': 'userSync.googleDrive'
+  devices: 'userSync.devices', 'icloud-account': 'userSync.icloud', 'google-drive-account': 'userSync.googleDrive'
 }
 
 const statusLabels = {
@@ -37,7 +37,30 @@ export function ProjectSyncToolbar(): React.JSX.Element {
   </div>
 }
 
-function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
+export function CloudProjectSyncSettings(): React.JSX.Element {
+  const { t } = useTranslation()
+  const provider = useProjectSync(state => state.settingsProvider)
+  const busy = useProjectSync(state => state.busy)
+  const setProvider = (settingsProvider: CloudStorageMode | null): void => useProjectSync.setState({ settingsProvider })
+  return <section className="project-sync-settings">
+    <h3>{t('userSync.cloudSettings')}</h3>
+    <div className="project-sync-actions">
+      <button type="button" id="set-backup-google-drive" className="dialog-button" disabled={busy}
+        aria-expanded={provider === 'google-drive-account'}
+        onClick={() => setProvider(provider === 'google-drive-account' ? null : 'google-drive-account')}>
+        {t('userSync.googleDrive')}
+      </button>
+      {window.novalist.platform === 'darwin' && <button type="button" className="dialog-button" disabled={busy}
+        aria-expanded={provider === 'icloud-account'}
+        onClick={() => setProvider(provider === 'icloud-account' ? null : 'icloud-account')}>
+        {t('userSync.icloud')}
+      </button>}
+    </div>
+    {provider && <ProjectSyncPanel key={provider} initialMode={provider} close={() => setProvider(null)} />}
+  </section>
+}
+
+function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?: CloudStorageMode }): React.JSX.Element {
   const { t } = useTranslation()
   const keyboard = useDialogKeyboard(close)
   const project = useProjectStore(state => state.projectPath)
@@ -45,8 +68,12 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
   const busy = useProjectSync(state => state.busy)
   const error = useProjectSync(state => state.error)
   const [join, setJoin] = useState(!project)
-  const [mode, setMode] = useState<StorageMode>('devices')
-  const [folder, setFolder] = useState<string | null>(null)
+  const [mode, setMode] = useState<StorageMode>(initialMode ?? 'devices')
+  const [remoteId, setRemoteId] = useState('')
+  const [cloudProjects, setCloudProjects] = useState<CloudProjectChoice[] | null>(null)
+  const [providers, setProviders] = useState<CloudProviders | null>(null)
+  const [signingIn, setSigningIn] = useState(false)
+  const signIn = useRef<AbortController | null>(null)
   const [code, setCode] = useState('')
   const [address, setAddress] = useState('')
   const [addresses, setAddresses] = useState<string[]>([])
@@ -54,6 +81,14 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
   const [confirmDisable, setConfirmDisable] = useState(false)
   const [repair, setRepair] = useState(false)
   const configuring = !status?.mode || join || !project
+
+  useEffect(() => {
+    let mounted = true
+    void rpc.request<CloudProviders>('projectSync/cloudProviders')
+      .then(result => { if (mounted) setProviders(result) })
+      .catch(() => { if (mounted) setProviders({ appleAvailable: false, googleAvailable: false }) })
+    return () => { mounted = false; signIn.current?.abort() }
+  }, [])
 
   useEffect(() => {
     if (!(configuring && !join && mode === 'devices') && !(repair && status?.mode === 'devices')) return
@@ -66,9 +101,42 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
     return () => { current = false }
   }, [configuring, join, mode, repair, status?.mode])
 
-  function chooseFolder(): void {
-    void syncAction(() => window.novalist.pickFolder(t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')), picked => {
-      if (picked) setFolder(picked)
+  function resetCloudSelection(): void {
+    setRemoteId('')
+    setCloudProjects(null)
+  }
+
+  function findCloudProjects(): void {
+    resetCloudSelection()
+    void syncAction(() => rpc.request<CloudProjectChoice[]>('projectSync/cloudProjects', [mode]), setCloudProjects)
+  }
+
+  async function connectGoogle(): Promise<void> {
+    if (useProjectSync.getState().busy) return
+    const controller = new AbortController()
+    signIn.current = controller
+    setSigningIn(true)
+    resetCloudSelection()
+    await syncAction(async () => {
+      try {
+        return await rpc.request<CloudProviders['googleAccount']>('projectSync/connectGoogle', [], { signal: controller.signal })
+      } catch (error) {
+        if (controller.signal.aborted) return undefined
+        throw error
+      }
+    }, account => {
+      if (account) setProviders(current => current && { ...current, googleAccount: account })
+    })
+    if (signIn.current === controller) {
+      signIn.current = null
+      setSigningIn(false)
+    }
+  }
+
+  function disconnectGoogle(): void {
+    resetCloudSelection()
+    void syncAction(() => rpc.request('projectSync/disconnectGoogle'), () => {
+      setProviders(current => current && { ...current, googleAccount: undefined })
     })
   }
 
@@ -76,25 +144,45 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
     setJoin(next)
     setRepair(false)
     setCode('')
-    setFolder(null)
+    resetCloudSelection()
     useProjectSync.setState({ error: null })
   }
 
   function submit(): void {
     if (join) {
-      void joinProjectSync(mode, folder, code, destination.path).then(() => {
+      void joinProjectSync(mode, remoteId || null, code, destination.path).then(() => {
         if (!useProjectSync.getState().error) chooseJoin(false)
       })
-    } else void setupProjectSync(mode, folder, address || null)
+    } else void setupProjectSync(mode, null, address || null)
   }
 
   const versions = status?.versions ?? []
-  const validStorage = mode === 'devices' ? (join ? code.trim().length > 0 : Boolean(address)) : Boolean(folder)
-  return <div className="collaboration-panel project-sync-panel" role="dialog" aria-label={t('userSync.title')} {...keyboard}>
-    <div className="collaboration-panel-heading">
+  const cloudReady = mode === 'google-drive-account' ? Boolean(providers?.googleAccount) : providers?.appleAvailable === true
+  const validStorage = mode === 'devices' ? (join ? code.trim().length > 0 : Boolean(address)) : cloudReady && (!join || Boolean(remoteId))
+  const switching = initialMode && !configuring && status?.mode && status.mode !== initialMode
+  const showGoogle = mode === 'google-drive-account' || (!configuring && status?.mode === 'google-drive-account')
+  return <div className={initialMode ? 'project-sync-panel project-sync-panel-inline' : 'collaboration-panel project-sync-panel'}
+    role={initialMode ? 'group' : 'dialog'} aria-label={t('userSync.title')} {...(initialMode ? {} : keyboard)}>
+    {!initialMode && <div className="collaboration-panel-heading">
       <h2>{t('userSync.title')}</h2>
       <button type="button" className="toolbar-button" disabled={busy} aria-label={t('dialog.close')} onClick={close}><X size={16}/></button>
-    </div>
+    </div>}
+    {showGoogle && <>
+      {providers && (!providers.googleAvailable ? <p className="settings-hint">{t(window.novalist.isMobile ? 'userSync.googleDesktop' : 'userSync.googleUnavailable')}</p> : <>
+        {providers.googleAccount && <p className="settings-hint">{t('userSync.connectedAs', { email: providers.googleAccount.email })}</p>}
+        <div className="project-sync-actions">
+          {signingIn ? <button type="button" className="dialog-button" onClick={() => signIn.current?.abort()}>
+            {t('dialog.cancel')}
+          </button> : <button type="button" className="dialog-button" disabled={busy} onClick={() => void connectGoogle()}>
+            {t(providers.googleAccount ? 'userSync.reconnectGoogle' : 'userSync.connectGoogle')}
+          </button>}
+          {providers.googleAccount && <button type="button" className="dialog-button" disabled={busy} onClick={disconnectGoogle}>
+            {t('userSync.disconnectGoogle')}
+          </button>}
+        </div>
+      </>)}
+    </>}
+    {switching && <p className="settings-hint">{t('userSync.switchCloudHint')}</p>}
     {project && <div className="project-sync-actions">
       <button type="button" className="dialog-button" aria-pressed={!join} disabled={busy} onClick={() => chooseJoin(false)}>{t('userSync.thisProject')}</button>
       <button type="button" className="dialog-button" aria-pressed={join} disabled={busy} onClick={() => chooseJoin(true)}>{t('userSync.openSynced')}</button>
@@ -104,7 +192,7 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
       <select id="project-sync-storage" className="dialog-input" disabled={busy} value={mode} onChange={event => {
         const value = event.target.value as StorageMode
         setMode(value)
-        setFolder(null)
+        resetCloudSelection()
         setCode('')
       }}>
         {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
@@ -120,11 +208,21 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
         </>}
         {addresses.length === 0 && <p className="settings-hint">{t('userSync.noAddress')}</p>}
       </> : <>
-        <p className="settings-hint">{t(mode === 'icloud' ? 'userSync.icloudHint' : 'userSync.googleHint')}</p>
-        <button type="button" className="dialog-button" disabled={busy} onClick={chooseFolder}>
-          {t(join ? 'userSync.chooseExisting' : 'userSync.chooseProvider')}
-        </button>
-        {folder && <p className="settings-hint project-sync-path">{folder}</p>}
+        {mode === 'icloud-account' && <p className="settings-hint">{t('userSync.icloudAccountHint')}</p>}
+        {mode === 'google-drive-account' && providers?.googleAccount && <p className="settings-hint">{t('userSync.googleAccountHint')}</p>}
+        {join && <>
+          <button type="button" className="dialog-button" disabled={busy || !cloudReady} onClick={findCloudProjects}>
+            {t('userSync.findCloudProjects')}
+          </button>
+          {cloudProjects?.length === 0 && <p className="settings-hint">{t('userSync.noCloudProjects')}</p>}
+          {Boolean(cloudProjects?.length) && <label className="settings-field">
+            {t('userSync.cloudProject')}
+            <select className="dialog-input" disabled={busy} value={remoteId} onChange={event => setRemoteId(event.target.value)}>
+              <option value="">{t('userSync.chooseCloudProject')}</option>
+              {cloudProjects?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </label>}
+        </>}
       </>}
       {join && <CollaborationDestination id="project-sync-copy" busy={busy} allowExisting={false} onChange={setDestination}/>}
       <button type="button" className="dialog-button primary" disabled={busy || !validStorage || (join && !destination.valid)}
@@ -133,7 +231,7 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
       {!busy && <p role="status">{t(statusLabels[status.state])}</p>}
       {status.folder && <>
         <p className="settings-hint project-sync-path">{status.folder}</p>
-        <p className="settings-hint">{t('userSync.providerPending')}</p>
+        {status.mode !== 'google-drive-account' && <p className="settings-hint">{t('userSync.providerPending')}</p>}
       </>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
       <div className="project-sync-actions">
@@ -176,7 +274,7 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
           onClick={() => setConfirmDisable(false)}>{t('dialog.cancel')}</button>
       </div> : <button type="button" className="dialog-button" disabled={busy} onClick={() => setConfirmDisable(true)}>{t('userSync.turnOff')}</button>}
     </>}
-    {busy && <p role="status">{t('userSync.syncing')}</p>}
+    {busy && <p role="status">{t(signingIn ? 'collaboration.browserPending' : 'userSync.syncing')}</p>}
     {error && <p className="collaboration-error" role="alert">{error}</p>}
   </div>
 }

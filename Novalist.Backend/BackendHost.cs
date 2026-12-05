@@ -107,13 +107,18 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         rpc.AddLocalRpcTarget(new CollaborationRpc(_workspace), new JsonRpcTargetOptions { DisposeOnDisconnect = false });
         var credentials = new Sync.Client.DesktopCredentials((parameters, ct) =>
             RequestHost("collaboration/credentials", parameters, ct));
-        _projectSync = new(_workspace, credentials);
+        Task OpenBrowser(Uri url, CancellationToken ct) => RequestHost("collaboration/openBrowser", new { url }, ct);
+        var googleDrive = new Sync.Client.UserSync.GoogleDriveAccount(credentials, OpenBrowser,
+            Environment.GetEnvironmentVariable("NOVALIST_GOOGLE_DRIVE_CLIENT_ID") ??
+            AppContext.GetData("Novalist.GoogleDriveClientId") as string,
+            Environment.GetEnvironmentVariable("NOVALIST_GOOGLE_DRIVE_CLIENT_SECRET"));
+        var appleFolder = ProjectSyncWorkspace.AppleResolver(OperatingSystem.IsMacOS() || OperatingSystem.IsIOS(), RequestHost);
+        _projectSync = new(_workspace, credentials, googleAccount: googleDrive, appleFolder: appleFolder);
         rpc.AddLocalRpcTarget(new ProjectSyncRpc(_projectSync), new JsonRpcTargetOptions { DisposeOnDisconnect = false });
         var accounts = new Sync.Client.HostedAccounts(credentials, CollaborationHost?.SignInBrowser);
         _workspace.PeerProjects = new(_workspace, credentials, accounts);
         _workspace.HostedProjects = new(_workspace, accounts, credentials);
-        _hostedAccounts = new(accounts, (url, ct) =>
-            RequestHost("collaboration/openBrowser", new { url }, ct),
+        _hostedAccounts = new(accounts, OpenBrowser,
             server => (_workspace.PeerProjects.Status ?? _workspace.HostedProjects.Status)?.Server == server.AbsoluteUri.TrimEnd('/') + '/');
         rpc.AddLocalRpcTarget(_hostedAccounts, new JsonRpcTargetOptions { DisposeOnDisconnect = false });
 #endif

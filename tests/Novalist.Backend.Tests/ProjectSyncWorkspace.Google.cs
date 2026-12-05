@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Web;
+using Novalist.Backend.Rpc;
+using Novalist.Backend.Tests.TestHelpers;
+using Novalist.Sync.Client.UserSync;
+using Xunit;
+
+namespace Novalist.Backend.Tests;
+
+public sealed partial class ProjectSyncWorkspaceTests
+{
+    [Fact]
+    public async Task GoogleAccountCreatesRemoteFolderAndReopensTheProjectOnAnotherProfile()
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        using var handler = new DriveWorkspaceTransport();
+        using var http = new HttpClient(handler);
+        var ownerCredentials = new MemoryCredentials();
+        var guestCredentials = new MemoryCredentials();
+        await PopulateGoogleAsync(ownerCredentials, "account-one");
+        await PopulateGoogleAsync(guestCredentials, "account-one");
+        var ownerGoogle = new GoogleDriveAccount(ownerCredentials, CancelBrowser, "test-client", transport: http);
+        var guestGoogle = new GoogleDriveAccount(guestCredentials, CancelBrowser, "test-client", transport: http);
+        await using var ownerSession = new ProjectSyncWorkspace(owner, ownerCredentials, googleAccount: ownerGoogle);
+        await using var guestSession = new ProjectSyncWorkspace(guest, guestCredentials, googleAccount: guestGoogle);
+        var publisher = new ProjectSyncRpc(ownerSession);
+        var receiver = new ProjectSyncRpc(guestSession);
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        const string mode = "google-drive-account";
+
+        var providers = await publisher.CloudProvidersAsync(Ct);
+        Assert.True(providers.GoogleAvailable);
+        Assert.False(providers.AppleAvailable);
+        Assert.Equal("owner@example.test", providers.GoogleAccount?.Email);
+        Assert.Empty(await publisher.CloudProjectsAsync(mode, Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConnectGoogleAsync(Ct));
+        Assert.Equal("uploaded", (await publisher.EnableAsync(mode, null, null, Ct)).State);
+        var created = Assert.Single(await receiver.CloudProjectsAsync(mode, Ct));
+        Assert.Equal("novel", created.Name, ignoreCase: true);
+        await Assert.ThrowsAsync<IOException>(() =>
+            receiver.JoinAsync(mode, "wrong-folder", null, temporary.Combine("Other copy"), Ct));
+        var opened = await receiver.JoinAsync(mode, created.Id, null, temporary.Combine("Google copy"), Ct);
+        Assert.Equal("downloaded", opened.Status.State);
+        Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
+
+        await owner.Projects.WriteSceneContentAsync(chapter, scene, "<p>Second revision from Drive</p>");
+        Assert.Equal("uploaded", (await publisher.RunAsync(Ct)).Status.State);
+        Assert.Equal("downloaded", (await receiver.RunAsync(Ct)).Status.State);
+        Assert.Equal("<p>Second revision from Drive</p>", await ReadAsync(guest, chapter, scene));
+
+        await receiver.DisconnectGoogleAsync(Ct);
+        Assert.Null((await receiver.CloudProvidersAsync(Ct)).GoogleAccount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => receiver.CloudProjectsAsync(mode, Ct));
+        await PopulateGoogleAsync(guestCredentials, "account-two");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => receiver.RunAsync(Ct));
+        Assert.Equal(2, handler.RevisionCount);
+        Assert.Equal("disabled", (await receiver.DisableAsync(Ct)).State);
+    }
+
+    private static Task CancelBrowser(Uri _, CancellationToken ct) =>
+        throw new InvalidOperationException("Browser access declined in this test.");
+
+    private static Task PopulateGoogleAsync(MemoryCredentials credentials, string account) =>
+        credentials.WriteAsync("user-sync:google-drive", JsonSerializer.Serialize(new
+        {
+            ClientId = "test-client",
+            User = new GoogleDriveUser(account, "owner@example.test"),
+            RefreshToken = "test-refresh"
+        }), Ct);
+
+    private sealed class DriveWorkspaceTransport : HttpMessageHandler
+    {
+        private const string FolderMime = "application/vnd.google-apps.folder";
+        private readonly Dictionary<string, (FileMetadata File, byte[]? Bytes)> files = [];
+        private FileMetadata? upload;
+        private int nextId;
+
+        public int RevisionCount => files.Values.Count(value => value.Bytes is not null);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "oauth2.googleapis.com")
+                return Reply(new { access_token = "fake-access", expires_in = 3600 });
+            Assert.Equal("fake-access", request.Headers.Authorization?.Parameter);
+            var query = HttpUtility.ParseQueryString(uri.Query);
+            if (uri.AbsolutePath.EndsWith("/generateIds", StringComparison.Ordinal))
+                return Reply(new { ids = new[] { $"drive-{++nextId}" } });
+            if (request.Method == HttpMethod.Post)
+                return await CreateAsync(request, uri.AbsolutePath, ct);
+            if (request.Method == HttpMethod.Put)
+                return await PublishAsync(request, ct);
+            if (uri.AbsolutePath == "/drive/v3/files")
+                return Reply(new { files = files.Values.Where(value =>
+                    value.File.mimeType == FolderMime == query["q"]!.Contains("appProperties", StringComparison.Ordinal))
+                    .Select(value => value.File).ToArray() });
+            var id = uri.Segments[^1];
+            var saved = files[id];
+            return query["alt"] == "media"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(saved.Bytes!) }
+                : Reply(saved.File);
+        }
+
+        private async Task<HttpResponseMessage> CreateAsync(HttpRequestMessage request, string path, CancellationToken ct)
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var body = json.RootElement;
+            var file = new FileMetadata(body.GetProperty("id").GetString()!, body.GetProperty("name").GetString()!,
+                body.GetProperty("mimeType").GetString()!, null, DateTimeOffset.UtcNow, null);
+            if (path == "/drive/v3/files")
+            {
+                file = file with { appProperties = new Dictionary<string, string> { ["novalistSyncProject"] = "1" } };
+                files.Add(file.id, (file, null));
+                return Reply(file);
+            }
+            upload = file;
+            var answer = new HttpResponseMessage(HttpStatusCode.OK);
+            answer.Headers.Location = new Uri("https://www.googleapis.com/upload/drive/v3/files?upload_id=test-upload");
+            return answer;
+        }
+
+        private async Task<HttpResponseMessage> PublishAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var bytes = await request.Content!.ReadAsByteArrayAsync(ct);
+            var file = upload! with { size = bytes.LongLength.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            files.Add(file.id, (file, bytes));
+            return Reply(file);
+        }
+
+        private static HttpResponseMessage Reply<T>(T payload) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+
+        private sealed record FileMetadata(string id, string name, string mimeType,
+            string? size, DateTimeOffset modifiedTime, Dictionary<string, string>? appProperties)
+        {
+            public bool trashed => false;
+        }
+    }
+}

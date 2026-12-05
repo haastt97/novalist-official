@@ -8,9 +8,18 @@ import type { ProjectStateDto } from '../../stores/projectTypes'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
 import { listenForUserActivity } from '../../mobile/userActivity'
 
-export type StorageMode = 'devices' | 'icloud' | 'google-drive'
+export type CloudStorageMode = 'icloud-account' | 'google-drive-account'
+export type StorageMode = 'devices' | CloudStorageMode
+
+export interface CloudProviders {
+  googleAvailable: boolean
+  googleAccount?: { id: string; email: string }
+  appleAvailable: boolean
+}
+
+export interface CloudProjectChoice { id: string; name: string }
 export interface SyncStatus {
-  mode: StorageMode | 'paired' | null
+  mode: StorageMode | 'paired' | 'google-drive' | 'icloud' | null
   folder?: string
   state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
   versions?: string[]
@@ -22,8 +31,9 @@ interface SyncResult { status: SyncStatus; project?: ProjectStateDto }
 export const useProjectSync = create<{
   status: SyncStatus | null
   busy: boolean
+  settingsProvider: CloudStorageMode | null
   error: string | null
-}>(() => ({ status: null, busy: false, error: null }))
+}>(() => ({ status: null, busy: false, settingsProvider: null, error: null }))
 
 export async function refreshProjectSync(): Promise<SyncStatus | null> {
   const path = useProjectStore.getState().projectPath

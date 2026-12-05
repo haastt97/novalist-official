@@ -257,7 +257,8 @@ Each scene also has its own version history. You can take snapshots manually, an
 ### Sync with your own devices or storage
 
 Open **Project sync** in the top bar of your local working copy. Select one sync
-location for this project:
+location for this project. **Settings → Backups → Cloud project storage** also
+opens the Google Drive and iCloud Drive setup controls.
 
 - **My devices** keeps revisions on the device that sets up sync. Choose **Add a
   device** to show a one-time QR code. On the second device, open **Project sync
@@ -265,17 +266,19 @@ location for this project:
   Both devices need the same local network and the first device needs Novalist
   open to exchange edits. If its network address changes, use **Repair device
   connection** on the first device and scan its new code on each paired device.
-- **iCloud Drive** and **Google Drive** save revisions in a separate folder inside
-  a writable cloud folder you select. The operating system or installed file
-  provider must expose that folder in its picker and synchronize it. On another
-  device, choose the same **Novalist Sync** folder under **Open synced project**,
-  then choose where to keep a local working copy.
+- **Google Drive** opens Google sign-in in your browser from the desktop app.
+  When you set up sync, Novalist creates a project folder in My Drive. On another
+  desktop, connect the same account, choose **Find synced projects**, and open
+  the project into a local working copy.
+- **iCloud Drive** appears on Apple devices. Novalist uses the Apple Account
+  signed into the device and creates the Novalist folder in iCloud Drive when
+  you set up sync. On another Apple device, enable iCloud Drive for the same
+  account, choose **Find synced projects**, and select the project.
 
 Keep writing in the local copy while offline. Novalist checks for changes while
-the project is open and idle. **Sync now** checks immediately. For cloud storage,
-wait for your provider to finish its own upload and download before switching
-devices. If changes diverge, Novalist asks which version to use and keeps the
-other revisions. Choosing the remote version also saves the previous local
+the project is open and idle. **Sync now** checks immediately. For iCloud Drive,
+wait for it to finish uploading and downloading before switching devices. If
+changes diverge, Novalist asks which version to use and keeps the other revisions. Choosing the remote version also saves the previous local
 working copy as a separate project.
 
 Project sync includes manuscript, project structure, Codex, research, and assets.

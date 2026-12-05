@@ -86,10 +86,13 @@ jobs:
           VITE_NOVALIST_FORK: '1'
         run: npm run build
       - name: Publish backend
+        env:
+          NOVALIST_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.NOVALIST_GOOGLE_DRIVE_CLIENT_ID }}
         run: >-
           dotnet publish ../Novalist.Backend/Novalist.Backend.csproj
           -c Release -r ${{ matrix.rid }} --self-contained
           -p:PublishSingleFile=true -p:DebugType=none -p:VersionPrefix=3.9.0 -p:VersionSuffix=
+          -p:NovalistGoogleDriveClientId="$NOVALIST_GOOGLE_DRIVE_CLIENT_ID"
           -o dist-backend
       - name: Package without publishing
         run: npx electron-builder --config electron-builder.fork.yml ${{ matrix.flags }} -p never

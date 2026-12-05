@@ -21,10 +21,10 @@ internal sealed partial class ProjectSyncWorkspace
         return path;
     }
 
-    private FolderUserSyncStore CloudStore(string path)
+    private FolderUserSyncStore CloudStore(string path, bool coordinated = false)
     {
         if (cloudStores.TryGetValue(path, out var store)) return store;
-        store = new(path, workspace.FileService.UsesPhysicalPaths ? null : new ProviderSyncFolder(workspace.FileService));
+        store = new(path, !coordinated && workspace.FileService.UsesPhysicalPaths ? null : new ProviderSyncFolder(workspace.FileService));
         cloudStores.Add(path, store);
         return store;
     }

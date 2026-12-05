@@ -1,0 +1,172 @@
+#if NOVALIST_COLLABORATION
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Novalist.Sync.Client;
+using Novalist.Sync.Client.UserSync;
+
+namespace Novalist.Backend;
+
+internal sealed partial class ProjectSyncWorkspace
+{
+    private const string GoogleMode = "google-drive-account";
+    private const string AppleMode = "icloud-account";
+    private readonly SemaphoreSlim accountSetupGate = new(1, 1);
+
+    internal sealed record AppleDriveFolder(string Path, string AccountId);
+    internal sealed record CloudProviderOptions(bool GoogleAvailable, GoogleDriveUser? GoogleAccount, bool AppleAvailable);
+    internal sealed record CloudProjectChoice(string Id, string Name);
+
+    internal static Func<CancellationToken, Task<AppleDriveFolder>>? AppleResolver(bool supported,
+        Func<string, object, CancellationToken, Task<JsonElement>> request) =>
+        supported ? async ct =>
+        {
+            var info = await request("collaboration/icloudFolder", new { }, ct);
+            return info.Deserialize<AppleDriveFolder>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                ?? throw new IOException("iCloud Drive is unavailable.");
+        } : null;
+
+    private static bool IsAccountMode(string mode) => mode is GoogleMode or AppleMode;
+    private bool SupportsApple => appleFolder is not null;
+
+    internal async Task<CloudProviderOptions> CloudProvidersAsync(CancellationToken ct) =>
+        new(googleAccount?.IsConfigured == true, googleAccount is null ? null : await googleAccount.GetUserAsync(ct), SupportsApple);
+
+    internal Task<GoogleDriveUser> ConnectGoogleAsync(CancellationToken ct) =>
+        RequireGoogle().ConnectAsync(ct);
+
+    internal Task DisconnectGoogleAsync(CancellationToken ct) =>
+        RequireGoogle().DisconnectAsync(ct);
+
+    internal async Task<IReadOnlyList<CloudProjectChoice>> ListCloudProjectsAsync(string mode, CancellationToken ct)
+    {
+        if (mode == GoogleMode)
+        {
+            var user = await GoogleUserAsync(ct);
+            return (await RequireGoogle().Open(user.Id).ListProjectsAsync(ct))
+                .Select(project => new CloudProjectChoice(project.Id, project.Name)).ToArray();
+        }
+        if (mode != AppleMode) throw new ArgumentException("Choose a cloud account provider.");
+        var folder = await ResolveAppleAsync(ct);
+        return (await workspace.FileService.GetDirectoriesAsync(folder.Path))
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .Order(StringComparer.CurrentCultureIgnoreCase)
+            .Select(name => AppleProjectName().Match(name))
+            .Where(match => match.Success)
+            .Select(match => new CloudProjectChoice(match.Value, match.Groups["title"].Value))
+            .ToArray();
+    }
+
+    private async Task<Status> EnableAccountAsync(string mode, string root, CancellationToken ct)
+    {
+        await accountSetupGate.WaitAsync(ct);
+        try
+        {
+            var link = await ReadLinkAsync(root, ct);
+            if (link is not null && (!link.PendingSetup || link.Mode != mode))
+                throw new InvalidOperationException("Turn off the current sync setup before choosing another one.");
+            if (link is null)
+            {
+                link = await CreateAccountLinkAsync(mode, root, ct);
+                await SaveLinkAsync(root, link, CancellationToken.None);
+            }
+            var store = await GetAccountStoreAsync(link, root, ct);
+            var revisions = await store.ListAsync(ct);
+            var heads = UserSyncHistory.Heads(revisions);
+            if (heads.Count > 1) throw new IOException("The cloud project already has different versions. Open it as a separate local copy.");
+            Guid baseline;
+            if (heads.Count == 1)
+            {
+                await VerifyInstalledIdentityAsync(store, heads[0], root, ct);
+                baseline = heads[0].Id;
+            }
+            else
+            {
+                await using var capture = await CaptureAsync(root, ct);
+                baseline = (await PublishAsync(store, capture, null, ct)).Id;
+            }
+            link = link with { Baseline = baseline, PendingSetup = false };
+            await SaveLinkAsync(root, link, CancellationToken.None);
+            return View(link, "uploaded");
+        }
+        finally { accountSetupGate.Release(); }
+    }
+
+    private async Task<Link> CreateAccountLinkAsync(string mode, string root, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var label = SafeFolderName(workspace.Projects.CurrentProject?.Name ?? "Project");
+        if (mode == GoogleMode)
+        {
+            var user = await GoogleUserAsync(ct);
+            var project = await RequireGoogle().Open(user.Id).CreateProjectAsync(label, ct);
+            return new(id, mode, project.Id, null, AccountId: user.Id, CloudName: project.Name, PendingSetup: true);
+        }
+        var folder = await ResolveAppleAsync(ct);
+        var name = $"{label} ({id.ToString("N")[..8]} Novalist Sync)";
+        var path = AppleProjectPath(folder.Path, name, root);
+        await workspace.FileService.CreateDirectoryAsync(path);
+        return new(id, mode, name, null, AccountId: folder.AccountId, CloudName: label, PendingSetup: true);
+    }
+
+    private async Task<Link> SelectAccountLinkAsync(string mode, string? id, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Choose a project from your cloud storage.");
+        if (mode == GoogleMode)
+        {
+            var user = await GoogleUserAsync(ct);
+            var project = (await RequireGoogle().Open(user.Id).ListProjectsAsync(ct))
+                .SingleOrDefault(candidate => candidate.Id == id)
+                ?? throw new IOException("That project is unavailable in this Google Drive account.");
+            return new(Guid.NewGuid(), mode, id, null, PendingJoin: true, AccountId: user.Id, CloudName: project.Name);
+        }
+        var folder = await ResolveAppleAsync(ct);
+        var match = AppleProjectName().Match(id);
+        if (!match.Success || !await workspace.FileService.DirectoryExistsAsync(SharedProjectPath.Resolve(folder.Path, id)))
+            throw new IOException("That project is unavailable in this iCloud Drive account.");
+        return new(Guid.NewGuid(), mode, id, null, PendingJoin: true, AccountId: folder.AccountId, CloudName: match.Groups["title"].Value);
+    }
+
+    private async Task<IUserSyncStore> GetAccountStoreAsync(Link link, string root, CancellationToken ct)
+    {
+        var location = link.Folder ?? throw new InvalidDataException("The saved cloud project is invalid.");
+        var account = link.AccountId ?? throw new InvalidDataException("The saved cloud account is invalid.");
+        if (link.Mode == GoogleMode) return RequireGoogle().Open(account).OpenProject(location);
+
+        var folder = await ResolveAppleAsync(ct);
+        if (folder.AccountId != account)
+            throw new InvalidOperationException("Sign in to the Apple Account used to set up this sync.");
+        if (!AppleProjectName().IsMatch(location)) throw new InvalidDataException("The saved iCloud project folder is invalid.");
+        var path = AppleProjectPath(folder.Path, location, root);
+        if (!await workspace.FileService.DirectoryExistsAsync(path))
+            throw new IOException("The project folder is unavailable in iCloud Drive.");
+        return CloudStore(path, coordinated: OperatingSystem.IsIOS());
+    }
+
+    private static string AppleProjectPath(string provider, string name, string root)
+    {
+        if (IsWithin(root, provider) || IsWithin(provider, root))
+            throw new IOException("Choose a local working copy outside the iCloud sync folder.");
+        return SharedProjectPath.Resolve(provider, name);
+    }
+
+    private GoogleDriveAccount RequireGoogle() =>
+        googleAccount is { IsConfigured: true } account ? account :
+            throw new InvalidOperationException("This build has no Google Drive browser sign-in configuration.");
+
+    private async Task<GoogleDriveUser> GoogleUserAsync(CancellationToken ct) =>
+        await RequireGoogle().GetUserAsync(ct) ?? throw new InvalidOperationException("Connect your Google Drive account first.");
+
+    private async Task<AppleDriveFolder> ResolveAppleAsync(CancellationToken ct)
+    {
+        if (appleFolder is null) throw new PlatformNotSupportedException("iCloud Drive setup is available on Apple devices.");
+        var folder = await appleFolder(ct);
+        if (string.IsNullOrWhiteSpace(folder.AccountId) || !Path.IsPathFullyQualified(folder.Path))
+            throw new IOException("The iCloud Drive container is unavailable. Check your Apple Account and iCloud Drive settings.");
+        return folder;
+    }
+
+    [GeneratedRegex(@"^(?<title>[^/\\]+) \([0-9a-f]{8} Novalist Sync\)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex AppleProjectName();
+}
+#endif

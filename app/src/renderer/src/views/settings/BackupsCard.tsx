@@ -8,6 +8,7 @@ import { useManuscriptStore } from '../../stores/manuscriptStore'
 import { flushPendingWrites } from '../../stores/pendingWrites'
 import { RestoreBackupDialog } from '../../shell/RestoreBackupDialog'
 import { MotionPresence } from '../../shell/MotionPresence'
+import { CloudProjectSyncSettings } from '../user-sync/ProjectSyncToolbar'
 
 export interface BackupDto {
   id: string
@@ -143,6 +144,7 @@ export function BackupsCard(): React.JSX.Element {
 
   return (
     <>
+      <CloudProjectSyncSettings />
       {error && <p role="alert" className="settings-hint">{error}</p>}
       <button className="dialog-button" disabled={busy} onClick={() => setRestoreCopy('')}>
         {t('backup.restoreAsNew')}

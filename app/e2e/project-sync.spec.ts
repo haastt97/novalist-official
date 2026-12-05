@@ -57,10 +57,10 @@ test('project sync exchanges changes between paired desktop profiles', async () 
     await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'held')
     const epoch = await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)
     await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
-    await expect(guestPanel.getByRole('status')).toHaveText('Up to date.')
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with paired devices.')
     await guest.page.evaluate(() => window.dispatchEvent(new Event('release-test-sync-status')))
     await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'released')
-    await expect(guestPanel.getByRole('status')).toHaveText('Up to date.')
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with paired devices.')
     expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
 
     const edited = 'The first device added a paragraph.'

@@ -36,6 +36,8 @@ A full **User Manual** lives in [`docs/manual/`](docs/manual/README.md). It cove
 
 For extension authors, the [Extension Guide](docs/extension-guide.md) walks through the SDK, hooks, packaging, and store submission.
 
+The [privacy notice](privacy-notice) explains how Novalist Fork uses Google Drive data when you connect an account.
+
 ## Features
 
 - **Collaboration (in development)** — relay server or direct TCP sessions, optional Steamworks integration with friend invitations and a local-copy join dialog, automatic browser sign-in when a server requires it or a chosen display name for anonymous relays, single-use

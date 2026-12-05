@@ -38,6 +38,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Empty(await publisher.CloudProjectsAsync(mode, "account-one", Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConnectGoogleAsync(Ct));
         Assert.Equal("uploaded", (await publisher.EnableAsync(mode, null, null, "account-one", Ct)).State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.EnableAsync(mode, null, null, "account-one", Ct));
         var created = Assert.Single(await receiver.CloudProjectsAsync(mode, "account-one", Ct));
         Assert.Equal("novel", created.Name, ignoreCase: true);
         await Assert.ThrowsAsync<IOException>(() =>
@@ -97,6 +98,61 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal(1, handler.RevisionCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingGoogleSetupKeepsItsInitialRevisionAfterAnInterruptedUpload(bool driveSaved)
+    {
+        using var temporary = new TempDir();
+        var settings = temporary.Combine("Settings");
+        using var workspace = new Workspace(settings);
+        using var handler = new DriveWorkspaceTransport();
+        using var http = new HttpClient(handler);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var credentials = new MemoryCredentials();
+        await PopulateGoogleAsync(credentials, "account-one");
+        var google = new GoogleDriveAccount(credentials, CancelBrowser, "test-client", transport: http);
+        await using var sync = new ProjectSyncWorkspace(workspace, credentials, googleAccount: google);
+        var (chapter, scene) = await CreateNovelAsync(workspace, temporary.Path);
+        const string mode = "google-drive-account";
+        const string account = "account-one";
+        if (driveSaved)
+        {
+            handler.AfterRevisionSaved = attempt.Cancel;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sync.EnableAsync(mode, null, null, attempt.Token, account));
+        }
+        else
+        {
+            handler.RejectRevisionUpload = true;
+            await Assert.ThrowsAnyAsync<IOException>(() => sync.EnableAsync(mode, null, null, Ct, account));
+        }
+        Assert.Equal("setup-pending", (await sync.GetStatusAsync(Ct)).State);
+        Assert.Equal(1, handler.FolderCount);
+
+        if (driveSaved)
+        {
+            handler.AfterRevisionSaved = null;
+            var path = Assert.Single(Directory.GetFiles(Path.Combine(settings, "ProjectSync"), "*.json"));
+            var original = await File.ReadAllTextAsync(path, Ct);
+            var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(original)!;
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(link with { Baseline = Guid.NewGuid() }), Ct);
+            var mismatch = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(mode, null, null, Ct, account));
+            Assert.Contains("different initial revision", mismatch.Message);
+            await File.WriteAllTextAsync(path, original, Ct);
+
+            Assert.Equal("uploaded", (await sync.EnableAsync(mode, null, null, Ct, account)).State);
+            Assert.Equal(1, handler.RevisionCount);
+        }
+        else
+        {
+            handler.RejectRevisionUpload = false;
+            await workspace.Projects.WriteSceneContentAsync(chapter, scene, "<p>Changed after the upload failed</p>");
+            var changed = await Assert.ThrowsAsync<IOException>(() => sync.EnableAsync(mode, null, null, Ct, account));
+            Assert.Contains("working copy changed", changed.Message);
+            Assert.Equal(0, handler.RevisionCount);
+        }
+    }
+
     private static Task CancelBrowser(Uri _, CancellationToken ct) =>
         throw new InvalidOperationException("Browser access declined in this test.");
 
@@ -117,6 +173,8 @@ public sealed partial class ProjectSyncWorkspaceTests
         private bool failFolderLookup;
 
         public bool LoseFolderCreateResponse { get; set; }
+        public bool RejectRevisionUpload { get; set; }
+        public Action? AfterRevisionSaved { get; set; }
         public int FolderCount => files.Values.Count(value => value.File.mimeType == FolderMime);
         public int RevisionCount => files.Values.Count(value => value.Bytes is not null);
 
@@ -176,9 +234,12 @@ public sealed partial class ProjectSyncWorkspaceTests
 
         private async Task<HttpResponseMessage> PublishAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (RejectRevisionUpload) return new HttpResponseMessage(HttpStatusCode.BadRequest);
             var bytes = await request.Content!.ReadAsByteArrayAsync(ct);
             var file = upload! with { size = bytes.LongLength.ToString(System.Globalization.CultureInfo.InvariantCulture) };
             files.Add(file.id, (file, bytes));
+            AfterRevisionSaved?.Invoke();
+            ct.ThrowIfCancellationRequested();
             return Reply(file);
         }
 

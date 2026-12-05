@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Novalist.Sync.Client.Tests;
 
-public sealed class GoogleDriveAccountTests
+public sealed partial class GoogleDriveAccountTests
 {
     [Fact]
     public async Task BrowserCallbackRequiresStateAndExchangesPkceWithoutPersistingTheAccessToken()
@@ -86,6 +86,7 @@ public sealed class GoogleDriveAccountTests
     private sealed class GoogleOAuthTransport : HttpMessageHandler
     {
         public string? ExpectedChallenge { get; set; }
+        public Func<CancellationToken, Task>? BeforeAuthorizationReply { get; set; }
         public int RefreshRequests { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -99,6 +100,8 @@ public sealed class GoogleDriveAccountTests
                     Assert.Equal("fixture-code", form["code"]);
                     var hash = SHA256.HashData(Encoding.UTF8.GetBytes(Assert.IsType<string>(form["code_verifier"])));
                     Assert.Equal(ExpectedChallenge, Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+                    if (BeforeAuthorizationReply is { } beforeReply)
+                        await beforeReply(ct);
                     return Reply("""{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":3600}""");
                 }
                 ++RefreshRequests;

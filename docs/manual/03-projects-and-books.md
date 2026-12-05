@@ -260,11 +260,12 @@ Open **Project sync** in the top bar of your local working copy. Select one sync
 location for this project:
 
 - **My devices** keeps revisions on the device that sets up sync. Choose **Add a
-  device** to show a one-time QR code. On the second device, open **Project sync
-  → Open synced project**, scan or paste the code, and choose a local working copy.
-  Both devices need the same local network and the first device needs Novalist
-  open to exchange edits. If its network address changes, use **Repair device
-  connection** on the first device and scan its new code on each paired device.
+  device** to show the one-time pairing code as text and a QR code. On the second
+  device, open **Project sync → Open synced project**, paste the pairing code,
+  and choose where to save the local working copy. On a phone or tablet, you can
+  scan the QR code. Both devices need the same local network, and the first device
+  needs Novalist open to exchange edits. If its network address changes, use
+  **Repair device connection** and use a new pairing code on each paired device.
 - **iCloud Drive** and **Google Drive** save revisions in a separate folder inside
   a writable cloud folder you select. The operating system or installed file
   provider must expose that folder in its picker and synchronize it. On another

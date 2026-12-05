@@ -71,21 +71,20 @@ async function fixture(t, options) {
     constructor() { super(); channels.push(this) }
   }
   window.IS_REACT_ACT_ENVIRONMENT = true
-  window.novalist = { copyText: value => copied.push(value), capturePairingCodeImage: options?.capture }
+  window.novalist = {
+    isMobile: options?.isMobile ?? false,
+    copyText: value => copied.push(value),
+    capturePairingCodeImage: options?.capture
+  }
   if (options?.getUserMedia) {
     Object.defineProperty(window.navigator, 'mediaDevices', { value: { getUserMedia: options.getUserMedia } })
   }
   if (options?.frame) {
     const { pixels, size } = options.frame
-    Object.defineProperties(window.HTMLVideoElement.prototype, {
-      videoWidth: { value: size },
-      videoHeight: { value: size },
-      play: { value: () => Promise.resolve() }
-    })
     Object.defineProperties(window.HTMLImageElement.prototype, {
       naturalWidth: { value: size },
       naturalHeight: { value: size },
-      decode: { value: () => Promise.resolve() }
+      decode: { value: async () => { options.onDecode?.() } }
     })
     window.HTMLCanvasElement.prototype.getContext = function () {
       return { canvas: this, drawImage() {}, getImageData: () => ({ data: pixels }) }
@@ -103,68 +102,70 @@ async function fixture(t, options) {
     app,
     window,
     copied,
+    input: () => window.document.querySelector('textarea:not([readonly])'),
     button: label => [...window.document.querySelectorAll('button')].find(button => button.textContent.trim() === label)
   }
 }
 
-test('displays a local QR image and offers a copy and paste fallback without a camera', async t => {
-  const f = await fixture(t)
+test('desktop displays both code formats and offers paste even with a camera available', async t => {
+  let cameraRequests = 0
+  const requestCamera = async () => { ++cameraRequests }
+  const f = await fixture(t, { getUserMedia: requestCamera, capture: requestCamera })
   const image = f.window.document.querySelector('img[alt="Device pairing QR code"]')
   assert.match(image.src, /^data:image\/gif;base64,/)
+  assert.equal(f.window.document.querySelector('textarea[readonly]').value, pairingCode)
   await f.app.click(f.button('Copy pairing code'))
   assert.deepEqual(f.copied, [pairingCode])
-  assert.equal(f.window.document.querySelector('textarea').value, '')
+  assert.equal(f.input().value, '')
   assert.equal(f.button('Scan QR code'), undefined)
+  assert.equal(f.window.document.querySelector('video'), null)
+  assert.equal(cameraRequests, 0)
 })
 
 test('decodes the native camera image locally into the pairing field', async t => {
   const f = await fixture(t, {
+    isMobile: true,
     capture: async () => 'data:image/jpeg;base64,YWJj',
     frame: qrPixels(pairingCode)
   })
   await f.app.click(f.button('Scan QR code'))
-  assert.equal(f.window.document.querySelector('textarea').value, pairingCode)
+  assert.equal(f.input().value, pairingCode)
   assert.equal(f.window.document.querySelector('[role="alert"]'), null)
 })
 
 test('leaves other QR contents out of the pairing field', async t => {
   const f = await fixture(t, {
+    isMobile: true,
     capture: async () => 'data:image/jpeg;base64,YWJj',
     frame: qrPixels('https://example.test/')
   })
   await f.app.click(f.button('Scan QR code'))
-  assert.equal(f.window.document.querySelector('textarea').value, '')
+  assert.equal(f.input().value, '')
   assert.match(f.window.document.querySelector('[role="alert"]').textContent, /No Novalist pairing code/)
 })
 
-test('stops a camera granted after the setup was closed', async t => {
-  let captureStarted
-  const started = new Promise(resolve => { captureStarted = resolve })
-  let grant
-  const capture = new Promise(resolve => { grant = resolve })
-  const f = await fixture(t, { getUserMedia: () => { captureStarted(); return capture }, frame: qrPixels(pairingCode) })
-  await f.app.click(f.button('Scan QR code'))
-  await started
-  await f.app.unmount()
-  const track = new f.window.EventTarget()
-  let stopped = 0
-  track.stop = () => { ++stopped }
-  await f.app.run(async () => grant({ getTracks: () => [track] }))
-  assert.equal(stopped, 1)
-})
-
-test('stops the live camera once a pairing code has been read', { timeout: 2000 }, async t => {
-  const track = new EventTarget()
-  track.readyState = 'live'
-  let finish
-  const stopped = new Promise(resolve => { finish = resolve })
-  track.stop = finish
+test('ignores a native camera image returned after closing the pairing form', async t => {
+  let finishCapture
+  const capture = new Promise(resolve => { finishCapture = resolve })
+  let decoded = 0
   const f = await fixture(t, {
-    getUserMedia: async () => ({ getTracks: () => [track] }),
-    frame: qrPixels(pairingCode)
+    isMobile: true,
+    capture: () => capture,
+    frame: qrPixels(pairingCode),
+    onDecode: () => { ++decoded }
   })
   await f.app.click(f.button('Scan QR code'))
-  await f.app.run(() => stopped)
-  assert.equal(f.window.document.querySelector('textarea').value, pairingCode)
-  assert.equal(f.window.document.querySelector('video').srcObject, null)
+  assert.equal(f.button('Scan QR code').disabled, true)
+  await f.app.unmount()
+  await f.app.run(async () => finishCapture('data:image/jpeg;base64,YWJj'))
+  assert.equal(decoded, 0)
+})
+
+test('leaves the paste field usable when the native camera is cancelled', async t => {
+  const f = await fixture(t, { isMobile: true, capture: async () => null })
+  await f.app.click(f.button('Scan QR code'))
+  assert.equal(f.input().value, '')
+  assert.equal(f.input().disabled, false)
+  assert.equal(f.button('Scan QR code').disabled, false)
+  assert.equal(f.window.document.querySelector('[role="alert"]'), null)
 })

@@ -1691,7 +1691,7 @@
     "recovered": "Die vorherige lokale Version ist unter {{path}} als separates Projekt verfügbar.",
     "syncNow": "Jetzt synchronisieren",
     "addDevice": "Gerät hinzufügen",
-    "pairingHint": "Öffne auf deinem anderen Gerät die Projektsynchronisierung und scanne diesen Code. Er ist fünf Minuten gültig und kann einmal verwendet werden.",
+    "pairingHint": "Öffne auf deinem anderen Gerät die Projektsynchronisierung und füge den Kopplungscode ein. Auf einem Smartphone oder Tablet kannst du den QR-Code scannen. Der Code ist fünf Minuten lang gültig und kann einmal verwendet werden.",
     "keepThisDevice": "Version dieses Geräts behalten",
     "useOtherVersion": "Andere Version verwenden",
     "useVersion": "Version {{number}} verwenden",
@@ -1700,13 +1700,12 @@
     "repair": "Geräteverbindung wiederherstellen",
     "applyConnection": "Verbindung aktualisieren",
     "qr": {
+      "code": "Kopplungscode",
       "label": "QR-Code zur Gerätekopplung",
       "copy": "Kopplungscode kopieren",
       "copied": "Kopplungscode kopiert.",
       "input": "Kopplungscode einfügen",
       "scan": "QR-Code scannen",
-      "stop": "Scan beenden",
-      "preview": "Kameravorschau für die Gerätekopplung",
       "cameraError": "Die Kamera konnte nicht verwendet werden. Prüfe den Kamerazugriff oder füge den Kopplungscode ein.",
       "noCode": "Es wurde kein Novalist-Kopplungscode gefunden. Versuche es mit einem anderen Foto oder füge den Code ein."
     }

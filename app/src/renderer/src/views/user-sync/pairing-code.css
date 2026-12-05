@@ -11,12 +11,8 @@
   min-height: calc(var(--nl-control-h) * 2);
 }
 
-.user-sync-pairing-qr,
-.user-sync-pairing-preview {
+.user-sync-pairing-qr {
   width: min(100%, 240px);
   height: auto;
-}
-
-.user-sync-pairing-qr {
   image-rendering: pixelated;
 }

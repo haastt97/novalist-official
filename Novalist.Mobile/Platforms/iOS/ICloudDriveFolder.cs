@@ -6,13 +6,13 @@ using Novalist.Core.Services;
 namespace Novalist.Mobile.Services;
 
 /// <summary>Finds the Documents directory that Apple exposes as Novalist in iCloud Drive.</summary>
-internal static class ICloudDriveFolder
+internal static partial class ICloudDriveFolder
 {
     private const string ContainerId = "iCloud.com.novalist.fork";
 
     internal sealed record Location(string Path, string AccountId);
 
-    internal static async Task<Location> ResolveAsync(CancellationToken ct)
+    internal static async Task<Location> ResolveAsync(CancellationToken ct, string? expectedAccount = null)
     {
         using var identity = await MainThread.InvokeOnMainThreadAsync(GetIdentity);
         var path = await Task.Run(() =>
@@ -34,13 +34,16 @@ internal static class ICloudDriveFolder
         var identityBytes = archive.ToArray();
         try
         {
+            var accountId = Convert.ToHexStringLower(SHA256.HashData(identityBytes));
+            if (expectedAccount is not null && expectedAccount != accountId)
+                throw new InvalidOperationException("Sign in to the Apple Account used to set up this sync.");
             ct.ThrowIfCancellationRequested();
             await new CoordinatedFileService(new IosFileAccessCoordinator()).CreateDirectoryAsync(path).ConfigureAwait(false);
             using var currentIdentity = await MainThread.InvokeOnMainThreadAsync(GetIdentity).ConfigureAwait(false);
             if (!identity.Equals(currentIdentity))
                 throw new InvalidOperationException("The iCloud account changed. Retry after iCloud Drive has finished signing in.");
             ct.ThrowIfCancellationRequested();
-            return new(path, Convert.ToHexStringLower(SHA256.HashData(identityBytes)));
+            return new(path, accountId);
         }
         finally { CryptographicOperations.ZeroMemory(identityBytes); }
     }

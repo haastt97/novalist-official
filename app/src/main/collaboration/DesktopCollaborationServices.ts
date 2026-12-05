@@ -1,7 +1,7 @@
 import { shell } from 'electron'
 import { CredentialStore } from './CredentialStore'
 import { DesktopDocumentBridge } from './DocumentHostProcess'
-import { resolveICloudFolder } from './appleICloud'
+import { requestICloudRevisions, resolveICloudFolder } from './appleICloud'
 
 export class DesktopCollaborationServices {
   private readonly documents = new DesktopDocumentBridge()
@@ -13,6 +13,8 @@ export class DesktopCollaborationServices {
     if (method === 'collaboration/documents') return this.documents.handle(method, params)
     if (method === 'collaboration/icloudFolder') return resolveICloudFolder()
     if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error('Invalid collaboration operation.')
+    if (method === 'collaboration/icloudList' || method === 'collaboration/icloudPrepareRead' || method === 'collaboration/icloudCommit')
+      return requestICloudRevisions(method, params)
     if (method === 'collaboration/openBrowser') {
       if (!('url' in params) || typeof params.url !== 'string' || params.url.length > 16_384)
         throw new Error('Invalid sign-in address.')

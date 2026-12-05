@@ -27,14 +27,16 @@ async function simulateGoogleDrive(app: Harness, localStorageFolder: string): Pr
       }
       const args = Array.isArray(params) ? params : []
       if (method === 'projectSync/cloudProjects') {
-        if (args[0] !== 'google-drive-account') throw new Error('Expected Google Drive account storage')
+        if (args[0] !== 'google-drive-account' || args[1] !== account.id) throw new Error('Expected the displayed Google Drive account')
         return [{ id: 'remote-folder-id', name: 'Project sync novel' }] as T
       }
       if (method === 'projectSync/enable' && args[0] === 'google-drive-account') {
+        if (args[3] !== account.id) throw new Error('Expected the displayed Google Drive account')
         if (args[1] !== null) throw new Error('Google Drive setup must not receive a local folder')
         return request<T>(method, ['folder', storage, null], options)
       }
       if (method === 'projectSync/join' && args[0] === 'google-drive-account') {
+        if (args[4] !== account.id) throw new Error('Expected the displayed Google Drive account')
         if (args[1] !== 'remote-folder-id') throw new Error('Expected the selected remote folder ID')
         return request<T>(method, ['folder', storage, null, args[3]], options)
       }

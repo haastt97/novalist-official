@@ -30,11 +30,13 @@ public sealed partial class GoogleDriveSyncStorage(HttpClient http, Func<Cancell
         return files.Select(Project).ToArray();
     }
 
-    public async Task<GoogleDriveSyncProject> CreateProjectAsync(string name, CancellationToken ct)
+    public Task<string> ReserveProjectFolderAsync(CancellationToken ct) => GenerateIdAsync(ct);
+
+    public async Task<GoogleDriveSyncProject> EnsureProjectFolderAsync(string id, string name, CancellationToken ct)
     {
+        CheckId(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         name = name.Trim();
-        var id = await GenerateIdAsync(ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, WithFields(Api + "files", FolderFields))
         {
             Content = JsonContent.Create(new DriveWrite(id, name, FolderMime,

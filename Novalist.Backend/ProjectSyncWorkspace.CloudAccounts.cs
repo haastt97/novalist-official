@@ -20,15 +20,15 @@ internal sealed partial class ProjectSyncWorkspace
     internal Task DisconnectGoogleAsync(CancellationToken ct) =>
         RequireGoogle().DisconnectAsync(ct);
 
-    internal async Task<IReadOnlyList<CloudProjectChoice>> ListCloudProjectsAsync(string mode, CancellationToken ct)
+    internal async Task<IReadOnlyList<CloudProjectChoice>> ListCloudProjectsAsync(string mode, string? accountId, CancellationToken ct)
     {
         if (mode != GoogleMode) throw new ArgumentException("Choose Google Drive account storage.");
-        var user = await GoogleUserAsync(ct);
-        return (await RequireGoogle().Open(user.Id).ListProjectsAsync(ct))
+        var drive = await ConfirmGoogleAccountAsync(accountId, ct);
+        return (await drive.ListProjectsAsync(ct))
             .Select(project => new CloudProjectChoice(project.Id, project.Name)).ToArray();
     }
 
-    private async Task<Status> EnableAccountAsync(string root, CancellationToken ct)
+    private async Task<Status> EnableAccountAsync(string root, string? accountId, CancellationToken ct)
     {
         await accountSetupGate.WaitAsync(ct);
         try
@@ -36,9 +36,23 @@ internal sealed partial class ProjectSyncWorkspace
             var link = await ReadLinkAsync(root, ct);
             if (link is not null && (!link.PendingSetup || link.Mode != GoogleMode))
                 throw new InvalidOperationException("Turn off the current sync setup before choosing another one.");
+            var drive = await ConfirmGoogleAccountAsync(accountId, ct);
+            if (link is not null && link.AccountId != accountId)
+                throw new InvalidOperationException("Reconnect the Google account used to start this sync setup.");
             if (link is null)
             {
-                link = await CreateAccountLinkAsync(ct);
+                var label = SafeFolderName(workspace.Projects.CurrentProject?.Name ?? "Project");
+                var folder = await drive.ReserveProjectFolderAsync(ct);
+                link = new(Guid.NewGuid(), GoogleMode, folder, null, AccountId: accountId,
+                    CloudName: label, PendingSetup: true, PendingFolderCreation: true);
+                await SaveLinkAsync(root, link, CancellationToken.None);
+            }
+            if (link.PendingFolderCreation)
+            {
+                var project = await drive.EnsureProjectFolderAsync(
+                    link.Folder ?? throw new InvalidDataException("The saved cloud project is invalid."),
+                    link.CloudName ?? throw new InvalidDataException("The saved cloud project has no name."), ct);
+                link = link with { CloudName = project.Name, PendingFolderCreation = false };
                 await SaveLinkAsync(root, link, CancellationToken.None);
             }
             var store = GetAccountStore(link);
@@ -74,22 +88,14 @@ internal sealed partial class ProjectSyncWorkspace
         finally { accountSetupGate.Release(); }
     }
 
-    private async Task<Link> CreateAccountLinkAsync(CancellationToken ct)
-    {
-        var label = SafeFolderName(workspace.Projects.CurrentProject?.Name ?? "Project");
-        var user = await GoogleUserAsync(ct);
-        var project = await RequireGoogle().Open(user.Id).CreateProjectAsync(label, ct);
-        return new(Guid.NewGuid(), GoogleMode, project.Id, null, AccountId: user.Id, CloudName: project.Name, PendingSetup: true);
-    }
-
-    private async Task<Link> SelectAccountLinkAsync(string? id, CancellationToken ct)
+    private async Task<Link> SelectAccountLinkAsync(string? id, string? accountId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Choose a project from your Google Drive.");
-        var user = await GoogleUserAsync(ct);
-        var project = (await RequireGoogle().Open(user.Id).ListProjectsAsync(ct))
+        var drive = await ConfirmGoogleAccountAsync(accountId, ct);
+        var project = (await drive.ListProjectsAsync(ct))
             .SingleOrDefault(candidate => candidate.Id == id)
             ?? throw new IOException("That project is unavailable in this Google Drive account.");
-        return new(Guid.NewGuid(), GoogleMode, id, null, PendingJoin: true, AccountId: user.Id, CloudName: project.Name);
+        return new(Guid.NewGuid(), GoogleMode, id, null, PendingJoin: true, AccountId: accountId, CloudName: project.Name);
     }
 
     private IUserSyncStore GetAccountStore(Link link)
@@ -103,7 +109,14 @@ internal sealed partial class ProjectSyncWorkspace
         googleAccount is { IsConfigured: true } account ? account :
             throw new InvalidOperationException("This build has no Google Drive browser sign-in configuration.");
 
-    private async Task<GoogleDriveUser> GoogleUserAsync(CancellationToken ct) =>
-        await RequireGoogle().GetUserAsync(ct) ?? throw new InvalidOperationException("Connect your Google Drive account first.");
+    private async Task<GoogleDriveSyncStorage> ConfirmGoogleAccountAsync(string? accountId, CancellationToken ct)
+    {
+        var account = RequireGoogle();
+        var user = await account.GetUserAsync(ct) ??
+            throw new InvalidOperationException("Connect your Google Drive account first.");
+        if (user.Id != accountId)
+            throw new InvalidOperationException("The connected Google Drive account changed. Check the account and try again.");
+        return account.Open(user.Id);
+    }
 }
 #endif

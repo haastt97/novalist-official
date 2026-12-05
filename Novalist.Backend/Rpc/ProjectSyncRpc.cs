@@ -22,19 +22,19 @@ internal sealed class ProjectSyncRpc(ProjectSyncWorkspace sync)
     public Task DisconnectGoogleAsync(CancellationToken ct) => sync.DisconnectGoogleAsync(ct);
 
     [JsonRpcMethod("projectSync/cloudProjects")]
-    public Task<IReadOnlyList<ProjectSyncWorkspace.CloudProjectChoice>> CloudProjectsAsync(string mode, CancellationToken ct) =>
-        sync.ListCloudProjectsAsync(mode, ct);
+    public Task<IReadOnlyList<ProjectSyncWorkspace.CloudProjectChoice>> CloudProjectsAsync(string mode, string? accountId = null, CancellationToken ct = default) =>
+        sync.ListCloudProjectsAsync(mode, accountId, ct);
 
     [JsonRpcMethod("projectSync/enable")]
-    public Task<ProjectSyncWorkspace.Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct) =>
-        sync.EnableAsync(mode, folder, address, ct);
+    public Task<ProjectSyncWorkspace.Status> EnableAsync(string mode, string? folder, string? address, string? accountId = null, CancellationToken ct = default) =>
+        sync.EnableAsync(mode, folder, address, ct, accountId);
 
     [JsonRpcMethod("projectSync/pairingCode")]
     public Task<string> PairingCodeAsync(CancellationToken ct) => sync.PairingCodeAsync(ct);
 
     [JsonRpcMethod("projectSync/join")]
-    public Task<ProjectSyncWorkspace.SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, CancellationToken ct) =>
-        sync.JoinAsync(mode, folder, code, destination, ct);
+    public Task<ProjectSyncWorkspace.SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, string? accountId = null, CancellationToken ct = default) =>
+        sync.JoinAsync(mode, folder, code, destination, ct, accountId);
 
     [JsonRpcMethod("projectSync/run")]
     public Task<ProjectSyncWorkspace.SyncResult> RunAsync(CancellationToken ct) => sync.SyncAsync(ct);

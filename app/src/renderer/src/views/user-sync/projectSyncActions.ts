@@ -30,9 +30,17 @@ interface SyncResult { status: SyncStatus; project?: ProjectStateDto }
 export const useProjectSync = create<{
   status: SyncStatus | null
   busy: boolean
+  providers: CloudProviders | null
   settingsProvider: CloudStorageMode | null
   error: string | null
-}>(() => ({ status: null, busy: false, settingsProvider: null, error: null }))
+}>(() => ({ status: null, busy: false, providers: null, settingsProvider: null, error: null }))
+
+export async function refreshCloudProviders(): Promise<void> {
+  const previous = useProjectSync.getState().providers
+  const providers = await rpc.request<CloudProviders>('projectSync/cloudProviders')
+    .catch(() => ({ googleAvailable: false }))
+  if (useProjectSync.getState().providers === previous) useProjectSync.setState({ providers })
+}
 
 export async function refreshProjectSync(): Promise<SyncStatus | null> {
   const path = useProjectStore.getState().projectPath
@@ -79,15 +87,20 @@ function applyResult(result: SyncResult): void {
   useProjectSync.setState({ status: result.status })
 }
 
-export async function setupProjectSync(mode: StorageMode, folder: string | null, address: string | null): Promise<void> {
-  await syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address])), status => useProjectSync.setState({ status }))
-  if (mode === 'google-drive-account' && useProjectSync.getState().error) await refreshProjectSync().catch(() => {})
+export async function setupProjectSync(
+  mode: StorageMode, folder: string | null, address: string | null, accountId: string | null = null
+): Promise<void> {
+  await syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address, accountId])), status => useProjectSync.setState({ status }))
+  if (mode === 'google-drive-account' && useProjectSync.getState().error) {
+    await Promise.all([refreshProjectSync().catch(() => {}), refreshCloudProviders()])
+  }
 }
 
-export function joinProjectSync(
-  mode: StorageMode, folder: string | null, code: string, destination: string
+export async function joinProjectSync(
+  mode: StorageMode, folder: string | null, code: string, destination: string, accountId: string | null = null
 ): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', [mode === 'devices' ? 'paired' : mode, folder, code || null, destination])), applyResult)
+  await syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', [mode === 'devices' ? 'paired' : mode, folder, code || null, destination, accountId])), applyResult)
+  if (mode === 'google-drive-account' && useProjectSync.getState().error) await refreshCloudProviders()
 }
 
 export function runProjectSync(): Promise<void> {

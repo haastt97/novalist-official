@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Cloud, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useProjectStore } from '../../stores/projectStore'
@@ -7,7 +7,7 @@ import { rpc } from '../../rpc/client'
 import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
 import { CollaborationDestination, type CollaborationDestinationValue } from '../settings/CollaborationDestination'
 import { PairingCode, PairingCodeInput } from './PairingCode'
-import { disableProjectSync, joinProjectSync, repairProjectSync, resolveProjectSync, runProjectSync, setupProjectSync,
+import { disableProjectSync, joinProjectSync, refreshCloudProviders, repairProjectSync, resolveProjectSync, runProjectSync, setupProjectSync,
   syncAction, useProjectSync, type CloudProjectChoice, type CloudProviders, type CloudStorageMode, type StorageMode } from './projectSyncActions'
 import './projectSync.css'
 
@@ -59,16 +59,18 @@ export function CloudProjectSyncSettings(): React.JSX.Element {
 function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?: CloudStorageMode }): React.JSX.Element {
   const { t } = useTranslation()
   const keyboard = useDialogKeyboard(close)
+  const panelId = useId()
   const project = useProjectStore(state => state.projectPath)
   const status = useProjectSync(state => state.status)
   const busy = useProjectSync(state => state.busy)
   const error = useProjectSync(state => state.error)
+  const providers = useProjectSync(state => state.providers)
+  const accountId = providers?.googleAccount?.id ?? null
   const [join, setJoin] = useState(!project)
   const [mode, setMode] = useState<StorageMode>(initialMode ?? 'devices')
   const [remoteId, setRemoteId] = useState('')
   const [folder, setFolder] = useState<string | null>(null)
   const [cloudProjects, setCloudProjects] = useState<CloudProjectChoice[] | null>(null)
-  const [providers, setProviders] = useState<CloudProviders | null>(null)
   const [signingIn, setSigningIn] = useState(false)
   const signIn = useRef<AbortController | null>(null)
   const [code, setCode] = useState('')
@@ -80,12 +82,14 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
   const configuring = (!status?.mode && status?.state !== 'unavailable') || join || !project
 
   useEffect(() => {
-    let mounted = true
-    void rpc.request<CloudProviders>('projectSync/cloudProviders')
-      .then(result => { if (mounted) setProviders(result) })
-      .catch(() => { if (mounted) setProviders({ googleAvailable: false }) })
-    return () => { mounted = false; signIn.current?.abort() }
+    void refreshCloudProviders()
+    return () => signIn.current?.abort()
   }, [])
+
+  useEffect(() => {
+    setRemoteId('')
+    setCloudProjects(null)
+  }, [accountId])
 
   useEffect(() => {
     if (!(configuring && !join && mode === 'devices') && !(repair && status?.mode === 'devices')) return
@@ -105,7 +109,8 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
 
   function findCloudProjects(): void {
     resetCloudSelection()
-    void syncAction(() => rpc.request<CloudProjectChoice[]>('projectSync/cloudProjects', [mode]), setCloudProjects)
+    void syncAction(() => rpc.request<CloudProjectChoice[]>('projectSync/cloudProjects', [mode, accountId]), setCloudProjects)
+      .then(() => { if (useProjectSync.getState().error) void refreshCloudProviders() })
   }
 
   async function connectGoogle(): Promise<void> {
@@ -122,7 +127,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
         throw error
       }
     }, account => {
-      if (account) setProviders(current => current && { ...current, googleAccount: account })
+      if (account) useProjectSync.setState({ providers: { googleAvailable: true, googleAccount: account } })
     })
     if (signIn.current === controller) {
       signIn.current = null
@@ -133,7 +138,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
   function disconnectGoogle(): void {
     resetCloudSelection()
     void syncAction(() => rpc.request('projectSync/disconnectGoogle'), () => {
-      setProviders(current => current && { ...current, googleAccount: undefined })
+      useProjectSync.setState({ providers: { googleAvailable: true } })
     })
   }
 
@@ -153,11 +158,12 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
   }
 
   function submit(): void {
+    const expectedAccount = mode === 'google-drive-account' ? accountId : null
     if (join) {
-      void joinProjectSync(mode, mode === 'folder' ? folder : remoteId || null, code, destination.path).then(() => {
+      void joinProjectSync(mode, mode === 'folder' ? folder : remoteId || null, code, destination.path, expectedAccount).then(() => {
         if (!useProjectSync.getState().error) chooseJoin(false)
       })
-    } else void setupProjectSync(mode, mode === 'folder' ? folder : null, address || null)
+    } else void setupProjectSync(mode, mode === 'folder' ? folder : null, address || null, expectedAccount)
   }
 
   const versions = status?.versions ?? []
@@ -193,8 +199,8 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       <button type="button" className="dialog-button" aria-pressed={join} disabled={busy} onClick={() => chooseJoin(true)}>{t('userSync.openSynced')}</button>
     </div>}
     {configuring || !status ? <>
-      <label className="inspector-label" htmlFor="project-sync-storage">{t('userSync.storage')}</label>
-      <select id="project-sync-storage" className="dialog-input" disabled={busy} value={mode} onChange={event => {
+      <label className="inspector-label" htmlFor={`${panelId}-storage`}>{t('userSync.storage')}</label>
+      <select id={`${panelId}-storage`} className="dialog-input" disabled={busy} value={mode} onChange={event => {
         const value = event.target.value as StorageMode
         setMode(value)
         setFolder(null)
@@ -206,8 +212,8 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       {mode === 'devices' ? join ? <PairingCodeInput value={code} onChange={setCode} disabled={busy}/> : <>
         <p className="settings-hint">{t('userSync.deviceHint')}</p>
         {addresses.length > 1 && <>
-          <label className="inspector-label" htmlFor="project-sync-address">{t('userSync.address')}</label>
-          <select id="project-sync-address" className="dialog-input" value={address} disabled={busy}
+          <label className="inspector-label" htmlFor={`${panelId}-address`}>{t('userSync.address')}</label>
+          <select id={`${panelId}-address`} className="dialog-input" value={address} disabled={busy}
             onChange={event => setAddress(event.target.value)}>
             {addresses.map(item => <option key={item}>{item}</option>)}
           </select>
@@ -235,7 +241,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
           </label>}
         </>}
       </>}
-      {join && <CollaborationDestination id="project-sync-copy" busy={busy} allowExisting={false} onChange={setDestination}/>}
+      {join && <CollaborationDestination id={`${panelId}-copy`} busy={busy} allowExisting={false} onChange={setDestination}/>}
       <button type="button" className="dialog-button primary" disabled={busy || !validStorage || (join && !destination.valid)}
         onClick={submit}>{t(join ? 'userSync.openSynced' : 'userSync.enable')}</button>
     </> : <>
@@ -248,7 +254,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       {status.state !== 'unavailable' && <div className="project-sync-actions">
         {status.state === 'setup-pending' && status.mode === 'google-drive-account' ?
           <button type="button" className="dialog-button primary" disabled={busy}
-            onClick={() => void setupProjectSync('google-drive-account', null, null)}>{t('userSync.retrySetup')}</button> :
+            onClick={() => void setupProjectSync('google-drive-account', null, null, accountId)}>{t('userSync.retrySetup')}</button> :
           <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>}
         {status.mode === 'devices' && <button type="button" className="dialog-button" disabled={busy}
           onClick={() => void syncAction(() => rpc.request<string>('projectSync/pairingCode'), setCode)}>{t('userSync.addDevice')}</button>}
@@ -261,8 +267,8 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
         aria-expanded={repair} onClick={() => { setRepair(!repair); setCode('') }}>{t('userSync.repair')}</button>}
       {repair && <>
         {status.mode === 'devices' ? <>
-          <label className="inspector-label" htmlFor="project-sync-repair-address">{t('userSync.address')}</label>
-          <select id="project-sync-repair-address" className="dialog-input" value={address} disabled={busy}
+          <label className="inspector-label" htmlFor={`${panelId}-repair-address`}>{t('userSync.address')}</label>
+          <select id={`${panelId}-repair-address`} className="dialog-input" value={address} disabled={busy}
             onChange={event => setAddress(event.target.value)}>
             {addresses.map(item => <option key={item}>{item}</option>)}
           </select>

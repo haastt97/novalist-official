@@ -30,14 +30,14 @@ public sealed partial class ProjectSyncWorkspaceTests
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
         Assert.Equal("disabled", (await ownerRpc.StatusAsync(Ct)).State);
         Assert.Equal("disabled", (await guestRpc.StatusAsync(Ct)).State);
-        var enabled = await ownerRpc.EnableAsync(mode, provider, null, Ct);
+        var enabled = await ownerRpc.EnableAsync(mode, provider, null, ct: Ct);
         var folder = Assert.IsType<string>(enabled.Folder);
         Assert.StartsWith(provider, folder);
         Assert.Equal("uploaded", enabled.State);
         Assert.Equal(mode, (await ownerRpc.StatusAsync(Ct)).Mode);
         Assert.Single(Directory.GetFiles(folder, "*.nvsync"));
 
-        var joined = await guestRpc.JoinAsync(mode, folder, null, temporary.Combine("Guest working copy"), Ct);
+        var joined = await guestRpc.JoinAsync(mode, folder, null, temporary.Combine("Guest working copy"), ct: Ct);
         Assert.Equal("downloaded", joined.Status.State);
         Assert.Equal(guest.Projects.ProjectRoot, joined.Project?.ProjectPath);
         Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
@@ -145,11 +145,11 @@ public sealed partial class ProjectSyncWorkspaceTests
         {
             var rpc = new ProjectSyncRpc(hostSync);
             _ = rpc.Addresses();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync("devices", null, "192.0.2.5", Ct));
-            Assert.Equal("uploaded", (await rpc.EnableAsync("devices", null, "127.0.0.1", Ct)).State);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync("devices", null, "192.0.2.5", ct: Ct));
+            Assert.Equal("uploaded", (await rpc.EnableAsync("devices", null, "127.0.0.1", ct: Ct)).State);
             var code = await rpc.PairingCodeAsync(Ct);
             Assert.StartsWith("novalist-sync:", code);
-            var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), Ct);
+            var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), ct: Ct);
             Assert.Equal("downloaded", joined.Status.State);
             Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
         }
@@ -176,9 +176,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         var hostRpc = new ProjectSyncRpc(host);
         var clientRpc = new ProjectSyncRpc(client);
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        await hostRpc.EnableAsync("devices", null, addresses[0], Ct);
+        await hostRpc.EnableAsync("devices", null, addresses[0], ct: Ct);
         var code = await hostRpc.PairingCodeAsync(Ct);
-        await clientRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), Ct);
+        await clientRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), ct: Ct);
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>New after the network changed</p>");
 
         addresses = ["127.0.0.2"];

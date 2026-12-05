@@ -56,7 +56,8 @@ public sealed class GoogleDriveSyncStorageTests
         using var http = new HttpClient(handler);
         var drive = Open(http);
         Assert.Equal(new GoogleDriveUser("account_42", "writer@example.test"), await drive.GetUserAsync(Ct));
-        Assert.Equal(new GoogleDriveSyncProject(FolderId, "My novel"), await drive.CreateProjectAsync(" My novel ", Ct));
+        var projectId = await drive.ReserveProjectFolderAsync(Ct);
+        Assert.Equal(new GoogleDriveSyncProject(FolderId, "My novel"), await drive.EnsureProjectFolderAsync(projectId, " My novel ", Ct));
         Assert.Equal([new GoogleDriveSyncProject(FolderId, "My novel"), new("directory_2", "Other novel")],
             await drive.ListProjectsAsync(Ct));
         Assert.Contains("pageToken=page%20%2B1%3D", pages[1]);

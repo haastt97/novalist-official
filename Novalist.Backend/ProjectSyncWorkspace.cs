@@ -22,7 +22,7 @@ internal sealed partial class ProjectSyncWorkspace(
     private readonly Dictionary<Guid, PeerSyncHost> hosts = [];
     private readonly Dictionary<string, FolderUserSyncStore> cloudStores = new(StringComparer.Ordinal);
 
-    internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false, string? PendingContentHash = null);
+    internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false, string? PendingContentHash = null, bool PendingFolderCreation = false);
     internal sealed record Status(string? Mode, string? Folder, string State, Guid[]? Versions = null, string? RecoveryPath = null);
     internal sealed record SyncResult(Status Status, ProjectStateDto? Project = null);
 
@@ -37,11 +37,11 @@ internal sealed partial class ProjectSyncWorkspace(
         return link.PendingJoin ? new(null, null, "disabled") : View(link, link.PendingSetup ? "setup-pending" : "ready");
     }
 
-    internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct)
+    internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct, string? accountId = null)
     {
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
-        if (mode == GoogleMode) return await EnableAccountAsync(root, ct);
+        if (mode == GoogleMode) return await EnableAccountAsync(root, accountId, ct);
         if (await ReadLinkAsync(root, ct) is not null)
             throw new InvalidOperationException("Turn off the current sync setup before choosing another one.");
         var link = new Link(Guid.NewGuid(), mode, null, null);
@@ -87,7 +87,7 @@ internal sealed partial class ProjectSyncWorkspace(
         return host.CreatePairingCode(ParseLocalAddress(link.Address));
     }
 
-    internal async Task<SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, CancellationToken ct)
+    internal async Task<SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, CancellationToken ct, string? accountId = null)
     {
         workspace.RequireNoSharedSession();
         var root = WorkingCopyPath(destination, mustBeEmpty: null);
@@ -95,7 +95,7 @@ internal sealed partial class ProjectSyncWorkspace(
         if (link is { PendingJoin: false })
             throw new InvalidOperationException("This folder already has a sync setup. Open it from the bookshelf.");
         if (link is null) _ = WorkingCopyPath(root, mustBeEmpty: true);
-        var requested = mode == GoogleMode ? await SelectAccountLinkAsync(folder, ct) :
+        var requested = mode == GoogleMode ? await SelectAccountLinkAsync(folder, accountId, ct) :
             new Link(Guid.NewGuid(), mode, mode == PairedMode ? null : await CloudFolderAsync(mode, folder, root), null, PendingJoin: true);
         if (link is not null && (link.Mode != mode || link.Folder != requested.Folder || link.AccountId != requested.AccountId))
             throw new InvalidOperationException("Resume with the original sync storage, or choose another local folder.");

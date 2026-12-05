@@ -35,14 +35,14 @@ public sealed partial class ProjectSyncWorkspaceTests
         var providers = await publisher.CloudProvidersAsync(Ct);
         Assert.True(providers.GoogleAvailable);
         Assert.Equal("owner@example.test", providers.GoogleAccount?.Email);
-        Assert.Empty(await publisher.CloudProjectsAsync(mode, Ct));
+        Assert.Empty(await publisher.CloudProjectsAsync(mode, "account-one", Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConnectGoogleAsync(Ct));
-        Assert.Equal("uploaded", (await publisher.EnableAsync(mode, null, null, Ct)).State);
-        var created = Assert.Single(await receiver.CloudProjectsAsync(mode, Ct));
+        Assert.Equal("uploaded", (await publisher.EnableAsync(mode, null, null, "account-one", Ct)).State);
+        var created = Assert.Single(await receiver.CloudProjectsAsync(mode, "account-one", Ct));
         Assert.Equal("novel", created.Name, ignoreCase: true);
         await Assert.ThrowsAsync<IOException>(() =>
-            receiver.JoinAsync(mode, "wrong-folder", null, temporary.Combine("Other copy"), Ct));
-        var opened = await receiver.JoinAsync(mode, created.Id, null, temporary.Combine("Google copy"), Ct);
+            receiver.JoinAsync(mode, "wrong-folder", null, temporary.Combine("Other copy"), "account-one", Ct));
+        var opened = await receiver.JoinAsync(mode, created.Id, null, temporary.Combine("Google copy"), "account-one", Ct);
         Assert.Equal("downloaded", opened.Status.State);
         Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
 
@@ -53,11 +53,48 @@ public sealed partial class ProjectSyncWorkspaceTests
 
         await receiver.DisconnectGoogleAsync(Ct);
         Assert.Null((await receiver.CloudProvidersAsync(Ct)).GoogleAccount);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => receiver.CloudProjectsAsync(mode, Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => receiver.CloudProjectsAsync(mode, "account-one", Ct));
         await PopulateGoogleAsync(guestCredentials, "account-two");
         await Assert.ThrowsAsync<InvalidOperationException>(() => receiver.RunAsync(Ct));
         Assert.Equal(2, handler.RevisionCount);
         Assert.Equal("disabled", (await receiver.DisableAsync(Ct)).State);
+    }
+
+    [Fact]
+    public async Task GoogleSetupRequiresTheDisplayedAccountAndResumesTheOriginalFolder()
+    {
+        using var temporary = new TempDir();
+        using var workspace = new Workspace(temporary.Combine("Settings"));
+        using var handler = new DriveWorkspaceTransport { LoseFolderCreateResponse = true };
+        using var http = new HttpClient(handler);
+        var credentials = new MemoryCredentials();
+        await PopulateGoogleAsync(credentials, "account-two");
+        var google = new GoogleDriveAccount(credentials, CancelBrowser, "test-client", transport: http);
+        await using var sync = new ProjectSyncWorkspace(workspace, credentials, googleAccount: google);
+        var rpc = new ProjectSyncRpc(sync);
+        await CreateNovelAsync(workspace, temporary.Path);
+        const string mode = "google-drive-account";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync(mode, null, null, "account-one", Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.CloudProjectsAsync(mode, "account-one", Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rpc.JoinAsync(mode, "old-folder", null, temporary.Combine("New project"), "account-one", Ct));
+        Assert.Equal(0, handler.FolderCount);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => rpc.EnableAsync(mode, null, null, "account-two", Ct));
+        Assert.Equal("setup-pending", (await rpc.StatusAsync(Ct)).State);
+        Assert.Equal(1, handler.FolderCount);
+        Assert.Equal(0, handler.RevisionCount);
+
+        await PopulateGoogleAsync(credentials, "account-one");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync(mode, null, null, "account-one", Ct));
+        Assert.Equal(1, handler.FolderCount);
+        Assert.Equal(0, handler.RevisionCount);
+
+        await PopulateGoogleAsync(credentials, "account-two");
+        Assert.Equal("uploaded", (await rpc.EnableAsync(mode, null, null, "account-two", Ct)).State);
+        Assert.Equal(1, handler.FolderCount);
+        Assert.Equal(1, handler.RevisionCount);
     }
 
     private static Task CancelBrowser(Uri _, CancellationToken ct) =>
@@ -77,7 +114,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         private readonly Dictionary<string, (FileMetadata File, byte[]? Bytes)> files = [];
         private FileMetadata? upload;
         private int nextId;
+        private bool failFolderLookup;
 
+        public bool LoseFolderCreateResponse { get; set; }
+        public int FolderCount => files.Values.Count(value => value.File.mimeType == FolderMime);
         public int RevisionCount => files.Values.Count(value => value.Bytes is not null);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -99,6 +139,11 @@ public sealed partial class ProjectSyncWorkspaceTests
                     .Select(value => value.File).ToArray() });
             var id = uri.Segments[^1];
             var saved = files[id];
+            if (failFolderLookup && saved.File.mimeType == FolderMime)
+            {
+                failFolderLookup = false;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
             return query["alt"] == "media"
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(saved.Bytes!) }
                 : Reply(saved.File);
@@ -113,7 +158,14 @@ public sealed partial class ProjectSyncWorkspaceTests
             if (path == "/drive/v3/files")
             {
                 file = file with { appProperties = new Dictionary<string, string> { ["novalistSyncProject"] = "1" } };
-                files.Add(file.id, (file, null));
+                if (!files.TryAdd(file.id, (file, null)))
+                    return new HttpResponseMessage(HttpStatusCode.Conflict);
+                if (LoseFolderCreateResponse)
+                {
+                    LoseFolderCreateResponse = false;
+                    failFolderLookup = true;
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                }
                 return Reply(file);
             }
             upload = file;

@@ -99,8 +99,7 @@ internal sealed class ConnectionPanel : IWebViewController, IDisposable
 
     private string State(int? id, string? error = null)
     {
-        var status = _server.Status();
-        var connection = _server.TryConnection();
+        var (status, connection) = _server.ReadState();
         return JsonSerializer.Serialize(new
         {
             id, canStart = _automation.CanOpenSession, status, connection, error

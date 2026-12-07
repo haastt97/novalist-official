@@ -24,19 +24,19 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
 
     public event Action? Changed;
 
-    public async Task<ManuscriptMcpStatus> StartAsync()
+    public async Task StartAsync()
     {
         await _lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_session?.Scope.Matches == true) return Status();
+            if (_session?.Scope.Matches == true) return;
             await StopSessionAsync().ConfigureAwait(false);
-            return await StartSessionAsync().ConfigureAwait(false);
+            await StartSessionAsync().ConfigureAwait(false);
         }
         finally { _lifecycle.Release(); }
     }
 
-    private async Task<ManuscriptMcpStatus> StartSessionAsync()
+    private async Task StartSessionAsync()
     {
         var scope = automation.OpenSession();
         WebApplication? app = null;
@@ -55,7 +55,6 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
             throw;
         }
         Changed?.Invoke();
-        return Status();
     }
 
     private WebApplication BuildListener(IAutomationSession scope, out string token)
@@ -126,21 +125,25 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
         return app;
     }
 
-    public ManuscriptMcpStatus Status() => _session is { } session && session.Scope.Matches
-        ? new(true, session.Url, session.Scope.BookName, session.Scope.DraftName, session.Scope.WriteEnabled, session.Scope.PlanningAccess)
-        : new(false);
+    public (ManuscriptMcpStatus Status, ManuscriptMcpConnection? Connection) ReadState()
+    {
+        if (_session is not { } session || !session.Scope.Matches)
+            return (new(false), null);
+        var scope = session.Scope;
+        return (new(true, session.Url, scope.BookName, scope.DraftName, scope.WriteEnabled, scope.PlanningAccess),
+            new(session.Url, session.Token));
+    }
 
-    public ManuscriptMcpStatus SetWriteAccess(string expectedUrl, bool enabled)
+    public void SetWriteAccess(string expectedUrl, bool enabled)
     {
         if (_session is not { } session || session.Url != expectedUrl || !session.Scope.Matches)
             throw new InvalidOperationException("The manuscript MCP connection changed. Start sharing the current draft before changing access.");
 
         session.Scope.WriteEnabled = enabled;
         Changed?.Invoke();
-        return Status();
     }
 
-    public ManuscriptMcpStatus SetPlanningAccess(string expectedUrl, string access)
+    public void SetPlanningAccess(string expectedUrl, string access)
     {
         if (_session is not { } session || session.Url != expectedUrl || !session.Scope.Matches)
             throw new InvalidOperationException("Start sharing the current draft before changing planning access.");
@@ -149,14 +152,7 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
 
         session.Scope.PlanningAccess = access;
         Changed?.Invoke();
-        return Status();
     }
-
-    public ManuscriptMcpConnection? TryConnection() => _session is { } session && session.Scope.Matches
-        ? new(session.Url, session.Token) : null;
-
-    public ManuscriptMcpConnection Connection() => TryConnection()
-        ?? throw new InvalidOperationException("Start the manuscript MCP server in Novalist first.");
 
     public Task DrainRevokedSessionAsync()
         => _session is { } session && !session.Scope.Matches ? StopRevokedSessionAsync(session.Scope) : Task.CompletedTask;

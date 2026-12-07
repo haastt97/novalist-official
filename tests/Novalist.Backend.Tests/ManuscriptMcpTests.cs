@@ -55,10 +55,10 @@ public sealed class ManuscriptMcpTests : IDisposable
         using var gate = new SemaphoreSlim(1, 1);
         using var automation = new ExtensionAutomationService(workspace, gate);
         await using var server = new LocalManuscriptMcp(automation, "test");
-        Assert.False(server.Status().Running);
+        Assert.False(server.ReadState().Status.Running);
         await server.StartAsync();
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
-        await using var client = await ConnectAsync(server.Connection(), protocolVersion, deadline.Token);
+        await using var client = await ConnectAsync(Assert.IsType<ManuscriptMcpConnection>(server.ReadState().Connection), protocolVersion, deadline.Token);
 
         var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
         Assert.Equal(new[] { "book_info", "list_chapters", "list_scenes", "read_scene", "read_scene_codex" },
@@ -193,12 +193,7 @@ public sealed class ManuscriptMcpTests : IDisposable
     public async Task DesktopRpcRevokesConnectionOnDraftSwitchAndRestartUsesANewToken()
     {
         await using var workspace = CreateHost();
-        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
-        workspace.Attach(serverStream, serverStream);
-        var formatter = new SystemTextJsonFormatter();
-        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
-        rpc.StartListening();
+        using var rpc = AttachTo(workspace);
         await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
         var projects = workspace.Workspace.Projects;
         var draft = await projects.CreateDraftAsync("Another draft");
@@ -301,13 +296,15 @@ public sealed class ManuscriptMcpTests : IDisposable
             StartServer = _ => throw new IOException("Listener failed")
         };
         await Assert.ThrowsAsync<IOException>(() => server.StartAsync());
-        Assert.False(server.Status().Running);
-        Assert.Throws<InvalidOperationException>(() => server.Connection());
+        Assert.False(server.ReadState().Status.Running);
+        Assert.Null(server.ReadState().Connection);
 
         server.StartServer = static app => app.StartAsync();
-        var started = await server.StartAsync();
-        Assert.Equal(started, await server.StartAsync());
-        Assert.True(started.Running);
+        await server.StartAsync();
+        var started = server.ReadState();
+        await server.StartAsync();
+        Assert.Equal(started, server.ReadState());
+        Assert.True(started.Status.Running);
     }
 
     [Theory]
@@ -316,12 +313,7 @@ public sealed class ManuscriptMcpTests : IDisposable
     public async Task DesktopWriteAccessControlsDiscoveryAndCommitsRecoverableConflictCheckedEdits(string protocolVersion)
     {
         await using var host = CreateHost();
-        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
-        host.Attach(serverStream, serverStream);
-        var formatter = new SystemTextJsonFormatter();
-        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
-        rpc.StartListening();
+        using var rpc = AttachTo(host);
         await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
         var projects = host.Workspace.Projects;
         var chapter = await projects.CreateChapterAsync("First chapter");
@@ -510,12 +502,7 @@ public sealed class ManuscriptMcpTests : IDisposable
     public async Task PlanningAccessControlsDiscoveryAndTimelineWritesOverMcp()
     {
         await using var host = CreateHost();
-        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
-        host.Attach(serverStream, serverStream);
-        var formatter = new SystemTextJsonFormatter();
-        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
-        rpc.StartListening();
+        using var rpc = AttachTo(host);
         await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
         var projects = host.Workspace.Projects;
         var book = projects.ActiveBook!;
@@ -669,6 +656,17 @@ public sealed class ManuscriptMcpTests : IDisposable
             scope.CreateTimelineAsync("OC", catalog.Revision, CancellationToken.None));
         Assert.Contains("linked", error.Message);
         Assert.Equal(original, await File.ReadAllTextAsync(destination));
+    }
+
+    private static JsonRpc AttachTo(BackendHost host)
+    {
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        host.Attach(serverStream, serverStream);
+        var formatter = new SystemTextJsonFormatter();
+        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
+        rpc.StartListening();
+        return rpc;
     }
 
     private BackendHost CreateHost() => new(new Workspace(Path.Combine(_temp.Path, "settings"))

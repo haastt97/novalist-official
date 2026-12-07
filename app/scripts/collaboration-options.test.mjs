@@ -10,13 +10,13 @@ const bundle = await build({
     import { createRoot } from 'react-dom/client'
     import { CollaborationCard } from './src/renderer/src/views/settings/CollaborationCard'
     const root = createRoot(document.getElementById('root'))
-    export const mount = key => root.render(<CollaborationCard key={key} />)
+    export const mount = key => root.render(<CollaborationCard key={key} onClose={() => {}} />)
     export const close = () => root.unmount()
   ` },
   bundle: true, write: false, platform: 'browser', format: 'iife', globalName: 'fixture', jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
   plugins: [{ name: 'collaboration-boundaries', setup(build) {
-    build.onResolve({ filter: /^(react-i18next|.*\/rpc\/client|.*\/hostedSessionStore|.*\/projectStore|.*\/CollaborationTransferStatus|.*\/SharedProjectCard)$/ }, args => ({
+    build.onResolve({ filter: /^(react-i18next|.*\/rpc\/client|.*\/hostedSessionStore|.*\/projectStore|.*\/extensionsStore|.*\/shellStore|.*\/ExtensionWebView|.*\/CollaborationTransferStatus|.*\/SharedProjectCard)$/ }, args => ({
       path: args.path.endsWith('/hostedSessionStore') ? '/hostedSessionStore' : args.path, namespace: 'fixture'
     }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ loader: 'tsx', contents:
@@ -24,6 +24,9 @@ const bundle = await build({
       path.endsWith('/rpc/client') ? 'export const rpc = window.rpc' :
       path.endsWith('/hostedSessionStore') ? `import { create } from 'zustand'; export const useHostedSessionStore = create(() => window.initialSession); window.sessions = useHostedSessionStore` :
       path.endsWith('/projectStore') ? 'export const useProjectStore = selector => selector({ isLoaded: window.projectLoaded })' :
+      path.endsWith('/extensionsStore') ? 'export const useExtensionsStore = selector => selector({ views: [] })' :
+      path.endsWith('/shellStore') ? 'export const useShellStore = { getState: () => ({}) }' :
+      path.endsWith('/ExtensionWebView') ? 'export const ExtensionWebView = () => null' :
       path.endsWith('/CollaborationTransferStatus') ? 'export const CollaborationTransferStatus = () => null' :
       'export const SharedProjectCard = ({ persistent, canConnect }) => <div data-shared data-persistent={persistent} data-can-connect={canConnect} />', resolveDir: fileURLToPath(new URL('..', import.meta.url)) }))
   } }]
@@ -70,6 +73,7 @@ for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'} start
   const f = await fixture(t, { mobile })
   f.resolveSteam({ available: false })
   assert.equal(f.mode().value, 'tcp')
+  assert.equal(Boolean(f.mode().querySelector('option[value="mcp"]')), !mobile)
   assert.equal(f.dom.window.document.querySelector('#set-collaboration-server'), null)
   if (mobile) assert.deepEqual(f.calls, [])
   f.select('hosted')

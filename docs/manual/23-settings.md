@@ -656,7 +656,7 @@ Choose **Download update** to download in the background. **Continue writing** o
 
 ### Manuscript MCP server
 
-Install the optional [Novalist MCP extension](../../Novalist.Extensions.Mcp/README.md) in a direct desktop build. Open a book draft and select **Plan → MCP Connection** under **From extensions**. Turn on sharing, then copy the editable JSON configuration into a local MCP client. The connection uses Streamable HTTP and an authorization header. Keep the token private.
+Download the optional Novalist MCP extension from the [fork releases](https://github.com/haastt97/novalist-official/releases) and install it from **Extensions → Installed** in a direct desktop build. Open a book draft, choose **Local MCP client** under **Collaborate → Connection type** to open the setup panel. You can also open **MCP Connection** from **Plan → From extensions**. Turn on sharing, then copy the editable JSON configuration into a local MCP client. The connection uses Streamable HTTP and an authorization header. Keep the token private.
 
 The connection can read saved scene text and scene-scoped Codex material eligible for AI. **Allow scene text edits** lets a client replace an exact passage. Novalist checks the scene revision and saves a snapshot before writing. **Planning access** separately allows reading the project’s timelines and the open book’s premise and plotlines. You can also grant Timeline edits, including CSV import.
 

@@ -90,3 +90,10 @@
   cursor: pointer;
   padding-block: var(--nl-space-sm);
 }
+.collaboration-mcp {
+  margin-block-start: var(--nl-space-sm);
+}
+.collaboration-mcp .editor-frame {
+  block-size: min(var(--nl-dialog-width), 60dvh);
+  min-block-size: 0;
+}

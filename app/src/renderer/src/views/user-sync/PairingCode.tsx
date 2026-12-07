@@ -4,7 +4,6 @@ import qrcode from 'qrcode-generator'
 import './pairing-code.css'
 
 const maxCodeLength = 2048
-const maxImageDimension = 960
 
 export function PairingCode({ value }: { value: string }): React.JSX.Element {
   const { t } = useTranslation()
@@ -34,23 +33,6 @@ export function PairingCode({ value }: { value: string }): React.JSX.Element {
   </div>
 }
 
-async function decodePairingCode(photo: string): Promise<string | null> {
-  const image = new Image()
-  image.src = photo
-  await image.decode()
-  const scale = Math.min(1, maxImageDimension / Math.max(image.naturalWidth, image.naturalHeight))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('Image decoding is unavailable.')
-  context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-  const { default: decode } = await import('jsqr')
-  const value = decode(pixels.data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data
-  return value?.startsWith('novalist-sync:') && value.length <= maxCodeLength ? value : null
-}
-
 export function PairingCodeInput({ value, onChange, disabled }: {
   value: string; onChange: (value: string) => void; disabled?: boolean
 }): React.JSX.Element {
@@ -59,7 +41,7 @@ export function PairingCodeInput({ value, onChange, disabled }: {
   const operation = useRef<AbortController | null>(null)
   const [active, setActive] = useState(false)
   const [error, setError] = useState('')
-  const capture = window.novalist.isMobile ? window.novalist.capturePairingCodeImage : undefined
+  const scanCode = window.novalist.isMobile ? window.novalist.scanPairingCode : undefined
 
   useEffect(() => () => {
     operation.current?.abort()
@@ -70,17 +52,16 @@ export function PairingCodeInput({ value, onChange, disabled }: {
   }, [disabled])
 
   async function scan(): Promise<void> {
-    if (!capture || operation.current || disabled) return
+    if (!scanCode || operation.current || disabled) return
     const controller = new AbortController()
     operation.current = controller
     setActive(true)
     setError('')
     try {
-      const photo = await capture()
-      if (!photo || controller.signal.aborted) return
-      const scanned = await decodePairingCode(photo)
-      if (controller.signal.aborted) return
-      if (scanned) onChange(scanned)
+      const result = await scanCode(controller.signal)
+      if (!result || controller.signal.aborted) return
+      const value = result.value
+      if (value?.startsWith('novalist-sync:') && value.length <= maxCodeLength) onChange(value)
       else setError(t('userSync.qr.noCode'))
     } catch {
       if (!controller.signal.aborted) setError(t('userSync.qr.cameraError'))
@@ -97,7 +78,7 @@ export function PairingCodeInput({ value, onChange, disabled }: {
     <textarea className="dialog-input" id={id} dir="ltr" autoComplete="off" spellCheck={false}
       disabled={disabled} maxLength={maxCodeLength} value={value}
       onChange={event => { operation.current?.abort(); setError(''); onChange(event.target.value) }} />
-    {capture && <button type="button" className="dialog-button" disabled={disabled || active}
+    {scanCode && <button type="button" className="dialog-button" disabled={disabled || active}
       onClick={() => { void scan() }}>
       {t('userSync.qr.scan')}
     </button>}

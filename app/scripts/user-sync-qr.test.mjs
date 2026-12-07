@@ -16,6 +16,7 @@ const bundle = await build({
     import { I18nextProvider } from 'react-i18next'
     import en from './src/renderer/src/locales/en.json'
     import { PairingCode, PairingCodeInput } from './src/renderer/src/views/user-sync/PairingCode'
+    export { scanPairingCode } from './src/renderer/src/mobile/pairingQr'
     let root
     function Pairing({ code }) {
       const [value, setValue] = useState('')
@@ -74,7 +75,7 @@ async function fixture(t, options) {
   window.novalist = {
     isMobile: options?.isMobile ?? false,
     copyText: value => copied.push(value),
-    capturePairingCodeImage: options?.capture
+    scanPairingCode: options?.capture ? signal => window.pairingFixture.scanPairingCode(options.capture, signal) : undefined
   }
   if (options?.getUserMedia) {
     Object.defineProperty(window.navigator, 'mediaDevices', { value: { getUserMedia: options.getUserMedia } })

@@ -285,7 +285,10 @@ const novalist: Window['novalist'] = {
   // scheme handler in the mobile WebView; projectImages rewrites those srcs).
   readProjectImage: (path: string) => hostCall<string | null>('readProjectImage', [path]),
   readProjectAsset: (path: string) => hostCall<string | null>('readProjectAsset', [path]),
-  capturePairingCodeImage: () => hostCall<string | null>('pickPairingCodeImage', []),
+  scanPairingCode: async signal => {
+    const { scanPairingCode } = await import('./pairingQr')
+    return scanPairingCode(() => hostCall<string | null>('pickPairingCodeImage', []), signal)
+  },
   // Security-scoped external folders: resolve the native bookmark and start/stop
   // access around opening a project (mirrors the Mac App Store contract). A false
   // result makes the renderer re-prompt for the folder.

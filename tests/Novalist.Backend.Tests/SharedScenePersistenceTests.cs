@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using ModelContextProtocol;
+using Novalist.Sdk.Automation;
 using Nerdbank.Streams;
 using NSec.Cryptography;
 using NSubstitute;
-using Novalist.Backend.Mcp;
+using Novalist.Backend.Extensions;
 using Novalist.Backend.Rpc;
 using Novalist.Backend.Tests.TestHelpers;
 using Novalist.Sync.Client;
@@ -67,8 +67,8 @@ public sealed class SharedScenePersistenceTests
             if (transition == "project/close")
             {
                 using var gate = new SemaphoreSlim(1, 1);
-                using var mcp = new ManuscriptMcpScope(workspace, gate) { WriteEnabled = true };
-                var error = await Assert.ThrowsAsync<McpException>(() =>
+                using var mcp = new AutomationSession(workspace, gate) { WriteEnabled = true };
+                var error = await Assert.ThrowsAsync<AutomationException>(() =>
                     mcp.ReplaceSceneTextAsync(chapter.Guid, scene.Id, read.Hash, "1", "MCP edit", ct));
                 Assert.Contains("collaborative scene", error.Message);
                 Assert.Contains("<p>1</p>", await File.ReadAllTextAsync(path, ct));

@@ -49,6 +49,14 @@ internal sealed class ExtensionLoadContext : AssemblyLoadContext
         // Never load host assemblies into this context — they must come from the default context.
         // Resolve by name only (ignoring version) so an extension built against e.g. Sdk 2.1.0
         // works with a host that ships Sdk 2.1.1.
+        // This AI abstraction is a private dependency of automation extensions.
+        // The host does not reference it or exchange its types across the SDK boundary.
+        if (name == "Microsoft.Extensions.AI.Abstractions")
+        {
+            var privatePath = _resolver.ResolveAssemblyToPath(assemblyName);
+            if (privatePath != null) return LoadFromFileStream(privatePath);
+        }
+
         foreach (var prefix in HostPrefixes)
         {
             if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))

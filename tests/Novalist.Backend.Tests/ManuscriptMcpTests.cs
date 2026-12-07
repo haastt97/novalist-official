@@ -6,7 +6,9 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Nerdbank.Streams;
-using Novalist.Backend.Mcp;
+using Novalist.Backend.Extensions;
+using Novalist.Extensions.Mcp;
+using Novalist.Sdk.Automation;
 using Novalist.Backend.Tests.TestHelpers;
 using Novalist.Core.Models;
 using Novalist.Core.Services;
@@ -51,7 +53,8 @@ public sealed class ManuscriptMcpTests : IDisposable
         await entities.SaveCharacterAsync(new CharacterData { Name = "Private character", Ai = AiInclusion.Never });
 
         using var gate = new SemaphoreSlim(1, 1);
-        await using var server = new LocalManuscriptMcp(workspace, gate);
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        await using var server = new LocalManuscriptMcp(automation, "test");
         Assert.False(server.Status().Running);
         await server.StartAsync();
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
@@ -141,7 +144,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         Directory.CreateSymbolicLink(locationDirectory, otherDirectory);
 
         using var gate = new SemaphoreSlim(1, 1);
-        using var scope = new ManuscriptMcpScope(workspace, gate);
+        using var scope = new AutomationSession(workspace, gate);
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
         var codex = await scope.ReadCodexAsync(chapter.Guid, scene.Id, 0, 4000, deadline.Token);
 
@@ -161,15 +164,15 @@ public sealed class ManuscriptMcpTests : IDisposable
         var chapter = await projects.CreateChapterAsync("Chapter");
         var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
         using var gate = new SemaphoreSlim(1, 1);
-        using var scope = new ManuscriptMcpScope(workspace, gate) { WriteEnabled = true };
+        using var scope = new AutomationSession(workspace, gate) { WriteEnabled = true };
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
         var ct = deadline.Token;
         var blank = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
         var file = projects.GetSceneFilePath(chapter, scene);
         File.Delete(file);
 
-        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct));
-        await Assert.ThrowsAsync<McpException>(() => scope.ReplaceSceneTextAsync(chapter.Guid, scene.Id, blank.SceneRevision!, "", "New prose", ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ReplaceSceneTextAsync(chapter.Guid, scene.Id, blank.SceneRevision!, "", "New prose", ct));
 
         // The commit must also fail if deletion occurs after the initial scene read.
         var reference = new SceneRef(projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId!, chapter.Guid, scene.Id);
@@ -189,7 +192,7 @@ public sealed class ManuscriptMcpTests : IDisposable
     [Fact]
     public async Task DesktopRpcRevokesConnectionOnDraftSwitchAndRestartUsesANewToken()
     {
-        await using var workspace = new BackendHost(Path.Combine(_temp.Path, "settings"));
+        await using var workspace = CreateHost();
         var (serverStream, clientStream) = FullDuplexStream.CreatePair();
         workspace.Attach(serverStream, serverStream);
         var formatter = new SystemTextJsonFormatter();
@@ -200,21 +203,22 @@ public sealed class ManuscriptMcpTests : IDisposable
         var projects = workspace.Workspace.Projects;
         var draft = await projects.CreateDraftAsync("Another draft");
 
-        await Assert.ThrowsAsync<RemoteInvocationException>(() => rpc.InvokeAsync<ManuscriptMcpStatus>(
-            "manuscriptMcp/start", projects.ProjectRoot, projects.ActiveBook!.Id, draft.Id));
+        Assert.Null(await rpc.InvokeAsync<string?>("extensions/webviewMessage", McpExtension.ExtensionId,
+            McpExtension.ViewKey, """{"id":1,"action":"status"}"""));
+        await InstallExtensionAsync(rpc);
 
         async Task<ManuscriptMcpConnection> StartAsync()
         {
-            var status = await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/start",
-                projects.ProjectRoot, projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId);
-            Assert.True(status.Running);
-            return await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection");
+            var panel = await PanelAsync(rpc, "start");
+            Assert.Null(panel.Error);
+            Assert.True(panel.Status.Running);
+            return Assert.IsType<ManuscriptMcpConnection>(panel.Connection);
         }
 
         var oldConnection = await StartAsync();
         await projects.ReloadSharedProjectAsync();
-        Assert.True((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/status")).Running);
-        Assert.Equal(oldConnection, await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection"));
+        Assert.True((await PanelAsync(rpc, "status")).Status.Running);
+        Assert.Equal(oldConnection, (await PanelAsync(rpc, "status")).Connection);
         using var http = new HttpClient { Timeout = TestWait.Deadline, BaseAddress = new Uri(oldConnection.Url) };
         Assert.Equal("127.0.0.1", http.BaseAddress.Host);
         Assert.Equal(HttpStatusCode.Unauthorized, await ProbeAsync(http));
@@ -223,14 +227,14 @@ public sealed class ManuscriptMcpTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, await ProbeAsync(http, oldConnection.Token, host: "untrusted.invalid"));
 
         await rpc.InvokeAsync<object>("project/switchDraft", draft.Id);
-        Assert.False((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/status")).Running);
+        Assert.False((await PanelAsync(rpc, "status")).Status.Running);
         await Assert.ThrowsAsync<HttpRequestException>(() => ProbeAsync(http, oldConnection.Token));
 
         var newConnection = await StartAsync();
         Assert.NotEqual(oldConnection.Token, newConnection.Token);
         using var restarted = new HttpClient { Timeout = TestWait.Deadline, BaseAddress = new Uri(newConnection.Url) };
         Assert.Equal(HttpStatusCode.Unauthorized, await ProbeAsync(restarted, oldConnection.Token));
-        Assert.False((await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/stop")).Running);
+        Assert.False((await PanelAsync(rpc, "stop")).Status.Running);
         await Assert.ThrowsAsync<HttpRequestException>(() => ProbeAsync(restarted, newConnection.Token));
     }
 
@@ -242,19 +246,19 @@ public sealed class ManuscriptMcpTests : IDisposable
         var chapter = await workspace.Projects.CreateChapterAsync("Chapter");
         var scene = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Scene");
         using var gate = new SemaphoreSlim(1, 1);
-        using var scope = new ManuscriptMcpScope(workspace, gate);
+        using var scope = new AutomationSession(workspace, gate);
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
         var ct = deadline.Token;
 
-        await Assert.ThrowsAsync<McpException>(() => scope.ListScenesAsync("absent", 0, 50, ct));
-        await Assert.ThrowsAsync<McpException>(() => scope.ListChaptersAsync(-1, 50, ct));
-        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 100, 5, ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ListScenesAsync("absent", 0, 50, ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ListChaptersAsync(-1, 50, ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 100, 5, ct));
 
         // An edited file identity must not be exposed under a stale scene ID or repaired by a read.
         var scenePath = workspace.Projects.GetSceneFilePath(chapter, scene);
         var mismatched = FileFrontMatter.Build("different-id") + "<p>Different scene.</p>";
         await File.WriteAllTextAsync(scenePath, mismatched, ct);
-        await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
+        await Assert.ThrowsAsync<AutomationException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
         Assert.Equal(mismatched, await File.ReadAllTextAsync(scenePath, ct));
 
         var draft = await workspace.Projects.CreateDraftAsync("Other draft", workspace.Projects.ActiveBook!.ActiveDraftId);
@@ -265,7 +269,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         File.CreateSymbolicLink(scenePath, outside);
         try
         {
-            var error = await Assert.ThrowsAsync<McpException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
+            var error = await Assert.ThrowsAsync<AutomationException>(() => scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 5, ct));
             Assert.Contains("outside the shared draft", error.Message);
         }
         finally { File.Delete(scenePath); }
@@ -280,9 +284,9 @@ public sealed class ManuscriptMcpTests : IDisposable
         }
         finally { gate.Release(); }
 
-        using var stale = new ManuscriptMcpScope(workspace, gate);
+        using var stale = new AutomationSession(workspace, gate);
         workspace.Projects.CloseProject();
-        await Assert.ThrowsAsync<McpException>(() => stale.GetBookAsync(ct));
+        await Assert.ThrowsAsync<AutomationException>(() => stale.GetBookAsync(ct));
     }
 
     [Fact]
@@ -291,7 +295,8 @@ public sealed class ManuscriptMcpTests : IDisposable
         using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
         await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
         using var gate = new SemaphoreSlim(1, 1);
-        using var server = new LocalManuscriptMcp(workspace, gate)
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        using var server = new LocalManuscriptMcp(automation, "test")
         {
             StartServer = _ => throw new IOException("Listener failed")
         };
@@ -310,7 +315,7 @@ public sealed class ManuscriptMcpTests : IDisposable
     [InlineData("2026-07-28")]
     public async Task DesktopWriteAccessControlsDiscoveryAndCommitsRecoverableConflictCheckedEdits(string protocolVersion)
     {
-        await using var host = new BackendHost(Path.Combine(_temp.Path, "settings"));
+        await using var host = CreateHost();
         var (serverStream, clientStream) = FullDuplexStream.CreatePair();
         host.Attach(serverStream, serverStream);
         var formatter = new SystemTextJsonFormatter();
@@ -324,12 +329,13 @@ public sealed class ManuscriptMcpTests : IDisposable
         const string originalHtml = "<p>Her <em>small</em> boat drifted.</p><p>Farther out.</p>";
         await projects.WriteSceneContentAsync(chapter, scene, originalHtml);
 
-        var status = await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/start",
-            projects.ProjectRoot, projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId);
-        var connection = await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection");
+        await InstallExtensionAsync(rpc);
+        var started = await PanelAsync(rpc, "start");
+        Assert.Null(started.Error);
+        var status = started.Status;
+        var connection = Assert.IsType<ManuscriptMcpConnection>(started.Connection);
         Assert.False(status.WriteEnabled);
-        await Assert.ThrowsAsync<RemoteInvocationException>(() => rpc.InvokeAsync<ManuscriptMcpStatus>(
-            "manuscriptMcp/setWriteAccess", "http://127.0.0.1/changed", true));
+        Assert.NotNull((await PanelAsync(rpc, "sceneEdits", "http://127.0.0.1/changed", true)).Error);
 
         using var deadline = new CancellationTokenSource(TestWait.Deadline);
         var ct = deadline.Token;
@@ -343,8 +349,8 @@ public sealed class ManuscriptMcpTests : IDisposable
         ValueTask<CallToolResult> ReplaceAsync() => client.CallToolAsync("replace_scene_text", args, cancellationToken: ct);
         async Task<bool> HasEditToolAsync()
             => (await client.ListToolsAsync(cancellationToken: ct)).Any(tool => tool.Name == "replace_scene_text");
-        Task<ManuscriptMcpStatus> SetWriteAsync(bool enabled)
-            => rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/setWriteAccess", status.Url, enabled);
+        async Task<ManuscriptMcpStatus> SetWriteAsync(bool enabled)
+            => (await PanelAsync(rpc, "sceneEdits", status.Url, enabled)).Status;
 
         Assert.False(await HasEditToolAsync());
         Assert.True((await ReplaceAsync()).IsError);
@@ -370,12 +376,16 @@ public sealed class ManuscriptMcpTests : IDisposable
         Assert.False(await HasEditToolAsync());
         Assert.True((await ReplaceAsync()).IsError);
         Assert.False((await client.CallToolAsync("read_scene", args, cancellationToken: ct)).IsError ?? false);
-        Assert.Equal(connection, await rpc.InvokeAsync<ManuscriptMcpConnection>("manuscriptMcp/connection"));
+        Assert.Equal(connection, (await PanelAsync(rpc, "status")).Connection);
 
-        await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/stop");
-        var restarted = await rpc.InvokeAsync<ManuscriptMcpStatus>("manuscriptMcp/start",
-            projects.ProjectRoot, projects.ActiveBook!.Id, projects.ActiveBook.ActiveDraftId);
-        Assert.False(restarted.WriteEnabled);
+        await rpc.InvokeAsync<object>("extensions/setEnabled", McpExtension.ExtensionId, false);
+        using var stopped = new HttpClient { Timeout = TestWait.Deadline, BaseAddress = new Uri(connection.Url) };
+        await Assert.ThrowsAsync<HttpRequestException>(() => ProbeAsync(stopped, connection.Token));
+        await rpc.InvokeAsync<object>("extensions/setEnabled", McpExtension.ExtensionId, true);
+        var restarted = await PanelAsync(rpc, "start");
+        Assert.Null(restarted.Error);
+        Assert.False(restarted.Status.WriteEnabled);
+        Assert.NotEqual(connection.Token, restarted.Connection?.Token);
     }
 
     [Fact]
@@ -387,7 +397,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         var chapter = await projects.CreateChapterAsync("First chapter");
         var scene = await projects.CreateSceneAsync(chapter.Guid, "Scene");
         using var gate = new SemaphoreSlim(1, 1);
-        using var scope = new ManuscriptMcpScope(workspace, gate) { WriteEnabled = true };
+        using var scope = new AutomationSession(workspace, gate) { WriteEnabled = true };
         var ct = CancellationToken.None;
 
         var blank = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
@@ -395,16 +405,16 @@ public sealed class ManuscriptMcpTests : IDisposable
         Task<SceneEditResult> ReplaceAsync(string original, string replacement, string? hash = null)
             => scope.ReplaceSceneTextAsync(chapter.Guid, scene.Id, hash ?? created.SceneRevision, original, replacement, ct);
 
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana", "pear"));
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana", "two\nlines"));
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana", "banana"));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana", "pear"));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana", "two\nlines"));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana", "banana"));
         var sceneFile = projects.GetSceneFilePath(chapter, scene);
         var linkedFile = Path.Combine(projects.ActiveDraftRoot!, "linked-prose.txt");
         File.Move(sceneFile, linkedFile);
         File.CreateSymbolicLink(sceneFile, linkedFile);
         try
         {
-            var error = await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            var error = await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana and", "mango and"));
             Assert.Contains("linked", error.Message);
         }
         finally
@@ -419,7 +429,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         Directory.CreateSymbolicLink(snapshots, externalSnapshots);
         try
         {
-            var error = await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            var error = await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana and", "mango and"));
             Assert.Contains("draft storage is linked", error.Message);
         }
         finally
@@ -434,7 +444,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         File.CreateSymbolicLink(history, externalHistory);
         try
         {
-            var error = await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            var error = await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana and", "mango and"));
             Assert.Contains("word history", error.Message);
         }
         finally
@@ -449,7 +459,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         Directory.CreateSymbolicLink(journal, externalJournal);
         try
         {
-            var error = await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            var error = await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana and", "mango and"));
             Assert.Contains("journal", error.Message);
         }
         finally
@@ -463,38 +473,230 @@ public sealed class ManuscriptMcpTests : IDisposable
         await File.WriteAllTextAsync(manifest, "{", ct);
         try
         {
-            await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("banana and", "mango and"));
+            await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("banana and", "mango and"));
             Assert.Equal("<p>banana and banana</p>", await projects.ReadSceneContentAsync(chapter, scene));
         }
         finally { await File.WriteAllTextAsync(manifest, healthyManifest, ct); }
 
         await projects.WriteSceneContentAsync(chapter, scene, "<p>Her <ins data-nl-change=\"suggestion\">new</ins> boat.</p>");
         var suggestions = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("boat", "ship", suggestions.SceneRevision));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("boat", "ship", suggestions.SceneRevision));
 
         const string table = "<table><tr><td>sea</td><td>port</td></tr></table>";
         await projects.WriteSceneContentAsync(chapter, scene, table);
         var cells = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
         Assert.Equal("sea\nport", cells.Text);
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("seaport", "harbour", cells.SceneRevision));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("seaport", "harbour", cells.SceneRevision));
         Assert.Equal(table, await projects.ReadSceneContentAsync(chapter, scene));
 
         const string nested = "<ul><li>parent<ul><li>child</li></ul></li></ul>";
         await projects.WriteSceneContentAsync(chapter, scene, nested);
         var list = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
         Assert.Equal("parent\nchild", list.Text);
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("parentchild", "new", list.SceneRevision));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("parentchild", "new", list.SceneRevision));
         Assert.Equal(nested, await projects.ReadSceneContentAsync(chapter, scene));
 
         const string footnote = """<p>sea<sup class="nv-fn" data-fn-id="note">1</sup> port</p>""";
         await projects.WriteSceneContentAsync(chapter, scene, footnote);
         var annotated = await scope.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
         Assert.Equal("sea\n port", annotated.Text);
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("sea1 port", "shore", annotated.SceneRevision));
-        await Assert.ThrowsAsync<McpException>(() => ReplaceAsync("sea port", "shore", annotated.SceneRevision));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("sea1 port", "shore", annotated.SceneRevision));
+        await Assert.ThrowsAsync<AutomationException>(() => ReplaceAsync("sea port", "shore", annotated.SceneRevision));
         await ReplaceAsync("sea", "ocean", annotated.SceneRevision);
         Assert.Equal(footnote.Replace("sea", "ocean"), await projects.ReadSceneContentAsync(chapter, scene));
     }
+
+    [Fact]
+    public async Task PlanningAccessControlsDiscoveryAndTimelineWritesOverMcp()
+    {
+        await using var host = CreateHost();
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        host.Attach(serverStream, serverStream);
+        var formatter = new SystemTextJsonFormatter();
+        formatter.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, clientStream, formatter));
+        rpc.StartListening();
+        await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
+        var projects = host.Workspace.Projects;
+        var book = projects.ActiveBook!;
+        book.Premise.Logline = "A voyage ends at the reef.";
+        await new PlotlineService(projects).CreateAsync("Vaima");
+        await InstallExtensionAsync(rpc);
+        var started = await PanelAsync(rpc, "start");
+        Assert.Null(started.Error);
+        var status = started.Status;
+        var connection = Assert.IsType<ManuscriptMcpConnection>(started.Connection);
+
+        using var deadline = new CancellationTokenSource(TestWait.Deadline);
+        var ct = deadline.Token;
+        await using var client = await ConnectAsync(connection, "2025-11-25", ct);
+        ValueTask<CallToolResult> CallAsync(string tool, Dictionary<string, object?>? args = null)
+            => client.CallToolAsync("planning_" + tool, args, cancellationToken: ct);
+        async Task<JsonElement> ResultAsync(string tool, Dictionary<string, object?>? args = null)
+        {
+            var result = await CallAsync(tool, args);
+            Assert.False(result.IsError ?? false, (result.Content.FirstOrDefault() as TextContentBlock)?.Text);
+            return Assert.IsType<JsonElement>(result.StructuredContent);
+        }
+        async Task<ManuscriptMcpStatus> SetAccessAsync(string access)
+            => (await PanelAsync(rpc, "planningAccess", status.Url, access: access)).Status;
+        async Task<McpClientTool[]> PlanningToolsAsync() =>
+            (await client.ListToolsAsync(cancellationToken: ct))
+                .Where(tool => tool.Name.StartsWith("planning_", StringComparison.Ordinal)).ToArray();
+
+        Assert.Equal("none", status.PlanningAccess);
+        Assert.Empty(await PlanningToolsAsync());
+        Assert.True((await CallAsync("list_timelines")).IsError);
+        Assert.NotNull((await PanelAsync(rpc, "planningAccess", "http://127.0.0.1/stale", access: "write")).Error);
+        await SetAccessAsync("read");
+        Assert.Equal(6, (await PlanningToolsAsync()).Length);
+        Assert.All(await PlanningToolsAsync(), t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
+        var catalog = await ResultAsync("list_timelines");
+        var revision = catalog.GetProperty("revision").GetString();
+        var create = new Dictionary<string, object?> { ["name"] = "OC", ["revision"] = revision };
+        Assert.True((await CallAsync("create_timeline", create)).IsError);
+        Assert.Equal("A voyage ends at the reef.", (await ResultAsync("get_book_premise")).GetProperty("logline").GetString());
+        var plotlines = await ResultAsync("list_plotlines");
+        Assert.Equal("Vaima", Assert.Single(plotlines.GetProperty("items").EnumerateArray()).GetProperty("name").GetString());
+
+        Assert.False((await SetAccessAsync("write")).WriteEnabled);
+        Assert.Equal(13, (await PlanningToolsAsync()).Length);
+        var track = await ResultAsync("create_timeline", create);
+        Assert.True((await CallAsync("create_timeline", create)).IsError);
+        var id = track.GetProperty("result").GetProperty("id").GetString();
+        revision = track.GetProperty("revision").GetString();
+        await rpc.InvokeAsync<object>("timeline/setActiveTimeline", id);
+
+        var defaultEvent = await ResultAsync("save_timeline_event", new()
+        {
+            ["revision"] = revision, ["fields"] = new { title = "Unassigned event" },
+        });
+        var defaultId = defaultEvent.GetProperty("result").GetProperty("id").GetString();
+        Assert.Null(Assert.Single(projects.ProjectSettings.Timeline.ManualEvents).TimelineIds);
+        var removedDefault = await ResultAsync("delete_timeline_event", new()
+        {
+            ["revision"] = defaultEvent.GetProperty("revision").GetString(), ["eventId"] = defaultId,
+        });
+        revision = removedDefault.GetProperty("revision").GetString();
+
+        var edited = await ResultAsync("save_timeline_event", new()
+        {
+            ["revision"] = revision,
+            ["fields"] = new { title = "Vaima begins", date = "2030-01-01", timelineIds = new[] { id } },
+        });
+        var eventId = edited.GetProperty("result").GetProperty("id").GetString();
+        revision = edited.GetProperty("revision").GetString();
+
+        const string header = "Name,Date,Ends,Pin this date,Timeline name,Who Was There,Where,Category,Link to Chapter,Description";
+        var import = new Dictionary<string, object?>
+        {
+            ["revision"] = revision,
+            ["csv"] = header + "\nPirate raids,2044-01-01,,False,OC,,,,,Raids\ninvalid",
+        };
+        Assert.True((await CallAsync("import_timeline_outline", import)).IsError);
+        Assert.Single(projects.ProjectSettings.Timeline.ManualEvents);
+        import["csv"] = header + "\nPirate raids,2044-01-01,,False,OC,,,,,Raids";
+        var imported = await ResultAsync("import_timeline_outline", import);
+        Assert.Equal(1, imported.GetProperty("result").GetInt32());
+        Assert.True((await CallAsync("import_timeline_outline", import)).IsError);
+        revision = imported.GetProperty("revision").GetString();
+
+        var page = await ResultAsync("list_timeline_events", new() { ["timelineId"] = id, ["limit"] = 1 });
+        Assert.Equal(1, page.GetProperty("nextOffset").GetInt32());
+        Assert.Equal(eventId, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Contains("Pirate raids", (await ResultAsync("export_timeline_outline")).GetProperty("text").GetString());
+
+        var renamed = await ResultAsync("rename_timeline", new()
+        {
+            ["timelineId"] = id, ["name"] = "Original", ["revision"] = revision,
+        });
+        revision = renamed.GetProperty("revision").GetString();
+        var revisedEvent = await ResultAsync("save_timeline_event", new()
+        {
+            ["eventId"] = eventId, ["revision"] = revision, ["fields"] = new { description = "Refuge" },
+        });
+        var manuscriptEvent = revisedEvent.GetProperty("result");
+        Assert.Equal("2030-01-01", manuscriptEvent.GetProperty("date").GetString());
+        Assert.Equal(id, manuscriptEvent.GetProperty("timelineIds")[0].GetString());
+        revision = revisedEvent.GetProperty("revision").GetString();
+        var deleted = await ResultAsync("delete_timeline_event", new() { ["eventId"] = eventId, ["revision"] = revision });
+        var removed = await ResultAsync("remove_timeline", new()
+        {
+            ["timelineId"] = id, ["disposition"] = "move", ["targetTimelineId"] = "main",
+            ["revision"] = deleted.GetProperty("revision").GetString(),
+        });
+        Assert.Equal("Pirate raids", Assert.Single(projects.ProjectSettings.Timeline.ManualEvents).Title);
+        Assert.Equal("main", Assert.Single(projects.ProjectSettings.Timeline.ManualEvents[0].TimelineIds!));
+
+        var templates = await ResultAsync("list_timeline_templates");
+        var templateId = templates.GetProperty("items")[0].GetProperty("id").GetString();
+        await ResultAsync("apply_timeline_template", new()
+        {
+            ["templateId"] = templateId, ["revision"] = removed.GetProperty("revision").GetString(),
+        });
+        Assert.Equal(templateId, projects.ProjectSettings.Timeline.StructureTemplateId);
+        var storedPath = Path.Combine(projects.ProjectRoot!, ".novalist", "settings.json");
+        using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(storedPath, ct));
+        var savedTimeline = saved.RootElement.GetProperty("timeline");
+        Assert.Equal(templateId, savedTimeline.GetProperty("structureTemplateId").GetString());
+        Assert.Contains(savedTimeline.GetProperty("manualEvents").EnumerateArray(),
+            e => e.GetProperty("title").GetString() == "Pirate raids");
+
+        await SetAccessAsync("none");
+        Assert.Empty(await PlanningToolsAsync());
+        Assert.True((await CallAsync("list_timelines")).IsError);
+        await PanelAsync(rpc, "stop");
+        var restarted = await PanelAsync(rpc, "start");
+        Assert.Null(restarted.Error);
+        Assert.Equal("none", restarted.Status.PlanningAccess);
+    }
+
+    [Fact]
+    public async Task PlanningEditsRejectLinkedSettingsStorage()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var settingsPath = Path.Combine(workspace.Projects.ProjectRoot!, ".novalist", "settings.json");
+        var destination = Path.Combine(_temp.Path, "shared-settings.json");
+        File.Move(settingsPath, destination);
+        File.CreateSymbolicLink(settingsPath, destination);
+        var original = await File.ReadAllTextAsync(destination);
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new AutomationSession(workspace, gate) { PlanningAccess = "write" };
+        var catalog = await scope.ListTimelinesAsync(CancellationToken.None);
+        var error = await Assert.ThrowsAsync<AutomationException>(() =>
+            scope.CreateTimelineAsync("OC", catalog.Revision, CancellationToken.None));
+        Assert.Contains("linked", error.Message);
+        Assert.Equal(original, await File.ReadAllTextAsync(destination));
+    }
+
+    private BackendHost CreateHost() => new(new Workspace(Path.Combine(_temp.Path, "settings"))
+    {
+        ExtensionsLoaderOverride = new ExtensionLoader(Path.Combine(_temp.Path, "extensions"))
+    });
+
+    private static async Task InstallExtensionAsync(JsonRpc rpc)
+    {
+        var installed = await rpc.InvokeAsync<JsonElement>("extensions/install",
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "McpExtension"));
+        var extension = Assert.Single(installed.EnumerateArray(),
+            entry => entry.GetProperty("id").GetString() == McpExtension.ExtensionId);
+        Assert.True(extension.GetProperty("isEnabled").GetBoolean(), extension.ToString());
+        Assert.True(!extension.TryGetProperty("loadError", out var error) ||
+                    error.ValueKind == JsonValueKind.Null, extension.ToString());
+    }
+
+    private static async Task<PanelState> PanelAsync(JsonRpc rpc, string action, string? url = null,
+        bool enabled = false, string? access = null)
+    {
+        var response = await rpc.InvokeAsync<string>("extensions/webviewMessage",
+            McpExtension.ExtensionId, McpExtension.ViewKey,
+            JsonSerializer.Serialize(new { id = 1, action, url, enabled, access }));
+        return JsonSerializer.Deserialize<PanelState>(response, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    }
+
+    private sealed record PanelState(ManuscriptMcpStatus Status, ManuscriptMcpConnection? Connection, string? Error);
 
     private static async Task<HttpStatusCode> ProbeAsync(HttpClient http, string? token = null,
         string? origin = null, string? host = null)

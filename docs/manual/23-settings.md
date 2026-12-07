@@ -656,15 +656,11 @@ Choose **Download update** to download in the background. **Continue writing** o
 
 ### Manuscript MCP server
 
-Use the direct desktop download for this feature on macOS. Open the draft you want to share and enable **Manuscript MCP server**. The **MCP client configuration (JSON)** field shows the complete settings for a local client with **Streamable HTTP** and custom headers. Edit the JSON for your client, then choose **Copy MCP configuration** to copy the field as shown. **Restore generated configuration** discards your edits. Edits are temporary and apply to the copy you paste into your client. Reopening the panel or starting a new connection restores the generated JSON. For clients with individual connection fields, use the displayed URL and the `Authorization` header from the JSON. The header value starts with `Bearer `. Keep the token private.
+Install the optional [Novalist MCP extension](../../Novalist.Extensions.Mcp/README.md) in a direct desktop build. Open a book draft and select **Plan → MCP Connection** under **From extensions**. Turn on sharing, then copy the editable JSON configuration into a local MCP client. The connection uses Streamable HTTP and an authorization header. Keep the token private.
 
-A connected client can list chapters and scenes, read saved scene prose, and read the Codex context eligible for that scene under the AI inclusion settings. Archived, inactive and export-excluded scenes are withheld. Reads reflect saved files. The client can send retrieved text to its configured model.
+The connection can read saved scene text and scene-scoped Codex material eligible for AI. **Allow scene text edits** lets a client replace an exact passage. Novalist checks the scene revision and saves a snapshot before writing. **Planning access** separately allows reading the project’s timelines and the open book’s premise and plotlines. You can also grant Timeline edits, including CSV import.
 
-Each sharing session starts with read access. Turn on **Allow MCP clients to edit scenes** to expose `replace_scene_text` to connected clients. Refresh the client's tool list if it caches tools. Turn the option off to revoke writes while keeping the same connection for reads.
-
-An edit replaces a unique, case-sensitive passage within a line. Use the `sceneRevision` returned by `read_scene`, and read the scene again after saving. An empty replacement deletes the passage. An empty original can start a blank scene. The server leaves the rest of the scene in place, saves a snapshot before the edit, and rejects edits to stale scenes, scenes with unsaved changes or pending suggestions, and collaborative scenes.
-
-The server starts off each time you open the app. Turn the setting off to stop sharing. Closing or changing the project, book or draft also stops it. If you enable it again, copy the new connection details.
+Scene editing and planning access start off each time you share. Switching or closing the project, book or draft stops the connection. Disabling the extension also stops it. Start sharing again and copy the new configuration to reconnect.
 
 ## Narration
 

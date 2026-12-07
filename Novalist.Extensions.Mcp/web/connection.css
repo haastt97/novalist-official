@@ -1,0 +1,24 @@
+body {
+  margin: 0;
+  padding: var(--nl-space-xl, 24px);
+  background: var(--nl-surface-card, Canvas);
+  color: var(--nl-text, CanvasText);
+  font-family: var(--nl-font-ui, system-ui);
+}
+main { max-inline-size: 48rem; margin-inline: auto; }
+h1 { font-size: 1.4rem; margin-block-start: 0; }
+fieldset { border: 0; padding: 0; margin-block: 1.2rem; }
+fieldset label, fieldset select { display: block; margin-block: 0.7rem; }
+textarea, select, button { font: inherit; }
+textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: .75rem;
+  color: inherit;
+  background: var(--nl-surface-input, Field);
+  border: 1px solid var(--nl-border, GrayText);
+  border-radius: var(--nl-radius-sm, 4px);
+  font-family: monospace;
+}
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+#feedback:empty { display: none; }

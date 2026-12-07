@@ -223,7 +223,7 @@ Novalist has a plugin architecture through the **Novalist SDK**. Extensions can 
 
 Extensions are .NET 10 class libraries loaded by the core process at runtime from the user extensions folder; their UI is delivered as sandboxed webviews. The bundled AI Assistant is the reference example, contributing the AI Chat, Character Chat, and Story Analysis panels. See the `Novalist.Sdk.Example` project for a working implementation.
 
-The upcoming [Manuscript MCP server](docs/manual/23-settings.md#manuscript-mcp-server) lets a connected local client read the saved draft and eligible Codex context. A separate setting grants scene edits.
+The optional [Novalist MCP extension](Novalist.Extensions.Mcp/README.md) lets a local client read the saved manuscript and eligible Codex context. Separate permissions grant scene edits and Timeline access.
 
 SDK 15 and new official extension releases require Novalist 3.6.0 or later. Earlier app versions can continue using older compatible extension releases. The desktop app bundles the .NET runtime.
 

@@ -4300,22 +4300,6 @@
     "status_withdrawn": "Zurückgezogen",
     "status_noReply": "Keine Antwort"
   },
-  "manuscriptMcp": {
-    "allowEdits": "MCP-Clients dürfen Szenen bearbeiten",
-    "writeHint": "Verbundene Clients können Textstellen in diesem Entwurf ersetzen. Novalist erstellt vor jeder Änderung eine Momentaufnahme. Beim Start der Freigabe ist der Schreibzugriff aus.",
-    "title": "MCP-Server für Manuskripte",
-    "hint": "Erlaubt einem lokalen KI-Client, gespeicherten Manuskripttext und freigegebene Kodex-Einträge zu lesen. Beim Wechsel des Projekts, Buchs oder Entwurfs endet die Freigabe.",
-    "openDraft": "Öffne einen Buchentwurf, um den MCP-Server mit Lesezugriff zu starten.",
-    "appStore": "Der MCP-Server für Manuskripte ist in der direkt heruntergeladenen Desktop-Version verfügbar.",
-    "scope": "Freigabe für {{book}}, Entwurf {{draft}}",
-    "url": "URL für Streamable HTTP",
-    "configuration": "MCP-Client-Konfiguration (JSON)",
-    "configurationHint": "Bearbeite vor dem Kopieren das JSON für deinen Client. Halte das Zugriffstoken geheim.",
-    "resetConfiguration": "Erzeugte Konfiguration wiederherstellen",
-    "connectionChanged": "Die Verbindung hat sich geändert. Prüfe die neue Konfiguration und kopiere sie erneut.",
-    "copy": "MCP-Konfiguration kopieren",
-    "copied": "Konfiguration kopiert."
-  },
   "importApi": {
     "readyHint": "Kopiere die Anleitung und gib sie deinem Agenten.",
     "updating": "Wird aktualisiert…",

@@ -10,6 +10,17 @@ namespace Novalist.Backend;
 
 public sealed partial class Workspace
 {
+    internal Novalist.Sdk.Automation.IExtensionAutomationService? Automation
+    {
+        get => _automation;
+        set
+        {
+            _automation = value;
+            if (_hostServices != null) _hostServices.Automation = value;
+        }
+    }
+    private Novalist.Sdk.Automation.IExtensionAutomationService? _automation;
+
     /// <summary>The headless extension host, created on first use.</summary>
     public Extensions.ExtensionManager ExtensionsHost
     {
@@ -19,7 +30,8 @@ public sealed partial class Workspace
             {
                 _uiPump = new Extensions.UiPump();
                 _hostServices = new Extensions.HostServices(
-                    FileService, Projects, new EntityService(Projects), Settings, _uiPump, Editing);
+                    FileService, Projects, new EntityService(Projects), Settings, _uiPump, Editing)
+                { Automation = Automation };
                 _hostServices.NotificationRequested += UiBridge.ShowNotification;
                 _hostServices.ContentViewActivated += (viewKey, _) => UiBridge.ActivateContentView(viewKey);
                 // An extension's write has to reach the screen, or it changed a

@@ -1,5 +1,6 @@
+import { resolve } from 'node:path'
 import { test, expect } from '@playwright/test'
-import { copiedText, dismissTour, launchApp, seedBook } from './harness'
+import { dismissTour, launchApp, seedBook } from './harness'
 
 interface McpResponse {
   serverInfo?: { name: string }
@@ -8,7 +9,7 @@ interface McpResponse {
   isError?: boolean
 }
 
-test('Manuscript MCP copies edited JSON and starts each connection with fresh read-only settings', async () => {
+test('the installed MCP extension exposes a fresh read-only session and can edit scenes', async () => {
   const h = await launchApp('nl-manuscript-mcp-')
   try {
     const book = await seedBook(h, { Chapter: ['Scene'] })
@@ -16,47 +17,59 @@ test('Manuscript MCP copies edited JSON and starts each connection with fresh re
     const [scene] = chapter.scenes
     await dismissTour(h.page)
     await h.page.setViewportSize({ width: 1420, height: 900 })
-    await h.page.evaluate(async ({ chapterGuid, sceneId }) => {
+    await h.page.evaluate(async ({ chapterGuid, sceneId, extensionFolder }) => {
+      await window.novalistStores.extensions.getState().install(extensionFolder)
       const shell = window.novalistStores.shell.getState()
       shell.setPaneWritingScope(shell.activePaneId, 'scene')
       await window.novalistStores.project.getState().openScene(chapterGuid, sceneId)
-      const settingsPane = shell.splitPaneById(shell.activePaneId, 'row')!
-      window.novalistStores.shell.getState().setActivePane(settingsPane)
-      window.novalistStores.shell.getState().openSettings('updatesIntegrations')
-    }, { chapterGuid: chapter.guid, sceneId: scene.id })
+      const connectionPane = shell.splitPaneById(shell.activePaneId, 'row')!
+      window.novalistStores.shell.getState().setActivePane(connectionPane)
+      window.novalistStores.shell.getState().setExtView({
+        extensionId: 'com.novalist.fork.mcp', key: 'com.novalist.fork.mcp.connection'
+      })
+    }, { chapterGuid: chapter.guid, sceneId: scene.id,
+      extensionFolder: resolve('../Novalist.Extensions.Mcp/bin/Debug/net10.0') })
     const editor = h.page.locator('.pane-leaf[data-view="write"]').frameLocator('.editor-frame')
       .locator(`[data-writing-scene="${scene.id}"]`)
     await expect(editor).toBeVisible()
-    const toggle = h.page.getByRole('checkbox', { name: 'Manuscript MCP server' })
-    const editToggle = h.page.getByRole('checkbox', { name: 'Allow MCP clients to edit scenes' })
+    const panel = h.page.frameLocator('iframe[title="MCP Connection"]')
+    const toggle = panel.getByRole('checkbox', { name: 'Share the open draft with a local MCP client' })
+    const editToggle = panel.getByRole('checkbox', { name: 'Allow scene text edits' })
     await expect(toggle).toBeEnabled()
     await expect(toggle).not.toBeChecked()
-    await expect(editToggle).toBeDisabled()
+    await expect(editToggle).toBeHidden()
 
     await toggle.click()
-    const endpoint = h.page.getByRole('textbox', { name: 'Streamable HTTP URL' })
-    const editorConfig = h.page.getByRole('textbox', { name: 'MCP client configuration (JSON)' })
-    const copy = h.page.getByRole('button', { name: 'Copy MCP configuration' })
-    const reset = h.page.getByRole('button', { name: 'Restore generated configuration' })
+    const editorConfig = panel.getByRole('textbox', { name: 'MCP client configuration (JSON)' })
+    const copy = panel.getByRole('button', { name: 'Copy configuration' })
+    const reset = panel.getByRole('button', { name: 'Restore generated configuration' })
     await expect(toggle).toBeChecked()
     await expect(editToggle).toBeEnabled()
     await expect(editToggle).not.toBeChecked()
-    await expect(endpoint).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     await expect(editorConfig).toBeEditable()
     const generated = await editorConfig.inputValue()
     const config = JSON.parse(generated)
     const { url, headers } = config.mcpServers['novalist-manuscript']
-    expect(url).toBe(await endpoint.inputValue())
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     expect(config.mcpServers['novalist-manuscript'].type).toBe('http')
     expect(/^Bearer [0-9a-f]{64}$/.test(headers.Authorization)).toBe(true)
-    await copy.click()
-    await expect(h.page.getByText('Configuration copied.', { exact: true })).toBeVisible()
-    await expect.poll(async () => await copiedText(h) === generated).toBe(true)
 
     const edited = JSON.stringify({ ...config, customClientPreference: true }, null, 4)
+    // The extension runs in an iframe and uses its own copy command.
+    // Capture the requested clipboard contents without touching the desktop clipboard.
+    await editorConfig.evaluate((element: HTMLTextAreaElement) => {
+      const document = element.ownerDocument
+      const execute = document.execCommand.bind(document)
+      document.execCommand = (command, ...args) => {
+        if (command !== 'copy') return execute(command, ...args)
+        element.dataset.copied = element.value.slice(element.selectionStart, element.selectionEnd)
+        return true
+      }
+    })
     await editorConfig.fill(edited)
     await copy.click()
-    await expect.poll(async () => await copiedText(h) === edited).toBe(true)
+    await expect(panel.locator('#feedback')).toHaveText('Configuration copied.')
+    expect((await editorConfig.getAttribute('data-copied')) === edited).toBe(true)
 
     let id = 0
     const request = async (method: string, params: object = {}): Promise<McpResponse> => {
@@ -81,6 +94,10 @@ test('Manuscript MCP copies edited JSON and starts each connection with fresh re
     expect(initialized.serverInfo?.name).toBe('novalist-manuscript')
     const toolNames = async (): Promise<string[] | undefined> => (await request('tools/list')).tools?.map(tool => tool.name)
     expect(await toolNames()).not.toContain('replace_scene_text')
+    expect(await toolNames()).not.toContain('planning_list_timelines')
+    await panel.getByRole('combobox', { name: 'Planning access' }).selectOption('read')
+    await expect.poll(toolNames).toContain('planning_list_timelines')
+    expect(await toolNames()).not.toContain('planning_save_timeline_event')
 
     await editToggle.click()
     await expect(editToggle).toBeChecked()
@@ -119,8 +136,7 @@ test('Manuscript MCP copies edited JSON and starts each connection with fresh re
     await editorConfig.fill(edited)
     await toggle.click()
     await expect(toggle).not.toBeChecked()
-    await expect(endpoint).toHaveCount(0)
-    await expect(editorConfig).toHaveCount(0)
+    await expect(editorConfig).toBeHidden()
     await expect(request('tools/list')).rejects.toThrow()
 
     await toggle.click()
@@ -128,7 +144,7 @@ test('Manuscript MCP copies edited JSON and starts each connection with fresh re
     await expect(editToggle).not.toBeChecked()
     const restarted = JSON.parse(await editorConfig.inputValue())
     const resumed = restarted.mcpServers['novalist-manuscript']
-    expect(resumed.url).toBe(await endpoint.inputValue())
+    expect(resumed.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     expect(restarted.customClientPreference).toBeUndefined()
     expect(/^Bearer [0-9a-f]{64}$/.test(resumed.headers.Authorization)).toBe(true)
     expect(resumed.headers.Authorization !== headers.Authorization).toBe(true)

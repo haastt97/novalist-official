@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Novalist.Backend\Novalist.Backend.csproj" />
+    <ProjectReference Include="..\..\Novalist.Extensions.Mcp\Novalist.Extensions.Mcp.csproj" />
     <ProjectReference Include="..\Novalist.TestExtension\Novalist.TestExtension.csproj" />
     <ProjectReference Include="..\..\Novalist.Sdk.Example\Novalist.Sdk.Example.csproj" />
   </ItemGroup>
@@ -32,4 +33,12 @@
     <Compile Include="../Novalist.Sync.Client.Tests/TestSupport.cs" Link="TestHelpers/TestSupport.cs" />
     <Using Include="Novalist.Tests.Support" />
   </ItemGroup>
+  <Target Name="CopyMcpExtensionFixture" AfterTargets="Build">
+    <ItemGroup>
+      <McpExtensionFixture Include="../../Novalist.Extensions.Mcp/bin/$(Configuration)/$(TargetFramework)/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(McpExtensionFixture)"
+          DestinationFiles="@(McpExtensionFixture->'$(TargetDir)Fixtures/McpExtension/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

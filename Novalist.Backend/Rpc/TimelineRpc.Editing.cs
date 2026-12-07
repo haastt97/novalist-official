@@ -37,6 +37,18 @@ public sealed partial class TimelineRpc
         string? dependsOnEventId = null, int? dependsOnOffsetDays = null,
         string? dependsOnFrom = null, bool? dateLocked = null)
     {
+        SaveManualEvent(id, title, date, description, categoryId, linkedChapterGuid, characters, locations,
+            endDate, timelineIds, dependsOnEventId, dependsOnOffsetDays, dependsOnFrom, dateLocked);
+        await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal TimelineManualEvent SaveManualEvent(
+        string? id, string title, string date, string description, string categoryId,
+        string? linkedChapterGuid, string[]? characters, string[]? locations, string? endDate,
+        string[]? timelineIds, string? dependsOnEventId, int? dependsOnOffsetDays, string? dependsOnFrom,
+        bool? dateLocked, bool inheritActiveTimeline = true)
+    {
         var timeline = _workspace.Projects.ProjectSettings.Timeline;
         var existing = id == null ? null : timeline.ManualEvents.FirstOrDefault(e => e.Id == id);
         if (existing == null)
@@ -72,7 +84,7 @@ public sealed partial class TimelineRpc
             var kept = timelineIds.Where(known.Contains).Distinct(StringComparer.Ordinal).ToList();
             existing.TimelineIds = kept.Count == 0 ? null : kept;
         }
-        else if (existing.TimelineIds == null && !string.IsNullOrEmpty(timeline.ActiveTimelineId))
+        else if (inheritActiveTimeline && existing.TimelineIds == null && !string.IsNullOrEmpty(timeline.ActiveTimelineId))
         {
             // Written while looking at one timeline: it belongs there, or it
             // would vanish the moment it was saved.
@@ -107,9 +119,7 @@ public sealed partial class TimelineRpc
         // gets the same chronology the timeline shows.
         Core.Services.TimelineDependencies.Resolve(
             timeline.ManualEvents, _workspace.Projects.ActiveBook?.Calendar);
-
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
+        return existing;
     }
 
     /// <summary>
@@ -119,14 +129,20 @@ public sealed partial class TimelineRpc
     [JsonRpcMethod("timeline/addTimeline")]
     public async Task<TimelineDto> AddTimelineAsync(string name)
     {
-        var timeline = _workspace.Projects.ProjectSettings.Timeline;
-        timeline.Timelines.Add(new TimelineTrack
+        AddTimeline(name);
+        await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal TimelineTrack AddTimeline(string name)
+    {
+        var track = new TimelineTrack
         {
             Id = $"tl-{Guid.NewGuid().ToString("N")[..8]}",
             Name = string.IsNullOrWhiteSpace(name) ? "Timeline" : name.Trim()
-        });
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
+        };
+        _workspace.Projects.ProjectSettings.Timeline.Timelines.Add(track);
+        return track;
     }
 
     /// <summary>Renames a timeline. An unknown id changes nothing.</summary>
@@ -146,9 +162,16 @@ public sealed partial class TimelineRpc
     [JsonRpcMethod("timeline/deleteTimeline")]
     public async Task<TimelineDto> DeleteTimelineAsync(string timelineId, string disposition, string? targetTimelineId = null)
     {
+        if (RemoveTimeline(timelineId, disposition, targetTimelineId))
+            await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal bool RemoveTimeline(string timelineId, string disposition, string? targetTimelineId)
+    {
         var timeline = _workspace.Projects.ProjectSettings.Timeline;
         if (timeline.Timelines.Count < 2 || !timeline.Timelines.Any(t => t.Id == timelineId))
-            return await Get();
+            return false;
         if (disposition != "move" && disposition != "delete" && disposition != "orphan")
             throw new ArgumentException("Choose what to do with the timeline's events.");
 
@@ -181,14 +204,21 @@ public sealed partial class TimelineRpc
         }
         timeline.Timelines.RemoveAll(t => t.Id == timelineId);
         if (timeline.ActiveTimelineId == timelineId) timeline.ActiveTimelineId = string.Empty;
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
+        return true;
     }
 
     [JsonRpcMethod("timeline/importOutline")]
     public async Task<TimelineDto> ImportTimelineOutlineAsync(string path)
     {
-        using var parser = new TextFieldParser(path) { TextFieldType = FieldType.Delimited, HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
+        using var reader = File.OpenText(path);
+        ImportTimelineOutline(reader);
+        await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal int ImportTimelineOutline(TextReader reader)
+    {
+        using var parser = new TextFieldParser(reader) { TextFieldType = FieldType.Delimited, HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         parser.SetDelimiters(",");
         string[] required = ["Name", "Date", "Ends", "Pin this date", "Timeline name", "Who Was There", "Where", "Category", "Link to Chapter", "Description"];
         var header = parser.ReadFields() ?? throw new ArgumentException("The CSV file is empty.");
@@ -248,8 +278,7 @@ public sealed partial class TimelineRpc
                 CategoryId = category?.Id ?? "", LinkedChapterGuid = chapter, Description = row[9], Order = timeline.ManualEvents.Count
             });
         }
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
+        return rows.Count;
     }
 
     /// <summary>Shows one timeline, or all of them with an empty id.</summary>
@@ -267,14 +296,19 @@ public sealed partial class TimelineRpc
     [JsonRpcMethod("timeline/deleteEvent")]
     public async Task<TimelineDto> DeleteEventAsync(string id)
     {
+        DeleteEvent(id);
+        await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal void DeleteEvent(string id)
+    {
         var timeline = _workspace.Projects.ProjectSettings.Timeline;
         timeline.ManualEvents.RemoveAll(e => e.Id == id);
         // Anything hanging off it keeps the date it has rather than pointing
         // at an anchor that is gone.
         foreach (var orphan in timeline.ManualEvents.Where(e => e.DependsOnEventId == id))
             orphan.DependsOnEventId = null;
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
     }
 
     [JsonRpcMethod("timeline/structureTemplates")]
@@ -288,8 +322,15 @@ public sealed partial class TimelineRpc
     [JsonRpcMethod("timeline/applyStructureTemplate")]
     public async Task<TimelineDto> ApplyStructureTemplateAsync(string templateId)
     {
+        if (ApplyStructureTemplate(templateId))
+            await _workspace.Projects.SaveProjectSettingsAsync();
+        return await Get();
+    }
+
+    internal bool ApplyStructureTemplate(string templateId)
+    {
         var template = new StoryStructureService(_workspace.Projects).Find(templateId);
-        if (template == null) return await Get();
+        if (template == null) return false;
 
         var timeline = _workspace.Projects.ProjectSettings.Timeline;
         var sameTemplate = string.Equals(timeline.StructureTemplateId, template.Id, StringComparison.OrdinalIgnoreCase);
@@ -346,7 +387,6 @@ public sealed partial class TimelineRpc
                 Order = nextOrder++
             });
         }
-        await _workspace.Projects.SaveProjectSettingsAsync();
-        return await Get();
+        return true;
     }
 }

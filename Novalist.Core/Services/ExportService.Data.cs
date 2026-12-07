@@ -292,7 +292,10 @@ public partial class ExportService
         => values == null ? string.Empty : string.Join("; ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
 
     /// <summary>Export authored timeline events as a spreadsheet outline.</summary>
-    public async Task ExportTimelineOutlineAsync(string outputPath)
+    public Task ExportTimelineOutlineAsync(string outputPath)
+        => File.WriteAllTextAsync(outputPath, BuildTimelineOutline(), Encoding.UTF8);
+
+    public string BuildTimelineOutline()
     {
         var timeline = _projectService.ProjectSettings.Timeline;
         var chapterList = _projectService.GetChaptersOrdered().ToList();
@@ -319,6 +322,6 @@ public partial class ExportService
                 Names(ev.Characters), Names(ev.Locations), categories.GetValueOrDefault(ev.CategoryId, ev.CategoryId),
                 chapters.GetValueOrDefault(ev.LinkedChapterGuid, ev.LinkedChapterGuid), ev.Description]));
         }
-        await File.WriteAllTextAsync(outputPath, sb.ToString(), Encoding.UTF8);
+        return sb.ToString();
     }
 }

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP Connection</title>
+  <link rel="stylesheet" href="connection.css">
+  <script src="__novalist/theme.js"></script>
+  <script src="connection.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>MCP Connection</h1>
+    <label><input id="server" type="checkbox" disabled> Share the open draft with a local MCP client</label>
+    <p id="scope" role="status">Checking the open draft…</p>
+    <fieldset id="sharing" hidden>
+      <label><input id="scene-edits" type="checkbox"> Allow scene text edits</label>
+      <label for="planning">Planning access</label>
+      <select id="planning">
+        <option value="none">Off</option>
+        <option value="read">Read planning data</option>
+        <option value="write">Read planning data and edit timelines</option>
+      </select>
+      <label for="config">MCP client configuration (JSON)</label>
+      <textarea id="config" dir="ltr" rows="11" wrap="off" spellcheck="false"
+        autocomplete="off" autocapitalize="off" aria-describedby="config-hint"></textarea>
+      <div class="actions">
+        <button id="copy" type="button">Copy configuration</button>
+        <button id="reset" type="button">Restore generated configuration</button>
+      </div>
+      <p id="config-hint">Keep the access token private.</p>
+    </fieldset>
+    <p id="feedback" role="status"></p>
+  </main>
+</body>
+</html>

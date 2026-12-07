@@ -27,6 +27,9 @@ public interface IHostServices
     /// <summary>Scene metadata, acts, plot threads and timeline events.</summary>
     IExtensionStoryService StoryService { get; }
 
+    /// <summary>Desktop automation sessions for the currently open draft, when available.</summary>
+    Novalist.Sdk.Automation.IExtensionAutomationService? Automation => null;
+
     /// <summary>Snapshots, other drafts, and the project's files.</summary>
     IExtensionArchiveService ArchiveService { get; }
 

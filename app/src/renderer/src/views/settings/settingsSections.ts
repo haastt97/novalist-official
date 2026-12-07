@@ -349,12 +349,6 @@ export const SETTINGS_REGISTRY: readonly SettingsSectionMetadata[] = [
       ]),
       control('github-token', 'settings.githubToken', 'set-github-token', [
         'settings.githubTokenDesc'
-      ]),
-      control('manuscript-mcp', 'manuscriptMcp.title', 'set-manuscript-mcp', [
-        'manuscriptMcp.hint'
-      ]),
-      control('manuscript-mcp-write', 'manuscriptMcp.allowEdits', 'set-manuscript-mcp-write', [
-        'manuscriptMcp.writeHint'
       ])
     ]
   },

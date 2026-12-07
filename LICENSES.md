@@ -72,12 +72,12 @@ SOFTWARE.
 
 ## Model Context Protocol C# SDK (Apache-2.0)
 
-The desktop manuscript MCP server uses version 2.4.1 of the
+The optional Novalist MCP extension uses version 2.4.1 of the
 [Model Context Protocol C# SDK](https://github.com/modelcontextprotocol/csharp-sdk),
-including its ASP.NET Core integration. The desktop backend ships the SDK's
-[Apache 2.0 licence](Novalist.Backend/Licenses/ModelContextProtocol.LICENSE.txt)
-and [third-party notices](Novalist.Backend/Licenses/ModelContextProtocol.THIRD-PARTY-NOTICES.txt).
-It also ships the [MIT licence](Novalist.Backend/Licenses/Microsoft.Extensions.AI.LICENSE.txt)
+including its ASP.NET Core integration. The extension ships the SDK's
+[Apache 2.0 licence](Novalist.Extensions.Mcp/Licenses/ModelContextProtocol.LICENSE.txt)
+and [third-party notices](Novalist.Extensions.Mcp/Licenses/ModelContextProtocol.THIRD-PARTY-NOTICES.txt).
+It also ships the [MIT licence](Novalist.Extensions.Mcp/Licenses/Microsoft.Extensions.AI.LICENSE.txt)
 for the SDK's Microsoft.Extensions.AI.Abstractions dependency.
 
 ## YamlDotNet (MIT)

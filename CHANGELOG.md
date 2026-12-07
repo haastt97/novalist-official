@@ -21,9 +21,13 @@ could encounter in a previously released version.
 
 ## [Unreleased]
 
+### Added
+
+- **Novalist MCP extension** connects local clients to the open manuscript. Optional planning access adds the book premise, plotlines, and Timeline tools, including CSV import and export.
+
 ### Changed
 
-- **Manuscript MCP configuration** is visible and editable in Settings before you copy it into a client.
+- **Manuscript MCP** is now installed separately. Start sharing and copy the editable client configuration from **Plan → MCP Connection**.
 
 ### Fixed
 

@@ -1,0 +1,22 @@
+{
+  "id": "com.novalist.fork.mcp",
+  "name": "Novalist MCP",
+  "description": "Connect a local MCP client to the manuscript and Timeline.",
+  "version": "0.1.0",
+  "author": "Novalist Fork",
+  "entryAssembly": "Novalist.Extensions.Mcp.dll",
+  "minHostVersion": "3.6.0",
+  "tags": ["integration", "automation"],
+  "contributes": {
+    "views": [
+      {
+        "key": "com.novalist.fork.mcp.connection",
+        "title": "MCP Connection",
+        "iconPath": "M12 22v-5M9 8V2m6 6V2M7 8h10v5a5 5 0 0 1-10 0V8z",
+        "placement": "main",
+        "mode": "plan",
+        "entry": "web/connection.html"
+      }
+    ]
+  }
+}

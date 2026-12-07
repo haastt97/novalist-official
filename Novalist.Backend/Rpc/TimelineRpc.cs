@@ -221,7 +221,7 @@ public sealed partial class TimelineRpc
     /// Whether an event belongs on a timeline. An event naming none is on the
     /// first, so nothing written before timelines existed disappears.
     /// </summary>
-    private static bool OnTimeline(TimelineManualEvent manual, TimelineData timeline, string timelineId)
+    internal static bool OnTimeline(TimelineManualEvent manual, TimelineData timeline, string timelineId)
     {
         var ids = manual.TimelineIds;
         if (ids == null || ids.Count == 0)

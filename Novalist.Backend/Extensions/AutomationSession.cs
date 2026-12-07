@@ -1,12 +1,12 @@
 #if NOVALIST_IMPORT_API
-using ModelContextProtocol;
+using Novalist.Sdk.Automation;
 using Novalist.Core.Models;
 using Novalist.Core.Services;
 using Novalist.Core.Utilities;
 
-namespace Novalist.Backend.Mcp;
+namespace Novalist.Backend.Extensions;
 
-internal sealed partial class ManuscriptMcpScope : IDisposable
+internal sealed partial class AutomationSession : IAutomationSession
 {
     private readonly Workspace _workspace;
     private readonly SemaphoreSlim _workspaceGate;
@@ -21,11 +21,14 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
     private readonly EntityService _entities;
     private readonly CancellationTokenSource _stop = new();
     private volatile bool _writeEnabled;
+    private readonly Action<AutomationSession>? _onDispose;
+    private int _disposed;
 
-    public ManuscriptMcpScope(Workspace workspace, SemaphoreSlim workspaceGate)
+    public AutomationSession(Workspace workspace, SemaphoreSlim workspaceGate, Action<AutomationSession>? onDispose = null)
     {
         _workspace = workspace;
         _workspaceGate = workspaceGate;
+        _onDispose = onDispose;
         var projects = workspace.Projects;
         _openSession = projects.OpenSession;
         _projectRoot = projects.ProjectRoot ?? throw new InvalidOperationException("Open a project first.");
@@ -48,14 +51,26 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
     public string BookName => _workspace.Projects.ActiveBook!.Name;
     public string DraftName => _workspace.Projects.ActiveBook!.ActiveDraft!.Name;
 
-    public bool Matches => ReferenceEquals(_openSession, _workspace.Projects.OpenSession)
+    public bool Matches => !Stopped.IsCancellationRequested
+        && ReferenceEquals(_openSession, _workspace.Projects.OpenSession)
         && _projectRoot == _workspace.Projects.ProjectRoot
         && _bookId == _workspace.Projects.ActiveBook?.Id
         && _draftId == _workspace.Projects.ActiveBook?.ActiveDraftId
         && _draftRoot == _workspace.Projects.ActiveDraftRoot;
 
-    public void Stop() => _stop.Cancel();
-    public void Dispose() => _stop.Dispose();
+    public void Stop()
+    {
+        try { _stop.Cancel(); }
+        catch (ObjectDisposedException) { /* The extension already released the lease. */ }
+        catch (AggregateException error) { Log.Error($"Extension automation cancellation failed: {error.Message}"); }
+    }
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Stop();
+        _onDispose?.Invoke(this);
+        _stop.Dispose();
+    }
 
     public Task<BookInfo> GetBookAsync(CancellationToken ct) => RunAsync(
         _ => Task.FromResult(new BookInfo(_bookId, BookName, _draftId, DraftName)), ct);
@@ -92,7 +107,7 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
     private IEnumerable<SceneData> SharedScenes(string chapterId)
     {
         if (!_workspace.Projects.GetChaptersOrdered().Any(chapter => chapter.Guid == chapterId && chapter.DeletedAt == null))
-            throw new McpException("Chapter unavailable. Use list_chapters for the current draft.");
+            throw new AutomationException("Chapter unavailable. Use list_chapters for the current draft.");
 
         return _workspace.Projects.GetScenesForChapter(chapterId)
             .Where(scene => !scene.Inactive && !scene.ExcludeFromExport && scene.ArchivedAt == null);
@@ -104,12 +119,12 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
         string chapterId, string sceneId, CancellationToken ct)
     {
         if (!SharedScenes(chapterId).Any(scene => scene.Id == sceneId))
-            throw new McpException("Scene unavailable. Use list_scenes for the current chapter.");
+            throw new AutomationException("Scene unavailable. Use list_scenes for the current chapter.");
 
         var scene = await _reader.ResolveAsync(new(_bookId, _draftId, chapterId, sceneId), ct);
         var path = Path.Combine(_readDraftRoot, Path.GetRelativePath(_draftRoot, scene.Path));
         if (!IsUnlinkedPath(_readDraftRoot, _readProjectRoot) || !IsUnlinkedPath(path, _readDraftRoot))
-            throw new McpException("The scene file is linked or outside the shared draft.");
+            throw new AutomationException("The scene file is linked or outside the shared draft.");
 
         try
         {
@@ -117,7 +132,7 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new McpException("The saved scene could not be read. Open it in Novalist and retry.");
+            throw new AutomationException("The saved scene could not be read. Open it in Novalist and retry.");
         }
     }
 
@@ -141,7 +156,7 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
         try
         {
             if (!Matches)
-                throw new McpException("The open draft changed. Start a new MCP connection in Novalist.");
+                throw new AutomationException("The open draft changed. Start a new MCP connection in Novalist.");
             var result = await read(linked.Token);
             linked.Token.ThrowIfCancellationRequested();
             return result;
@@ -164,7 +179,7 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
     {
         ValidatePage(offset, limit, 4000);
         if (offset > text.Length || (offset < text.Length && char.IsLowSurrogate(text[offset])))
-            throw new McpException("Start at offset 0 or use the previous page's nextOffset.");
+            throw new AutomationException("Start at offset 0 or use the previous page's nextOffset.");
         var end = offset + Math.Min(limit, text.Length - offset);
         if (end < text.Length && char.IsLowSurrogate(text[end]))
             end += end == offset + 1 ? 1 : -1;
@@ -174,17 +189,8 @@ internal sealed partial class ManuscriptMcpScope : IDisposable
     private static void ValidatePage(int offset, int limit, int maximum)
     {
         if (offset < 0 || limit < 1 || limit > maximum)
-            throw new McpException($"Use a nonnegative offset and a limit from 1 to {maximum}.");
+            throw new AutomationException($"Use a nonnegative offset and a limit from 1 to {maximum}.");
     }
 }
 
-internal sealed record BookInfo(string BookId, string Book, string DraftId, string Draft);
-internal sealed record ChapterInfo(string Id, string Title);
-internal sealed record SceneInfo(string Id, string Title);
-internal sealed record ItemPage<T>(IReadOnlyList<T> Items, int? NextOffset);
-internal sealed record TextPage(string Text, int? NextOffset, string ContentHash)
-{
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? SceneRevision { get; init; }
-}
 #endif

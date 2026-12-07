@@ -39,6 +39,11 @@ runs:
       shell: bash
       run: dotnet build tests/Novalist.TestExtension/Novalist.TestExtension.csproj -c Debug
 
+    - name: Build optional MCP extension
+      if: inputs.build-app == 'true'
+      shell: bash
+      run: dotnet build Novalist.Extensions.Mcp/Novalist.Extensions.Mcp.csproj -c Debug
+
     - name: Cache Electron download
       uses: actions/cache@v4
       with:

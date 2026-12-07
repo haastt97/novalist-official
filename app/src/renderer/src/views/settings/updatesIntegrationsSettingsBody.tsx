@@ -1,5 +1,4 @@
 import { type SettingsBodyContext } from './settingsBodyContext'
-import { ManuscriptMcpSettings } from './ManuscriptMcpSettings'
 import { SettingInput } from './SettingsInputs'
 
 export function updatesIntegrationsSettingsBody(context: SettingsBodyContext): React.ReactNode {
@@ -42,7 +41,6 @@ export function updatesIntegrationsSettingsBody(context: SettingsBodyContext): R
         onCommit={(v) => void update('global', { githubToken: v.trim() || null })}
       />
       <div className="settings-hint">{t('settings.githubTokenDesc')}</div>
-      <ManuscriptMcpSettings />
     </>
   )
 }

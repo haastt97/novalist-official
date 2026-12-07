@@ -290,6 +290,12 @@ Novalist has known both since assigned casts shipped and never handed them over,
 
 Use `Language` for whatever your format calls a language declaration, and read `CoverImagePath` off disk if your format can hold a picture. A format that ignores them produces a file that claims to be English and has no cover, whatever the writer set.
 
+## Project-scoped automation
+
+On direct desktop builds, `host.Automation` can supply an `IAutomationSession` for a writer-enabled integration. Open a session only after an explicit user action. The session binds to the open project, book and draft, and its `Stopped` token fires when that scope closes or changes. Release the session when the extension or integration stops.
+
+Use the session for saved scene reads, AI-filtered Codex context, revision-checked scene edits and project Timeline operations. Scene edits and planning access are separate opt-ins. The host validates the live scope and revision when executing a mutation and publishes the resulting changes to the app. The [Novalist MCP extension](../Novalist.Extensions.Mcp/README.md) is an example client of these SDK APIs.
+
 ## Web views
 
 Inline editor actions can return `InlineActionDisposition.ShowInformation` to display `Text` without changing prose. `Alternatives` are choices for the writer to review, and `AsSuggestion` records an accepted edit as a suggestion. Do not insert informational results into the document or silently pick the first alternative.

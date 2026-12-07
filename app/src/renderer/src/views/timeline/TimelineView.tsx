@@ -63,9 +63,15 @@ export function useTimelineData() {
     setAddingTimeline(false)
     setRenamingTimeline(false)
     setRemovingTimeline(false)
-    void rpc.request<TimelineDto>('timeline/get').then((next) => {
-      if (active) setData(next)
-    })
+    let latest = 0
+    const refresh = (): void => {
+      const request = ++latest
+      void rpc.request<TimelineDto>('timeline/get').then((next) => {
+        if (active && request === latest) setData(next)
+      }).catch(() => { /* A project switch can close the previous timeline. */ })
+    }
+    const unsubscribe = rpc.onNotification('timeline/changed', refresh)
+    refresh()
     void rpc
       .request<{ id: string; displayName: string; description: string }[]>(
         'timeline/structureTemplates'
@@ -78,6 +84,7 @@ export function useTimelineData() {
       })
     return () => {
       active = false
+      unsubscribe()
     }
   }, [scope])
 

@@ -63,8 +63,7 @@ public sealed class UiBridge
     internal void WritingContentChanged(string workspaceId, long workspaceEpoch, SceneRef reference, string hash, int wordCount)
         => Send("writing/contentChanged", new { workspaceId, workspaceEpoch, reference, hash, wordCount });
 
-    internal void ManuscriptMcpStatusChanged()
-        => Send("manuscriptMcp/statusChanged", null);
+    internal void TimelineChanged() => Send("timeline/changed", null);
 
     /// <summary>New imported records let open library views merge them into their lists.</summary>
     public void ImportChanged(string? target = null, string? id = null)

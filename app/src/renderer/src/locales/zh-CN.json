@@ -72,6 +72,8 @@
     "recoveryTokenSaved": "已保存令牌 — 继续",
     "mode": "连接类型",
     "modeHosted": "中继服务器",
+    "modeMcp": "本地 MCP 客户端",
+    "mcpInstallHint": "安装或启用 Novalist MCP 扩展以连接本地客户端。",
     "modePersistent": "持久化服务器",
     "persistentSetupGuide": "持久化服务器设置指南",
     "persistentServerHint": "使用持久化 Novalist 服务器保存加密项目和更新。即使原始所有者离线，协作者也可以加入并获取遗漏的更改。",

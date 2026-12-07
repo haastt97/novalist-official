@@ -75,6 +75,6 @@ function CollaborationPanel({ onClose }: { onClose(): void }): React.JSX.Element
       <h2>{t('collaboration.title')}</h2>
       <button className="toolbar-button" aria-label={t('dialog.close')} onClick={onClose}><X size={16} /></button>
     </div>
-    <CollaborationCard />
+    <CollaborationCard onClose={onClose} />
   </div>
 }

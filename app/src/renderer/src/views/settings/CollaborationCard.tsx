@@ -7,12 +7,16 @@ import { DeviceRecovery } from './DeviceRecovery'
 import { DevicePairingRequest, DevicePairingApproval } from './DevicePairing'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
 import { useProjectStore } from '../../stores/projectStore'
+import { useExtensionsStore } from '../../stores/extensionsStore'
+import { useShellStore } from '../../stores/shellStore'
+import { ExtensionWebView } from '../extensions/ExtensionWebView'
+import { extensionsAvailable } from '../extensions/ExtensionsUnavailable'
 import { useCollaborationAccount } from '../../collaboration/useCollaborationAccount'
 import { readPreference, writePreference } from '../../collaboration/projectPreferences'
 
 export type CollaborationIntent = 'share' | 'join'
 
-export function CollaborationCard(): React.JSX.Element {
+export function CollaborationCard({ onClose }: { onClose(): void }): React.JSX.Element {
   const { t } = useTranslation()
   const loaded = useProjectStore(state => state.isLoaded)
   const project = useProjectStore(state => state.projectPath)
@@ -27,6 +31,9 @@ export function CollaborationCard(): React.JSX.Element {
   const [resetConfirm, setResetConfirm] = useState(false)
   const [forfeitAccess, setForfeitAccess] = useState(false)
   const [resetComplete, setResetComplete] = useState(false)
+  const mcpAvailable = !window.novalist.isMobile && extensionsAvailable()
+  const mcpView = useExtensionsStore(state => state.views.find(view =>
+    view.extensionId === 'com.novalist.fork.mcp' && view.key === 'com.novalist.fork.mcp.connection' && view.placement === 'main'))
   const persistent = mode === 'persistent'
   const serverMode = mode === 'hosted' || persistent
   const account = useCollaborationAccount(serverMode && !session, project)
@@ -62,13 +69,28 @@ export function CollaborationCard(): React.JSX.Element {
     </div>
     <label className="inspector-label" htmlFor="set-collaboration-mode">{t('collaboration.mode')}</label>
     <select id="set-collaboration-mode" className="dialog-input" value={mode} disabled={sharing || account.busy !== null}
-      onChange={event => { setMode(event.target.value); writePreference(project, { mode: event.target.value }) }}>
+      onChange={event => {
+        const nextMode = event.target.value
+        setMode(nextMode)
+        if (nextMode !== 'mcp') writePreference(project, { mode: nextMode })
+      }}>
       {steamAvailable && <option value="steam">{t('collaboration.modeSteam')}</option>}
       <option value="tcp">{t('collaboration.modeTcp')}</option>
       <option value="hosted">{t('collaboration.modeHosted')}</option>
       {window.novalist.platform !== 'android' && <option value="persistent">{t('collaboration.modePersistent')}</option>}
+      {mcpAvailable && <option value="mcp">{t('collaboration.modeMcp')}</option>}
     </select>
-    {!serverMode ? <PeerProjectCard key={mode} steam={mode === 'steam'} intent={intent} /> : <>
+    {mode === 'mcp' ? mcpView ? <div className="collaboration-mcp">
+      <ExtensionWebView view={mcpView} />
+    </div> : <>
+      <p className="settings-hint">{t('collaboration.mcpInstallHint')}</p>
+      <div className="settings-button-row">
+        <button className="dialog-button" onClick={() => {
+          useShellStore.getState().setMainView('extensions')
+          onClose()
+        }}>{t('extensions.title')}</button>
+      </div>
+    </> : !serverMode ? <PeerProjectCard key={mode} steam={mode === 'steam'} intent={intent} /> : <>
       <details><summary>{t('collaboration.serverHelp')}</summary>
       <p className="settings-hint" id="collaboration-server-help">{t(persistent ? 'collaboration.persistentServerHint' : 'collaboration.serverHint')}</p>
       <div className="settings-button-row">

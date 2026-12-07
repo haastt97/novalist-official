@@ -6,7 +6,7 @@ An optional desktop extension for connecting an MCP client to the open manuscrip
 
 Run `dotnet build Novalist.Extensions.Mcp/Novalist.Extensions.Mcp.csproj -c Release` from the repository root. In Novalist, go to **Extensions → Installed → Install from Folder** and select `Novalist.Extensions.Mcp/bin/Release/net10.0`. To distribute an installable package, zip the Release output with `extension.json` at the archive root and name it `com.novalist.fork.mcp.zip`.
 
-Open a book draft, then open **Plan → MCP Connection** under **From extensions**. Turn on sharing and copy the client configuration. The server binds to loopback and generates a fresh bearer token when sharing starts. Keep the token private. Closing or switching the project, book or draft, or disabling the extension, ends the session.
+Open a book draft, choose **Local MCP client** under **Collaborate → Connection type** to open the setup panel. You can also open **MCP Connection** from **Plan → From extensions**. Turn on sharing and copy the client configuration. The server binds to loopback and generates a fresh bearer token when sharing starts. Keep the token private. Closing or switching the project, book or draft, or disabling the extension, ends the session.
 
 ## Tool access
 

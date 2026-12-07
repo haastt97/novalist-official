@@ -27,6 +27,7 @@ could encounter in a previously released version.
 
 ### Changed
 
+- **Collaborate** offers **Local MCP client** in the connection type dropdown for access to the MCP setup panel.
 - **Manuscript MCP** is now installed separately. Start sharing and copy the editable client configuration from **Plan → MCP Connection**.
 
 ### Fixed

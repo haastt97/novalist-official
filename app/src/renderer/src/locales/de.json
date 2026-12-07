@@ -72,6 +72,8 @@
     "recoveryTokenSaved": "Token gesichert — weiter",
     "mode": "Verbindungstyp",
     "modeHosted": "Relay-Server",
+    "modeMcp": "Lokaler MCP-Client",
+    "mcpInstallHint": "Installiere oder aktiviere die Erweiterung Novalist MCP, um einen lokalen Client zu verbinden.",
     "modePersistent": "Persistenter Server",
     "persistentSetupGuide": "Einrichtungsanleitung für persistente Server",
     "persistentServerHint": "Ein persistenter Novalist-Server speichert verschlüsselte Projekte und Änderungen. Schreibende können auch beitreten und Änderungen abrufen, wenn der ursprüngliche Eigentümer offline ist.",

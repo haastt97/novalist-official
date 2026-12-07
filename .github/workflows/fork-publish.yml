@@ -1,0 +1,110 @@
+name: Publish fork desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_run:
+        description: Successful Fork desktop builds run ID
+        required: true
+        type: string
+      tag:
+        description: New fork release tag, for example v3.9.0-fork.5
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'haastt97/novalist-official' && github.ref == 'refs/heads/fork-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      BUILD_RUN: ${{ inputs.desktop_run }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the desktop build and release tag
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-fork\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.path, .head_branch, .head_sha, .conclusion] | @tsv' > "$RUNNER_TEMP/fork-run"
+          IFS=$'\t' read -r path branch commit conclusion < "$RUNNER_TEMP/fork-run"
+          test "$path" = .github/workflows/fork-release.yml
+          test "$branch" = fork-dev
+          test "$conclusion" = success
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          printf 'commit=%s\nversion=%s\nupdate=%s\n' \
+            "$commit" "${version%-fork.*}" "${version##*-fork.}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Download the tested installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/fork-assets"
+          mkdir -p "$assets"
+          for platform in linux-x64 windows-x64 macos-x64 macos-arm64; do
+            gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
+              --name "novalist-fork-$platform" --dir "$assets"
+          done
+      - name: Test and package the optional MCP extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet test tests/Novalist.Backend.Tests -c Release --filter 'FullyQualifiedName~ManuscriptMcpTests'
+          extension="$PWD/Novalist.Extensions.Mcp/bin/Release/net10.0"
+          test -s "$extension/extension.json"
+          (cd "$extension" && zip -q -r "$RUNNER_TEMP/fork-assets/com.novalist.fork.mcp.zip" .)
+      - name: Publish the tested desktop assets
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+          VERSION: ${{ steps.source.outputs.version }}
+          UPDATE_NUMBER: ${{ steps.source.outputs.update }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/fork-assets"
+          assets=(
+            novalist-fork-linux-x64.AppImage
+            novalist-fork-linux-x64.deb
+            novalist-fork-linux-x64.rpm
+            novalist-fork-windows-x64-setup.exe
+            novalist-fork-macos-x64.dmg
+            novalist-fork-macos-arm64.dmg
+            com.novalist.fork.mcp.zip
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          notes="$RUNNER_TEMP/fork-release-notes.md"
+          cat > "$notes" <<'NOTES'
+          ## Manuscript and planning MCP
+
+          The MCP connection is now an optional desktop extension. Install `com.novalist.fork.mcp.zip` from **Extensions → Installed**, open a draft, then use **Plan → MCP Connection** to start sharing and copy your local client configuration. Sharing starts off. Scene edits and planning access have separate permissions.
+
+          The extension reads saved scenes and eligible Codex context. Planning adds the open book’s premise and plotlines, timeline events and templates, and CSV import and export.
+          NOTES
+          printf '\n[Desktop build and smoke tests](https://github.com/%s/actions/runs/%s)\n' \
+            "$GITHUB_REPOSITORY" "$BUILD_RUN" >> "$notes"
+          tag_ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"
+          if existing=$(gh api "$tag_ref" --jq .object.sha 2>/dev/null); then
+            test "$existing" = "$SOURCE_COMMIT"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$SOURCE_COMMIT" --silent
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Novalist Fork $VERSION — fork update $UPDATE_NUMBER" --notes-file "$notes"

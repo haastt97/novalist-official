@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -285,6 +286,48 @@ public sealed class ManuscriptMcpTests : IDisposable
     }
 
     [Fact]
+    public async Task AutomationAvailabilityNotifiesRemainingSubscribersAndRevokesClosedDrafts()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        using var gate = new SemaphoreSlim(1, 1);
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        var availability = new List<bool>();
+        automation.AvailabilityChanged += () => throw new InvalidOperationException("Extension callback failed");
+        automation.AvailabilityChanged += () => availability.Add(automation.CanOpenSession);
+
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        automation.RevokeChangedScopes();
+        automation.RevokeChangedScopes();
+        using var scope = automation.OpenSession();
+        Assert.False(scope.Stopped.IsCancellationRequested);
+
+        workspace.Projects.CloseProject();
+        automation.RevokeChangedScopes();
+
+        Assert.Equal(new[] { true, false }, availability);
+        Assert.True(scope.Stopped.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task AutomationStopToleratesThrowingCancellationCallbacksAndReleasedLeases()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new AutomationSession(workspace, gate);
+        var notified = false;
+        using var observer = scope.Stopped.Register(() => notified = true);
+        using var throwing = scope.Stopped.Register(() => throw new InvalidOperationException("Extension callback failed"));
+
+        scope.Stop();
+        Assert.True(scope.Stopped.IsCancellationRequested);
+        Assert.True(notified);
+
+        scope.Dispose();
+        scope.Stop();
+    }
+
+    [Fact]
     public async Task FailedListenerStartsLeaveNoConnectionAndCanBeRetried()
     {
         using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
@@ -507,6 +550,7 @@ public sealed class ManuscriptMcpTests : IDisposable
         var projects = host.Workspace.Projects;
         var book = projects.ActiveBook!;
         book.Premise.Logline = "A voyage ends at the reef.";
+        book.Premise.Acts["Departure"] = "The fleet leaves the harbour.";
         await new PlotlineService(projects).CreateAsync("Vaima");
         await InstallExtensionAsync(rpc);
         var started = await PanelAsync(rpc, "start");
@@ -542,7 +586,11 @@ public sealed class ManuscriptMcpTests : IDisposable
         var revision = catalog.GetProperty("revision").GetString();
         var create = new Dictionary<string, object?> { ["name"] = "OC", ["revision"] = revision };
         Assert.True((await CallAsync("create_timeline", create)).IsError);
-        Assert.Equal("A voyage ends at the reef.", (await ResultAsync("get_book_premise")).GetProperty("logline").GetString());
+        var premise = await ResultAsync("get_book_premise");
+        Assert.Equal("A voyage ends at the reef.", premise.GetProperty("logline").GetString());
+        var act = Assert.Single(premise.GetProperty("acts").EnumerateArray());
+        Assert.Equal("Departure", act.GetProperty("act").GetString());
+        Assert.Equal("The fleet leaves the harbour.", act.GetProperty("summary").GetString());
         var plotlines = await ResultAsync("list_plotlines");
         Assert.Equal("Vaima", Assert.Single(plotlines.GetProperty("items").EnumerateArray()).GetProperty("name").GetString());
 
@@ -639,15 +687,83 @@ public sealed class ManuscriptMcpTests : IDisposable
     }
 
     [Fact]
-    public async Task PlanningEditsRejectLinkedSettingsStorage()
+    public async Task PlanningValidationLeavesTimelineRevisionUnchanged()
     {
-        if (OperatingSystem.IsWindows()) return;
         using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
         await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
-        var settingsPath = Path.Combine(workspace.Projects.ProjectRoot!, ".novalist", "settings.json");
-        var destination = Path.Combine(_temp.Path, "shared-settings.json");
-        File.Move(settingsPath, destination);
-        File.CreateSymbolicLink(settingsPath, destination);
+        using var gate = new SemaphoreSlim(1, 1);
+        using var scope = new AutomationSession(workspace, gate) { PlanningAccess = "write" };
+        var ct = CancellationToken.None;
+        var catalog = await scope.ListTimelinesAsync(ct);
+        var main = Assert.Single(catalog.Timelines);
+        var revision = catalog.Revision;
+
+        async Task RejectAsync(string message, Func<Task> edit)
+        {
+            var error = await Assert.ThrowsAsync<AutomationException>(edit);
+            Assert.Contains(message, error.Message);
+            Assert.Equal(revision, (await scope.ListTimelinesAsync(ct)).Revision);
+        }
+
+        await RejectAsync("retain at least one timeline", () =>
+            scope.RemoveTimelineAsync(main.Id, "delete", null, revision, ct));
+        await RejectAsync("Supply a timeline name", () => scope.CreateTimelineAsync(" ", revision, ct));
+        await RejectAsync("already has that name", () =>
+            scope.CreateTimelineAsync($" {main.Name.ToUpperInvariant()} ", revision, ct));
+        await RejectAsync("Supply an event title", () =>
+            scope.SaveTimelineEventAsync(null, new TimelineEventPatch(Title: " "), revision, ct));
+        await RejectAsync("Unknown category", () => scope.SaveTimelineEventAsync(null,
+            new TimelineEventPatch(Title: "Departure", CategoryId: "missing"), revision, ct));
+        await RejectAsync("Unknown chapter", () => scope.SaveTimelineEventAsync(null,
+            new TimelineEventPatch(Title: "Departure", LinkedChapterId: "missing"), revision, ct));
+        await RejectAsync("Set dependsOnFrom to start or end", () => scope.SaveTimelineEventAsync(null,
+            new TimelineEventPatch(Title: "Departure", DependsOnFrom: "middle"), revision, ct));
+
+        var first = await scope.SaveTimelineEventAsync(null, new TimelineEventPatch(Title: "Departure"), revision, ct);
+        var second = await scope.SaveTimelineEventAsync(null,
+            new TimelineEventPatch(Title: "Arrival", DependsOnEventId: first.Result.Id, DependsOnFrom: "end"),
+            first.Revision, ct);
+        Assert.Equal(first.Result.Id, second.Result.DependsOnEventId);
+        revision = second.Revision;
+
+        await RejectAsync("would form a cycle", () => scope.SaveTimelineEventAsync(first.Result.Id,
+            new TimelineEventPatch(DependsOnEventId: second.Result.Id), revision, ct));
+        var events = await scope.ListTimelineEventsAsync(null, 0, 10, ct);
+        Assert.Null(Assert.Single(events.Items, item => item.Id == first.Result.Id).DependsOnEventId);
+    }
+
+    [Fact]
+    public async Task PlanningEditsRejectLinkedSettingsStorage()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        var settingsDirectory = Path.Combine(workspace.Projects.ProjectRoot!, ".novalist");
+        var settingsPath = Path.Combine(settingsDirectory, "settings.json");
+        string destination;
+
+        if (OperatingSystem.IsWindows())
+        {
+            // Directory junctions can be created without the file-symlink privilege.
+            var linkedDirectory = Path.Combine(_temp.Path, "shared-settings");
+            Directory.Move(settingsDirectory, linkedDirectory);
+            using var junction = Process.Start(new ProcessStartInfo("cmd.exe",
+                $"/d /c mklink /J \"{settingsDirectory}\" \"{linkedDirectory}\"")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true
+            })!;
+            var errorOutput = await junction.StandardError.ReadToEndAsync();
+            await junction.WaitForExitAsync();
+            Assert.True(junction.ExitCode == 0, errorOutput);
+            destination = Path.Combine(linkedDirectory, "settings.json");
+        }
+        else
+        {
+            destination = Path.Combine(_temp.Path, "shared-settings.json");
+            File.Move(settingsPath, destination);
+            File.CreateSymbolicLink(settingsPath, destination);
+        }
+
         var original = await File.ReadAllTextAsync(destination);
         using var gate = new SemaphoreSlim(1, 1);
         using var scope = new AutomationSession(workspace, gate) { PlanningAccess = "write" };

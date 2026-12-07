@@ -29,7 +29,7 @@ export function useDialogKeyboard(onCancel: () => void): {
   const controls = (): HTMLElement[] =>
     Array.from(
       ref.current?.querySelectorAll<HTMLElement>(
-        'input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]'
+        'input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], iframe:not([tabindex="-1"]), [tabindex="0"]'
       ) ?? []
     ).filter((el) => el.getClientRects().length > 0)
 

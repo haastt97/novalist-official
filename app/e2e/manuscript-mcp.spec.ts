@@ -52,7 +52,10 @@ test('the installed MCP extension exposes a fresh read-only session and can edit
     await expect(toggle).not.toBeChecked()
     await expect(editToggle).toBeHidden()
 
-    await toggle.click()
+    await connectionType.focus()
+    await h.page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    await h.page.keyboard.press('Space')
     const editorConfig = panel.getByRole('textbox', { name: 'MCP client configuration (JSON)' })
     const copy = panel.getByRole('button', { name: 'Copy configuration' })
     const reset = panel.getByRole('button', { name: 'Restore generated configuration' })

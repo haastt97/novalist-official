@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       desktop_run:
-        description: Successful Fork desktop builds run ID
+        description: Fork desktop builds run ID
         required: true
         type: string
       tag:
         description: New fork release tag, for example v3.9.0-fork.5
         required: true
         type: string
+      linux_preview:
+        description: Publish only the tested Linux packages as a prerelease
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -25,6 +29,7 @@ jobs:
     env:
       BUILD_RUN: ${{ inputs.desktop_run }}
       RELEASE_TAG: ${{ inputs.tag }}
+      LINUX_PREVIEW: ${{ inputs.linux_preview }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Verify the desktop build and release tag
@@ -40,7 +45,13 @@ jobs:
           IFS=$'\t' read -r path branch commit conclusion < "$RUNNER_TEMP/fork-run"
           test "$path" = .github/workflows/fork-release.yml
           test "$branch" = fork-dev
-          test "$conclusion" = success
+          if [[ "$LINUX_PREVIEW" == true ]]; then
+            linux=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/jobs" \
+              --jq '.jobs[] | select(.name == "Linux x64") | .conclusion')
+            test "$linux" = success
+          else
+            test "$conclusion" = success
+          fi
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
           printf 'commit=%s\nversion=%s\nupdate=%s\n' \
             "$commit" "${version%-fork.*}" "${version##*-fork.}" >> "$GITHUB_OUTPUT"
@@ -57,7 +68,11 @@ jobs:
           set -euo pipefail
           assets="$RUNNER_TEMP/fork-assets"
           mkdir -p "$assets"
-          for platform in linux-x64 windows-x64 macos-x64 macos-arm64; do
+          platforms=(linux-x64)
+          if [[ "$LINUX_PREVIEW" == false ]]; then
+            platforms+=(windows-x64 macos-x64 macos-arm64)
+          fi
+          for platform in "${platforms[@]}"; do
             gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
               --name "novalist-fork-$platform" --dir "$assets"
           done
@@ -82,11 +97,15 @@ jobs:
             novalist-fork-linux-x64.AppImage
             novalist-fork-linux-x64.deb
             novalist-fork-linux-x64.rpm
-            novalist-fork-windows-x64-setup.exe
-            novalist-fork-macos-x64.dmg
-            novalist-fork-macos-arm64.dmg
             com.novalist.fork.mcp.zip
           )
+          if [[ "$LINUX_PREVIEW" == false ]]; then
+            assets+=(
+              novalist-fork-windows-x64-setup.exe
+              novalist-fork-macos-x64.dmg
+              novalist-fork-macos-arm64.dmg
+            )
+          fi
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           notes="$RUNNER_TEMP/fork-release-notes.md"
           cat > "$notes" <<'NOTES'
@@ -98,6 +117,13 @@ jobs:
           NOTES
           printf '\n[Desktop build and smoke tests](https://github.com/%s/actions/runs/%s)\n' \
             "$GITHUB_REPOSITORY" "$BUILD_RUN" >> "$notes"
+          title="Novalist Fork $VERSION — fork update $UPDATE_NUMBER"
+          release_options=()
+          if [[ "$LINUX_PREVIEW" == true ]]; then
+            title+=" (Linux preview)"
+            release_options+=(--prerelease)
+            printf '\nThis preview contains Linux x64 packages.\n' >> "$notes"
+          fi
           tag_ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"
           if existing=$(gh api "$tag_ref" --jq .object.sha 2>/dev/null); then
             test "$existing" = "$SOURCE_COMMIT"
@@ -107,4 +133,4 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" "${assets[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Novalist Fork $VERSION — fork update $UPDATE_NUMBER" --notes-file "$notes"
+            --title "$title" --notes-file "$notes" "${release_options[@]}"

@@ -238,6 +238,54 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("<p>Keep me</p>", await ReadAsync(edited, chapter, first));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task WholeCopyDecisionRejectsEditsAndDeletionsAfterReview(bool keepLocal, bool blocked)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        await using var host = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
+        await using var client = new ProjectSyncWorkspace(guest, new MemoryCredentials());
+        var (chapter, first) = await CreateNovelAsync(owner, temporary.Path);
+        var second = await owner.Projects.CreateSceneAsync(chapter.Guid, "Talk");
+        var third = await owner.Projects.CreateSceneAsync(chapter.Guid, "Leave");
+        await host.EnableAsync("devices", null, "127.0.0.1", Ct);
+        await client.JoinAsync("paired", null, await host.PairingCodeAsync(Ct), temporary.Combine("Guest copy"), Ct);
+        await owner.WriteSceneAsync(chapter.Guid, first.Id, "<p>Local</p>", "Local");
+        await guest.WriteSceneAsync(chapter.Guid, first.Id, "<p>Remote</p>", "Remote");
+        if (blocked) await guest.Projects.DeleteSceneAsync(chapter.Guid, second.Id);
+        await client.SyncAsync(Ct);
+        var rpc = new ProjectSyncRpc(host);
+        var heads = (await host.SyncAsync(Ct)).Status.Versions!;
+        Guid? choice = keepLocal ? null : heads.Single();
+        var review = await rpc.ReviewAsync(heads, Ct);
+        Assert.Equal(blocked ? "deletion" : null, review.Blocked);
+        Assert.False(string.IsNullOrEmpty(review.WholeCopyToken));
+        Assert.NotEqual(review.Token, review.WholeCopyToken);
+        await Assert.ThrowsAsync<IOException>(() => rpc.ResolveAsync(choice, heads, review.Token ?? "", Ct));
+
+        await owner.WriteSceneAsync(chapter.Guid, third.Id, "<p>New text</p>", "New text");
+        var stale = await Assert.ThrowsAsync<IOException>(() => rpc.ResolveAsync(choice, heads, review.WholeCopyToken, Ct));
+        Assert.Contains("changed since the review", stale.Message);
+        Assert.Equal("<p>New text</p>", await ReadAsync(owner, chapter, third));
+        var secondReview = await rpc.ReviewAsync(heads, Ct);
+        await owner.Projects.DeleteSceneAsync(chapter.Guid, third.Id);
+        await Assert.ThrowsAsync<IOException>(() => rpc.ResolveAsync(choice, heads, secondReview.WholeCopyToken, Ct));
+        var fresh = await rpc.ReviewAsync(heads, Ct);
+        Assert.Equal("deletion", fresh.Blocked);
+        Assert.Equal(2, Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync").Length);
+        Assert.False(Directory.Exists(Path.Combine(owner.SettingsDirectory!, "ProjectSync", "Recovered")));
+        Assert.Equal("<p>Local</p>", await ReadAsync(owner, chapter, first));
+        Assert.Equal("<p>Remote</p>", await ReadAsync(guest, chapter, first));
+        var result = await rpc.ResolveAsync(choice, heads, fresh.WholeCopyToken, Ct);
+        Assert.Equal(keepLocal ? "uploaded" : "downloaded", result.Status.State);
+        Assert.Equal(3, Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync").Length);
+    }
+
     [Fact]
     public async Task MultiplePublishedHeadsDoNotProvideAnUnambiguousSceneComparison()
     {
@@ -262,6 +310,12 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("history", review.Blocked);
         Assert.Null(review.Token);
         Assert.Empty(review.Scenes);
+        Assert.False(string.IsNullOrEmpty(review.WholeCopyToken));
+        await owner.Projects.WriteSceneContentAsync(chapter, scene, "<p>New local</p>");
+        var heads = conflict.Status.Versions;
+        await Assert.ThrowsAsync<IOException>(() => host.ResolveAsync(null, heads, review.WholeCopyToken, Ct));
+        var updated = await host.ReviewAsync(heads, Ct);
+        Assert.Equal("uploaded", (await host.ResolveAsync(null, [.. heads.Reverse()], updated.WholeCopyToken, Ct)).Status.State);
     }
 
     [Fact]
@@ -301,6 +355,11 @@ public sealed partial class ProjectSyncWorkspaceTests
         var failure = await Assert.ThrowsAsync<IOException>(() =>
             client.ReconcileAsync(heads, review.Token!, [new(scene.Id, "remote")], Ct));
         Assert.Contains("changed during review", failure.Message);
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(link), Ct);
+        await Assert.ThrowsAsync<IOException>(() => client.ResolveAsync(null, heads, review.WholeCopyToken, Ct));
+        onRead = null;
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(link with { CloudName = "Different link" }), Ct);
+        await Assert.ThrowsAsync<IOException>(() => client.ResolveAsync(heads.Single(), heads, review.WholeCopyToken, Ct));
         Assert.Equal(2, Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync").Length);
         Assert.Equal("<p>Local</p>", await ReadAsync(guest, chapter, scene));
     }

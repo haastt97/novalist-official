@@ -78,7 +78,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         var store = new FolderUserSyncStore(HostRevisionFolder(owner));
         var initialHead = Assert.Single(UserSyncHistory.Heads(await store.ListAsync(Ct)));
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => ownerSync.ResolveAsync(null, [initialHead.Id], Ct));
+            () => ownerSync.ResolveAsync(null, [initialHead.Id], "stale", Ct));
         Assert.Contains("no longer in conflict", stale.Message);
 
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>Remote edit</p>");
@@ -86,7 +86,8 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
         var conflict = (await ownerSync.SyncAsync(Ct)).Status;
         Assert.Equal("conflict", conflict.State);
-        var result = await ownerSync.ResolveAsync(null, conflict.Versions!, Ct);
+        var review = await ownerSync.ReviewAsync(conflict.Versions!, Ct);
+        var result = await ownerSync.ResolveAsync(null, conflict.Versions!, review.WholeCopyToken, Ct);
         Assert.Equal("uploaded", result.Status.State);
         Assert.Null(result.Status.RecoveryPath);
         Assert.Null(result.Project);

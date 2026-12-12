@@ -204,7 +204,7 @@ internal sealed partial class ProjectSyncWorkspace(
         }
     }
 
-    internal async Task<SyncResult> ResolveAsync(Guid? version, Guid[] expectedHeads, CancellationToken ct)
+    internal async Task<SyncResult> ResolveAsync(Guid? version, Guid[] expectedHeads, string wholeCopyToken, CancellationToken ct)
     {
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
@@ -220,6 +220,9 @@ internal sealed partial class ProjectSyncWorkspace(
         var currentHash = await UserSyncCheckpoint.GetContentHashAsync(capture, ct);
         if (Decide(versions, link, currentHash).Action != UserSyncAction.Conflict)
             throw new InvalidOperationException("These copies are no longer in conflict. Sync again.");
+        if (wholeCopyToken != WholeCopyFingerprint(root, link, currentHash, versions, heads) ||
+            CurrentRoot() != root || await RequireLinkAsync(root, ct) != link)
+            throw new IOException("The project or sync setup changed since the review. Review the changes again.");
         var selected = version is null ? null : heads.SingleOrDefault(head => head.Id == version)
             ?? throw new InvalidOperationException("That version is unavailable. Sync again to review the available versions.");
         var primary = selected ?? heads[0];

@@ -24,9 +24,10 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
   }
 
   function chooseWhole(version: string | null): void {
-    if (!review || !confirmed) return
+    if (!review?.wholeCopyToken || !confirmed) return
     setConfirmed(false)
-    void resolveProjectSync(version, versions)
+    setReview(null)
+    void resolveProjectSync(version, versions, review.wholeCopyToken)
   }
 
   return <div className="scene-sync-review">
@@ -82,7 +83,7 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
         {t('userSync.applyScenes')}
       </button>
     </>}
-    {review && <details>
+    {review?.wholeCopyToken && <details>
       <summary>{t('userSync.wholeCopy')}</summary>
       <p className="settings-hint">{t('userSync.wholeHint')}</p>
       <label>

@@ -14,7 +14,23 @@ internal sealed partial class ProjectSyncWorkspace
     internal sealed record SceneChange(string SceneId, string Chapter, string Title, string Change,
         string Baseline, string Local, string Remote);
     internal sealed record SceneReview(string? Token, SceneChange[] Scenes, string? Blocked,
-        string[]? MissingLocal = null, string[]? MissingRemote = null);
+        string[]? MissingLocal = null, string[]? MissingRemote = null)
+    {
+        // A blocked scene comparison can still support a reviewed whole-copy choice.
+        public string WholeCopyToken { get; init; } = string.Empty;
+    }
+
+    private string WholeCopyFingerprint(string root, Link link, string localHash,
+        IReadOnlyList<UserSyncRevision> versions, IReadOnlyList<UserSyncRevision> heads)
+    {
+        // Heads are sorted by ID by UserSyncHistory. Bind the choice to the
+        // reviewed revisions and setup even when there is no common baseline.
+        var baseline = versions.SingleOrDefault(v => v.Id == link.Baseline);
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            root, workspace.Projects.ActiveDraftRoot, link, localHash, baseline, heads
+        })));
+    }
 
     internal async Task<SceneReview> ReviewAsync(Guid[] expectedHeads, CancellationToken ct)
     {
@@ -77,10 +93,15 @@ internal sealed partial class ProjectSyncWorkspace
             Decide(versions, link, hash).Action != UserSyncAction.Conflict)
             throw new IOException("The available versions changed. Sync again to review them.");
 
+        ScenePlan Reviewed(ScenePlan plan) => plan with
+        {
+            Review = plan.Review with { WholeCopyToken = WholeCopyFingerprint(root, link, hash, versions, heads) }
+        };
+
         // Heads validates the full acyclic history, including all parents.
         // With just one head, every stored revision is its ancestor.
         if (heads.Count != 1 || expectedHeads.Length != 1 || link.Baseline == null)
-            return ScenePlan.Blocked("history");
+            return Reviewed(ScenePlan.Blocked("history"));
         var basis = versions.Single(v => v.Id == link.Baseline);
         var remote = heads[0];
         await using var original = await OpenArchiveAsync(store, basis.Id, ct);
@@ -91,7 +112,7 @@ internal sealed partial class ProjectSyncWorkspace
         await VerifyProjectIdentityAsync(other, root, ct);
         var token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{link.Id}/{basis.Id}/{basis.ArchiveHash}/{remote.Id}/{remote.ArchiveHash}/{hash}/{workspace.Projects.ActiveDraftRoot}")));
-        return await CompareFilesAsync(root, original, local, other, hash, token, ct);
+        return Reviewed(await CompareFilesAsync(root, original, local, other, hash, token, ct));
     }
 
     // Stream unchanged assets directly from the fresh local capture. The

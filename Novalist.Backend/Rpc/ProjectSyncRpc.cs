@@ -49,8 +49,8 @@ internal sealed class ProjectSyncRpc(ProjectSyncWorkspace sync)
         sync.ReconcileAsync(expectedHeads, token, choices, ct);
 
     [JsonRpcMethod("projectSync/resolve")]
-    public Task<ProjectSyncWorkspace.SyncResult> ResolveAsync(Guid? version, Guid[] expectedHeads, CancellationToken ct) =>
-        sync.ResolveAsync(version, expectedHeads, ct);
+    public Task<ProjectSyncWorkspace.SyncResult> ResolveAsync(Guid? version, Guid[] expectedHeads, string wholeCopyToken, CancellationToken ct) =>
+        sync.ResolveAsync(version, expectedHeads, wholeCopyToken, ct);
 
     [JsonRpcMethod("projectSync/repair")]
     public Task<ProjectSyncWorkspace.Status> RepairAsync(string? address, string? code, CancellationToken ct) =>

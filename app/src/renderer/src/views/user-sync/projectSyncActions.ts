@@ -116,6 +116,7 @@ export function runProjectSync(): Promise<void> {
 }
 
 export interface SceneReview {
+  wholeCopyToken: string
   token: string | null
   blocked: string | null
   missingLocal?: string[] | null
@@ -140,8 +141,8 @@ export function reconcileScenes(versions: string[], token: string, choices: Arra
     rpc.request<SyncResult>('projectSync/reconcile', [versions, token, choices])), applyResult)
 }
 
-export function resolveProjectSync(version: string | null, versions: string[]): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/resolve', [version, versions])), applyResult)
+export function resolveProjectSync(version: string | null, versions: string[], wholeCopyToken: string): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/resolve', [version, versions, wholeCopyToken])), applyResult)
 }
 
 export function repairProjectSync(address: string | null, code: string | null): Promise<void> {

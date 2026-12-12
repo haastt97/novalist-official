@@ -312,16 +312,20 @@ multiple competing revisions, missing scene identities, more than 200 changed
 scenes or over 32 MiB of changed scene files and scene manifests across the
 three versions. If either copy changes after review, sync and review again.
 
-If a scene or file is missing since the last shared revision, the review shows
-up to 20 missing entries for each copy. A moved file can appear under its old
+With one incoming version and a shared revision, review lists up to 20 missing
+entries per copy. Other histories may have no list. Novalist checks for missing
+files across the project and for missing scenes in the active draft when the
+three scene lists total at most 32 MiB. A moved file can appear under its old
 path. Check both projects before deciding, especially if you edited a scene
 that the other device deleted.
 
 After reviewing, expand **Choose one whole project** to keep a single copy.
 Save separate backups first if you need material from both. Tick the box to
 confirm that you want that copy’s deletions and structural changes, then choose
-the version to keep. Reviewing again clears the confirmation. Choosing the
-paired copy also saves the previous local working copy as a separate project.
+the version to keep. If the project or sync setup changed since your review,
+Novalist stops before publishing either choice. Review again and confirm the
+updated choice. Choosing the paired copy also saves the previous local working
+copy as a separate project.
 
 If you previously used a sync folder, open the working copy from the bookshelf
 and choose **Project sync → Turn off sync**. Your working copy and the saved

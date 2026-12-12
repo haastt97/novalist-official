@@ -194,7 +194,7 @@ public sealed partial class ProjectSyncWorkspaceTests
             var review = await guestSync.ReviewAsync(heads, Ct);
             Assert.Equal("both", Assert.Single(review.Scenes).Change);
             apply = route == "resolve"
-                ? () => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/resolve", heads.Single(), heads)
+                ? () => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/resolve", heads.Single(), heads, review.WholeCopyToken)
                 : () => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/reconcile", heads, review.Token,
                     new[] { new ProjectSyncWorkspace.SceneChoice(scene.Id, "remote") });
             // Both decisions publish a new revision, then fetch it for installation.
@@ -271,7 +271,7 @@ public sealed partial class ProjectSyncWorkspaceTests
                 // Resolve is itself a workspace transaction, so its attempted
                 // transition invalidates the epoch without publishing a copy.
                 var resolve = await Assert.ThrowsAsync<RemoteInvocationException>(() => client
-                    .InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/resolve", null, Array.Empty<Guid>())
+                    .InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/resolve", null, Array.Empty<Guid>(), "stale")
                     .WaitAsync(TestWait.Deadline, Ct));
                 Assert.Contains("already syncing this project", resolve.Message);
             }

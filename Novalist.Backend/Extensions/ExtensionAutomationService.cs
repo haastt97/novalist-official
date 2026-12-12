@@ -46,7 +46,7 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
             foreach (Action notify in changed.GetInvocationList())
             {
                 try { notify(); }
-                catch (Exception error) { Log.Error($"Extension automation callback failed: {error.Message}"); }
+                catch (Exception error) { Log.Error("Extension automation callback failed", error); }
             }
         }
     }

@@ -134,6 +134,8 @@ Extensions can register **multiple** hooks — a single extension might add a pa
 
 ### Local MCP client
 
+Novalist MCP 0.2.0 requires a desktop build with proposal support, even for read-only sharing. The extension checks for the new automation features when it loads. If the Installed tab reports missing proposal support, update Novalist or keep using the older compatible extension. Developers who implement their own automation sessions must [update them for the new SDK](https://github.com/haastt97/novalist-official/blob/fork-dev/docs/extension-guide.md#manuscript-proposals).
+
 Install the optional **Novalist MCP** extension on desktop. Open a book draft, choose **Collaborate → Connection type → Local MCP client** and turn on sharing. Keep the generated configuration private. It includes a token that grants access to this session.
 
 Each session starts with read access to saved, shareable manuscript text and eligible Codex context. Pick one of two optional permissions for scene changes.

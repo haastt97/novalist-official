@@ -35,6 +35,7 @@ could encounter in a previously released version.
 - The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.
 - A scene set two days after another now appears on the same date in Timeline and Calendar. Continuity uses that date when checking for unexplained jumps backwards.
 - Timeline’s reading order includes undated scenes and keeps the manuscript’s scene numbers when you filter the list. Switching from horizontal view now hides the date groups.
+- If an extension fails while a draft opens or sharing stops, the diagnostic log now records the error type and omits the extension’s message, which could include private text.
 
 ---
 

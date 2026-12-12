@@ -114,11 +114,11 @@ internal sealed partial class ProjectSyncWorkspace(
         var incoming = installed ? revisions.SingleOrDefault(revision => revision.Id == link.Baseline) : decision.RemoteRevision;
         if (incoming is null || (!installed && decision.Action != UserSyncAction.Pull))
             throw new InvalidOperationException("The sync source does not have one current project version. If a first upload is underway, try again once it finishes.");
-        if (installed) await VerifyInstalledIdentityAsync(store, incoming, root, ct);
+        if (installed) await VerifyInstalledIdentityAsync(store, incoming, root, link, ct);
         else
         {
             await SaveLinkAsync(root, link with { Baseline = incoming.Id }, ct);
-            await InstallAsync(store, incoming, root, ct);
+            await InstallAsync(store, incoming, root, link, ct);
         }
         var project = await workspace.OpenProjectAsync(root);
         if (installed)
@@ -191,11 +191,11 @@ internal sealed partial class ProjectSyncWorkspace(
             {
                 if (CurrentRoot() != root)
                     throw new InvalidOperationException("The project changed while sync was waiting. Open it and retry.");
-                if (staged is null) await InstallAsync(store, incoming, root, ct, contentHash);
+                if (staged is null) await InstallAsync(store, incoming, root, link, ct, contentHash);
                 else
                 {
                     await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
-                    await InstallAsync(staged, incoming, root, ct, contentHash);
+                    await InstallAsync(staged, incoming, root, link, ct, contentHash);
                 }
                 var project = await workspace.OpenProjectAsync(root);
                 await RememberInstalledAsync(root, link, incoming.Id);
@@ -246,7 +246,7 @@ internal sealed partial class ProjectSyncWorkspace(
         ProjectStateDto? project = null;
         if (selected is not null)
         {
-            await InstallAsync(store, resolved, root, ct, currentHash);
+            await InstallAsync(store, resolved, root, link, ct, currentHash);
             project = await workspace.OpenProjectAsync(root);
             await RememberInstalledAsync(root, link, resolved.Id);
         }

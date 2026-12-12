@@ -140,6 +140,96 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Theory]
+    [InlineData("join")]
+    [InlineData("resume")]
+    [InlineData("resolve")]
+    [InlineData("reconcile")]
+    public async Task DriveAccountSwitchDuringTheFinalDownloadCannotInstallOrOpenAnotherAccountsCopy(string route)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        using var drive = new DriveWorkspaceTransport();
+        using var paused = new PausingDriveTransport(drive);
+        using var http = new HttpClient(paused);
+        var credentials = new MemoryCredentials();
+        await using var ownerSync = await CreateDriveSyncAsync(owner, new MemoryCredentials(), http);
+        await using var guestSync = await CreateDriveSyncAsync(guest, credentials, http);
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        await ownerSync.EnableAsync(GoogleDriveMode, null, null, Ct, "account-one");
+        var cloud = Assert.Single(await guestSync.ListCloudProjectsAsync(GoogleDriveMode, "account-one", Ct));
+        var destination = temporary.Combine("Guest copy");
+        const string local = "<p>My unpublished edit</p>";
+        const string remote = "<p>Other device</p>";
+        using var gate = new SemaphoreSlim(1, 1);
+        var (client, server) = DriveSyncDispatchPair(guest, guestSync, gate);
+        using var clientLifetime = client;
+        using var serverLifetime = server;
+
+        Task<ProjectSyncWorkspace.SyncResult> Join() => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>(
+            "projectSync/join", GoogleDriveMode, cloud.Id, null, destination, "account-one");
+        Func<Task<ProjectSyncWorkspace.SyncResult>> apply = Join;
+        if (route is "join" or "resume")
+        {
+            if (route == "resume")
+            {
+                // The previous join installed its files but did not finish opening.
+                await Join();
+                await guest.CloseProjectAsync();
+                var path = Assert.Single(Directory.GetFiles(Path.Combine(guest.SettingsDirectory!, "ProjectSync"), "*.json"));
+                var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(path, Ct))!;
+                await File.WriteAllTextAsync(path, JsonSerializer.Serialize(link with { PendingJoin = true }), Ct);
+            }
+            var mediaRequests = 0;
+            paused.Match = request => request.RequestUri!.Query.Contains("alt=media", StringComparison.Ordinal) &&
+                Interlocked.Increment(ref mediaRequests) == drive.RevisionCount + 1;
+        }
+        else
+        {
+            await Join();
+            await guest.WriteSceneAsync(chapter.Guid, scene.Id, local, "My unpublished edit");
+            await owner.WriteSceneAsync(chapter.Guid, scene.Id, remote, "Other device");
+            Assert.Equal("uploaded", (await ownerSync.SyncAsync(Ct)).Status.State);
+            var heads = (await guestSync.SyncAsync(Ct)).Status.Versions!;
+            var review = await guestSync.ReviewAsync(heads, Ct);
+            Assert.Equal("both", Assert.Single(review.Scenes).Change);
+            apply = route == "resolve"
+                ? () => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/resolve", heads.Single(), heads)
+                : () => client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/reconcile", heads, review.Token,
+                    new[] { new ProjectSyncWorkspace.SceneChoice(scene.Id, "remote") });
+            // Both decisions publish a new revision, then fetch it for installation.
+            drive.AfterRevisionSaved = () =>
+                paused.Match = request => request.RequestUri!.Query.Contains("alt=media", StringComparison.Ordinal);
+        }
+
+        var applying = apply();
+        try
+        {
+            await paused.Entered.Task.WaitAsync(TestWait.Deadline, Ct);
+            await client.InvokeAsync("projectSync/disconnectGoogle").WaitAsync(TestWait.Deadline, Ct);
+            await PopulateGoogleAsync(credentials, "account-two");
+        }
+        finally { paused.Resume(); }
+        var stale = await Assert.ThrowsAsync<RemoteInvocationException>(() => applying.WaitAsync(TestWait.Deadline, Ct));
+        Assert.Contains("account", stale.Message);
+        await PopulateGoogleAsync(credentials, "account-one");
+        if (route is "join" or "resume")
+        {
+            Assert.Null(guest.Projects.ProjectRoot);
+            Assert.Equal(route == "resume", Directory.Exists(destination));
+            Assert.Equal("downloaded", (await Join()).Status.State);
+            Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
+        }
+        else
+        {
+            Assert.Equal(local, await ReadAsync(guest, chapter, scene));
+            Assert.Equal(remote, await ReadAsync(owner, chapter, scene));
+            Assert.Equal(3, drive.RevisionCount);
+            Assert.Equal("conflict", (await guestSync.SyncAsync(Ct)).Status.State);
+        }
+    }
+
+    [Theory]
     [InlineData("epoch")]
     [InlineData("link")]
     [InlineData("resolve")]

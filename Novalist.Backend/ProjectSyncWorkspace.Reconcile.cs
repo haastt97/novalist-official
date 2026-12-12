@@ -60,7 +60,7 @@ internal sealed partial class ProjectSyncWorkspace
 
         merged.Position = 0;
         await store.PublishAsync(revision, merged, ct);
-        await InstallAsync(store, revision, root, ct, plan.LocalHash);
+        await InstallAsync(store, revision, root, link, ct, plan.LocalHash);
         var project = await workspace.OpenProjectAsync(root);
         await RememberInstalledAsync(root, link, revision.Id);
         return new(View(link, "uploaded") with { RecoveryPath = recovery }, project);

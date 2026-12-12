@@ -102,7 +102,7 @@ internal sealed partial class ProjectSyncWorkspace
             {
                 var initial = revisions.SingleOrDefault(revision => revision.Id == link.Baseline)
                     ?? throw new IOException("This cloud folder already contains a different initial revision. Cancel setup or open it as a separate copy.");
-                await VerifyInstalledIdentityAsync(store, initial, root, ct);
+                await VerifyInstalledIdentityAsync(store, initial, root, link, ct);
                 baseline = initial.Id;
             }
             else
@@ -161,9 +161,7 @@ internal sealed partial class ProjectSyncWorkspace
         var account = link.AccountId ?? throw new InvalidDataException("The saved cloud account is invalid.");
         if (link.Mode == GoogleMode) return RequireGoogle().Open(account).OpenProject(location);
 
-        var folder = await ResolveAppleAsync(ct);
-        if (folder.AccountId != account)
-            throw new InvalidOperationException("Sign in to the Apple Account used to set up this sync.");
+        var folder = await ResolveAppleAsync(ct, account);
         if (!AppleProjectName().IsMatch(location)) throw new InvalidDataException("The saved iCloud project folder is invalid.");
         var path = AppleProjectPath(folder.Path, location, root);
         if (!await AppleProjectExistsAsync(folder, location, ct))
@@ -195,12 +193,14 @@ internal sealed partial class ProjectSyncWorkspace
         googleAccount is { IsConfigured: true } account ? account :
             throw new InvalidOperationException("This build has no Google Drive browser sign-in configuration.");
 
-    private async Task<AppleDriveFolder> ResolveAppleAsync(CancellationToken ct)
+    private async Task<AppleDriveFolder> ResolveAppleAsync(CancellationToken ct, string? expectedAccount = null)
     {
         if (appleFolder is null) throw new PlatformNotSupportedException("iCloud Drive setup is available on Apple devices.");
         var folder = await appleFolder(ct);
         if (string.IsNullOrWhiteSpace(folder.AccountId) || !Path.IsPathFullyQualified(folder.Path))
             throw new IOException("The iCloud Drive container is unavailable. Check your Apple Account and iCloud Drive settings.");
+        if (expectedAccount is not null && folder.AccountId != expectedAccount)
+            throw new InvalidOperationException("Sign in to the Apple Account used to set up this sync.");
         return folder;
     }
 

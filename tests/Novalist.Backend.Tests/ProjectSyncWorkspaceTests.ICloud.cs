@@ -112,8 +112,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("<p>Edited on the second device</p>", await ReadAsync(guest, chapter, scene));
     }
 
-    [Fact]
-    public async Task ICloudRefusesToSyncOrCompleteAnInFlightJoinAfterTheAppleAccountChanges()
+    [Theory]
+    [InlineData(2)] // Before opening the store.
+    [InlineData(3)] // After reading the archive, before installing it.
+    public async Task ICloudRefusesToSyncOrCompleteAnInFlightJoinAfterTheAppleAccountChanges(int switchAt)
     {
         using var temporary = new TempDir();
         var cloud = temporary.Combine("iCloud Drive", "Novalist");
@@ -126,7 +128,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         var guestResolutions = 0;
         await using var guestSync = new ProjectSyncWorkspace(guest, new MemoryCredentials(), appleFolder: _ =>
         {
-            var account = ++guestResolutions == 1 ? "account A" : "account B";
+            var account = ++guestResolutions < switchAt ? "account A" : "account B";
             return Task.FromResult(new ProjectSyncWorkspace.AppleDriveFolder(cloud, account));
         });
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
@@ -145,7 +147,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         var switchedDuringJoin = await Assert.ThrowsAsync<InvalidOperationException>(
             () => guestSync.JoinAsync(ICloudAccountMode, choice.Id, null, destination, Ct));
         Assert.Contains("Apple Account used to set up this sync", switchedDuringJoin.Message);
-        Assert.Equal(2, guestResolutions);
+        Assert.Equal(switchAt, guestResolutions);
         Assert.False(Directory.Exists(destination));
         Assert.Null(guest.Projects.ProjectRoot);
         Assert.Equal("<p>Private to account A</p>", await ReadAsync(owner, chapter, scene));

@@ -128,15 +128,23 @@ internal sealed partial class ProjectSyncWorkspace
         return revision;
     }
 
-    private async Task InstallAsync(
-        IUserSyncStore store, UserSyncRevision incoming, string root, CancellationToken ct, string? expectedLocal = null)
+    // Authorization at the start of a transfer can outlive the connected
+    // account. Check again before installing or reopening the working copy.
+    private async Task ConfirmDownloadAccountAsync(Link link, CancellationToken ct)
     {
-        await using var archive = await OpenArchiveAsync(store, incoming.Id, ct);
-        await InstallAsync(archive, incoming, root, ct, expectedLocal);
+        if (link.Mode == GoogleMode) await ConfirmGoogleAccountAsync(link.AccountId, ct);
+        if (link.Mode == AppleMode) await ResolveAppleAsync(ct, link.AccountId);
     }
 
     private async Task InstallAsync(
-        Stream archive, UserSyncRevision incoming, string root, CancellationToken ct, string? expectedLocal)
+        IUserSyncStore store, UserSyncRevision incoming, string root, Link link, CancellationToken ct, string? expectedLocal = null)
+    {
+        await using var archive = await OpenArchiveAsync(store, incoming.Id, ct);
+        await InstallAsync(archive, incoming, root, link, ct, expectedLocal);
+    }
+
+    private async Task InstallAsync(
+        Stream archive, UserSyncRevision incoming, string root, Link link, CancellationToken ct, string? expectedLocal)
     {
         await UserSyncCheckpoint.VerifyAsync(incoming, archive, ct);
         if (expectedLocal is not null)
@@ -145,16 +153,18 @@ internal sealed partial class ProjectSyncWorkspace
             if (await UserSyncCheckpoint.GetContentHashAsync(check, ct) != expectedLocal)
                 throw new IOException("The project changed during sync. Both versions were kept. Try again.");
         }
+        await ConfirmDownloadAccountAsync(link, ct);
         archive.Position = 0;
         await ProjectCheckpoint.InstallOrUpdateAsync(archive, root, ct);
     }
 
     private async Task VerifyInstalledIdentityAsync(IUserSyncStore store, UserSyncRevision incoming,
-        string root, CancellationToken ct)
+        string root, Link link, CancellationToken ct)
     {
         await using var archive = await OpenArchiveAsync(store, incoming.Id, ct);
         await UserSyncCheckpoint.VerifyAsync(incoming, archive, ct);
         await VerifyProjectIdentityAsync(archive, root, ct);
+        await ConfirmDownloadAccountAsync(link, ct);
     }
 
     private static async Task VerifyProjectIdentityAsync(Stream archive, string root, CancellationToken ct)

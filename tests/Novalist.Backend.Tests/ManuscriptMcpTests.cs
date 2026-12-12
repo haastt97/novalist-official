@@ -34,7 +34,7 @@ public sealed partial class ManuscriptMcpTests : IDisposable
         var chapter = await workspace.Projects.CreateChapterAsync("First chapter");
         await workspace.Projects.CreateChapterAsync("Second chapter");
         var scene = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Visible");
-        const string prose = "<p>Rose😀 opens the door.</p><p>Next line.</p>";
+        const string prose = "<p>Rose\U0001D11E opens the door.</p><p>Next line.</p>";
         await workspace.Projects.WriteSceneContentAsync(chapter, scene, prose);
         var excluded = await workspace.Projects.CreateSceneAsync(chapter.Guid, "Excluded");
         excluded.ExcludeFromExport = true;
@@ -87,9 +87,9 @@ public sealed partial class ManuscriptMcpTests : IDisposable
         Assert.Equal("Rose", firstPage.GetProperty("text").GetString());
         args["offset"] = firstPage.GetProperty("nextOffset").GetInt32();
         args["limit"] = 1;
-        var emoji = await CallAsync("read_scene", args);
-        Assert.Equal("😀", emoji.GetProperty("text").GetString());
-        args["offset"] = emoji.GetProperty("nextOffset").GetInt32();
+        var clef = await CallAsync("read_scene", args);
+        Assert.Equal("\U0001D11E", clef.GetProperty("text").GetString());
+        args["offset"] = clef.GetProperty("nextOffset").GetInt32();
         args.Remove("limit");
         var lastPage = await CallAsync("read_scene", args);
         Assert.Contains("Next line.", lastPage.GetProperty("text").GetString());
@@ -325,6 +325,37 @@ public sealed partial class ManuscriptMcpTests : IDisposable
 
         scope.Dispose();
         scope.Stop();
+    }
+
+    [Fact]
+    public async Task DrainingWaitsForShutdownAlreadyInProgress()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        await using var server = new LocalManuscriptMcp(automation, "test")
+        {
+            StartServer = app =>
+            {
+                app.Lifetime.ApplicationStopping.Register(() =>
+                {
+                    stopping.TrySetResult();
+                    release.Wait(TestWait.Deadline);
+                });
+                return app.StartAsync();
+            }
+        };
+        await server.StartAsync();
+        automation.Dispose();
+        await stopping.Task.WaitAsync(TestWait.Deadline);
+        var drain = server.DrainRevokedSessionAsync();
+        try { Assert.False(drain.IsCompleted); }
+        finally { release.Set(); }
+        await drain.WaitAsync(TestWait.Deadline);
+        Assert.False(server.ReadState().Status.Running);
     }
 
     [Fact]

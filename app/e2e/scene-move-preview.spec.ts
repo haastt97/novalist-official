@@ -14,6 +14,14 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
     await h.rpc('scenes/setRelativeTime', [guid, payoff.id, 2, 'Days'])
     await h.rpc('scenes/setCast', [guid, last.id, Array.from({ length: 10 }, (_, i) => 'missing-' + i), null])
     await h.rpc('promises/save', [setup.id, null, 'Lost letter', payoff.id])
+    // Undo starts asynchronously. Wait for the renderer to install the new
+    // manuscript order before requesting a report tied to its workspace epoch.
+    const waitForOrder = async (second: string): Promise<void> => {
+      await page.waitForFunction(id => {
+        const project = window.novalistStores.project.getState()
+        return project.chapters[0]?.scenes[1]?.id === id && !project.changingSceneStructure && !project.workspaceBusy
+      }, second)
+    }
     const report = async () => (await h.rpc<{ state: string }[]>('promises/report'))[0].state
     await page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
     const dialog = page.getByRole('dialog', { name: 'Move', exact: true })
@@ -43,9 +51,11 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
     expect(await report()).toBe('Kept')
     await apply.click()
     await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await waitForOrder(payoff.id)
     await expect.poll(report).toBe('OutOfOrder')
     await page.locator('.planning-view').getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await waitForOrder(setup.id)
     await expect.poll(report).toBe('Kept')
     expect(shapeOf(await state(h))).toEqual(original)
   } finally {
@@ -63,7 +73,30 @@ test('two destinations with the same title are distinguishable', async () => {
     const options = h.page.getByLabel('Destination').locator('option').filter({ hasText: 'Gate' })
     await expect(options).toHaveCount(2)
     expect(new Set(await options.allTextContents()).size).toBe(2)
+    await h.page.getByRole('dialog', { name: 'Move', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
   } finally {
     await h.close()
   }
+})
+
+test('a backlink crossing the move shows both scenes and the author’s reason', async () => {
+  const h = await launchApp('nl-preview-link-')
+  try {
+    const { page } = h
+    const { chapters: [chapter] } = await seedBook(h, { Coast: ['Clue', 'Answer'] })
+    await dismissTour(page)
+    const [clue, answer] = chapter.scenes
+    await h.rpc('links/add', [chapter.guid, clue.id, 'scene', answer.id, 'Explained at the landing'])
+    await page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
+    await page.locator('.structure-scene').filter({ hasText: 'Answer' }).getByRole('button', { name: 'Move', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Move', exact: true })
+    await dialog.getByLabel('Destination').selectOption({ label: 'Coast / Clue' })
+    await dialog.getByRole('button', { name: 'Preview move' }).click()
+    const row = dialog.locator('details').filter({ hasText: 'Linked scene order' })
+    await expect(row).toContainText('Explained at the landing')
+    await expect(row).toContainText('Before · Answer → After · Answer')
+    await row.locator('summary').click()
+    await expect(row.locator('article')).toHaveCount(2)
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  } finally { await h.close() }
 })

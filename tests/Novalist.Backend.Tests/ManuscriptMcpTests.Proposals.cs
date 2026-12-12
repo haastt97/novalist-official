@@ -11,6 +11,47 @@ namespace Novalist.Backend.Tests;
 
 public sealed partial class ManuscriptMcpTests
 {
+    [Theory]
+    [InlineData("Ada left.", "Ada crossed the harbour.")]
+    [InlineData("Then Ada", "Afterwards she")]
+    [InlineData("Ada", "")]
+    [InlineData("da", "lice")]
+    public async Task LinkedNamesAreReadableButOnlySurroundingProseCanBeEdited(string original, string replacement)
+    {
+        await using var host = CreateHost();
+        using var rpc = AttachTo(host);
+        await rpc.InvokeAsync<object>("project/create", _temp.Path, "Novel", "Book");
+        var projects = host.Workspace.Projects;
+        var chapter = await projects.CreateChapterAsync("Harbour");
+        var scene = await projects.CreateSceneAsync(chapter.Guid, "Leaving");
+        const string link = """<span class="nv-entity-mention" data-entity-id="ada">Ada</span>""";
+        const string html = $"<p>Then {link} left.</p>";
+        await host.Workspace.WriteSceneAsync(chapter.Guid, scene.Id, html, "Then Ada left.");
+        using var session = host.Workspace.Automation!.OpenSession();
+        var ct = CancellationToken.None;
+        var page = await session.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, ct);
+        Assert.Equal("Then Ada left.", page.Text);
+        var unsafeEdit = new SceneEditProposal(chapter.Guid, scene.Id, page.SceneRevision!, original, replacement, "Revise.");
+        var safeEdit = unsafeEdit with { OriginalText = " left.", ReplacementText = " returned." };
+        session.ProposalsEnabled = true;
+        var error = await Assert.ThrowsAsync<AutomationException>(() => session.ProposeSceneEditsAsync([unsafeEdit], ct));
+        Assert.Contains("linked", error.Message);
+        Assert.Empty(await rpc.InvokeAsync<PendingProposal[]>("proposals/inbox"));
+        session.WriteEnabled = true;
+        await Assert.ThrowsAsync<AutomationException>(() => session.ReplaceSceneTextAsync(
+            chapter.Guid, scene.Id, page.SceneRevision!, original, replacement, ct));
+        Assert.Equal(html, await projects.ReadSceneContentAsync(chapter, scene));
+        Assert.Empty(await new SnapshotService(projects, host.Workspace.FileService).ListAsync(scene));
+
+        session.ProposalsEnabled = true;
+        await session.ProposeSceneEditsAsync([safeEdit], ct);
+        var row = Assert.Single(await rpc.InvokeAsync<PendingProposal[]>("proposals/inbox"));
+        Assert.Equal("ok", await rpc.InvokeAsync<string>("proposals/decide", row.Id, "accept", null));
+        Assert.Equal($"<p>Then {link} returned.</p>", await projects.ReadSceneContentAsync(chapter, scene));
+        Assert.Equal(1, await projects.SyncMentionDisplayTextAsync("ada", "Alice"));
+        Assert.Equal($"<p>Then {link.Replace("Ada", "Alice")} returned.</p>", await projects.ReadSceneContentAsync(chapter, scene));
+    }
+
     [Fact]
     public async Task ProposalsAreAtomicReadOnlyUntilReviewedAndCannotGrantDirectEdits()
     {

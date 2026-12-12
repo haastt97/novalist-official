@@ -75,7 +75,7 @@ internal sealed partial class AutomationSession : IAutomationSession
     {
         try { _stop.Cancel(); }
         catch (ObjectDisposedException) { /* The extension already released the lease. */ }
-        catch (AggregateException error) { Log.Error($"Extension automation cancellation failed: {error.Message}"); }
+        catch (AggregateException error) { Log.Error("Extension automation cancellation failed", error); }
     }
     public void Dispose()
     {

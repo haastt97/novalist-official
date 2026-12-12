@@ -24,9 +24,17 @@ internal static class SceneMoveReview
         foreach (var promise in new PromiseService(project).Report())
             if (promise.State == PromiseState.OutOfOrder)
                 rows[new(promise.SceneId, "payoff", promise.PromiseId)] = new(promise.Label, "", promise.PayoffSceneId);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         string? anchor = null;
         foreach (var (_, scene, time) in StoryClock.InReadingOrder(project.ActiveBook!, project.ScenesManifest))
         {
+            // A link can point in either direction. Compare relative order, not
+            // position, so the same pass covers the moved scene and its backlinks.
+            foreach (var link in scene.Links ?? [])
+                if (string.Equals(link.Kind, LinkKinds.Scene, StringComparison.OrdinalIgnoreCase))
+                    rows[new(scene.Id, "linkOrder", link.TargetId)] =
+                        new(link.Note, seen.Contains(link.TargetId) ? "after" : "before", link.TargetId);
+            seen.Add(scene.Id);
             rows[new(scene.Id, "date", null)] = new("", time.Display, time.Derived ? anchor : null);
             if (time.Start != null) anchor = scene.Id;
         }

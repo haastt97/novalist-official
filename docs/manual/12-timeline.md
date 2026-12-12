@@ -69,7 +69,7 @@ The **By date / In reading order** button switches between them. In reading orde
 
 ## World history
 
-Open **Plan → Timeline → World history**. Choose **As of scene** to see what is true at that point, what each character has learned and what the reader already knows. Click a linked scene to read the evidence. **Refresh** picks up edits made in another window.
+Open **Plan → Timeline → World history**. On a phone, expand **View options** to reveal **World history**. Choose **As of scene** to see what is true at that point, what each character has learned and what the reader already knows. Click a linked scene to read the evidence. **Refresh** picks up edits made in another window.
 
 1. Create the relevant [Codex entries](06-codex.md) and give the scenes their story dates.
 2. Select **Add fact**. Choose the entry and a property, such as *Harbour* and *Access*. Enter *Open* for **Before**, *Closed* for **After**, and select the scene where the change takes effect. Leave **Before** empty when the earlier state is unknown.

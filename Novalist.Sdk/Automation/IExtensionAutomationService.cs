@@ -18,6 +18,7 @@ public interface IAutomationSession : IDisposable
     string BookName { get; }
     string DraftName { get; }
     bool WriteEnabled { get; set; }
+    bool ProposalsEnabled { get; set; }
     string PlanningAccess { get; set; }
     bool CanReadPlanning { get; }
     bool CanWritePlanning { get; }
@@ -28,6 +29,7 @@ public interface IAutomationSession : IDisposable
     Task<ItemPage<SceneInfo>> ListScenesAsync(string chapterId, int offset, int limit, CancellationToken ct);
     Task<TextPage> ReadSceneAsync(string chapterId, string sceneId, int offset, int limit, CancellationToken ct);
     Task<TextPage> ReadCodexAsync(string chapterId, string sceneId, int offset, int limit, CancellationToken ct);
+    Task<ProposalReceipt> ProposeSceneEditsAsync(SceneEditProposal[] edits, CancellationToken ct);
     Task<SceneEditResult> ReplaceSceneTextAsync(string chapterId, string sceneId, string sceneRevision,
         string original, string replacement, CancellationToken ct);
 
@@ -64,6 +66,9 @@ public sealed record TextPage(string Text, int? NextOffset, string ContentHash)
     public string? SceneRevision { get; init; }
 }
 public sealed record SceneEditResult(string SceneRevision);
+public sealed record SceneEditProposal(string ChapterId, string SceneId, string SceneRevision,
+    string OriginalText, string ReplacementText, string Reason);
+public sealed record ProposalReceipt(string BatchId, int Pending);
 
 public sealed record TimelineCatalog(IReadOnlyList<TimelineTrack> Timelines,
     IReadOnlyList<TimelineCategory> Categories, string StructureTemplateId, string Revision);

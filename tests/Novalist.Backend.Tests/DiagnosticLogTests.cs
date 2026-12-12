@@ -123,6 +123,30 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public async Task AutomationCallbackFailuresLogTypesWithoutExtensionMessages()
+    {
+        using var root = new TempDir();
+        using var workspace = new Workspace(root.Combine("settings"));
+        await workspace.Projects.CreateProjectAsync(root.Path, "Novel", "Book");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        using var session = automation.OpenSession();
+        automation.AvailabilityChanged += () => throw new InvalidOperationException("Private chapter title");
+        using var callback = session.Stopped.Register(() => throw new InvalidOperationException("Private scene excerpt"));
+        Log.SetSinkOverride(new LogFileSink(root.Combine("logs")));
+        Log.EnableFileLogging(true);
+
+        automation.RevokeChangedScopes();
+        session.Stop();
+
+        var content = DiagnosticLogSnapshot.Read(Log.CurrentLogPath);
+        Assert.Contains("Extension automation callback failed :: type=System.InvalidOperationException", content);
+        Assert.Contains("Extension automation cancellation failed :: type=System.AggregateException", content);
+        Assert.DoesNotContain("Private chapter title", content);
+        Assert.DoesNotContain("Private scene excerpt", content);
+    }
+
+    [Fact]
     public void Configure_RestoresPersistedOptIn_AndDefaultsOffSafely()
     {
         using var root = new TempDir();

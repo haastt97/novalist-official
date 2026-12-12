@@ -58,20 +58,42 @@ public sealed partial class ManuscriptStructureService
     {
         RequireContext(request.BookId, request.DraftId);
         ct.ThrowIfCancellationRequested();
-        var files = new StagedFileService(projects.FileService);
-        var staged = projects.CreateStaged(files);
-        var acts = new ActStructureService(staged);
-        if (request.Command is not RegroupActsCommand && acts.Build(RequireBook(staged)).Issues.Length != 0)
-            throw new InvalidOperationException("act-repair-required");
-        var focus = await ApplyAsync(staged, acts, request.Command, ct);
-        if (acts.Build(RequireBook(staged)).Issues.Length != 0) throw new InvalidOperationException("invalid-act-destination");
-        ct.ThrowIfCancellationRequested();
+        var (staged, files, focus) = await StageAsync(request.Command, ct);
+        if (request.Command is MoveScenesCommand { PreviewToken: { } token } move
+            && (await SceneMoveReview.CompareAsync(projects, staged, move, ct)).Token != token)
+            throw new InvalidOperationException("stale-move-preview");
         var hashes = new List<WritingSceneHash>();
         foreach (var chapter in staged.GetChaptersOrdered())
             foreach (var scene in staged.GetScenesForChapter(chapter.Guid))
                 if (files.Changes.Any(change => change.Path.Equals(staged.GetSceneFilePath(chapter, scene), StringComparison.OrdinalIgnoreCase)))
                     hashes.Add(new(new(request.BookId, request.DraftId, chapter.Guid, scene.Id), ContentHasher.Hash(await staged.ReadSceneContentAsync(chapter, scene))));
         return new(files.Changes, hashes.ToArray(), focus);
+    }
+
+    public async Task<SceneMovePreview> PreviewMoveAsync(string bookId, string draftId, MoveScenesCommand move, CancellationToken ct = default)
+    {
+        RequireContext(bookId, draftId);
+        if (move.SceneIds.Length != 1) throw new InvalidOperationException("Invalid structure selection.");
+        // Reload committed state into an overlay. Neither the live cache nor the undo journal is touched.
+        var source = projects.CreateStaged(new StagedFileService(projects.FileService));
+        await source.ReloadSharedProjectAsync();
+        var snapshot = new ManuscriptStructureService(source);
+        snapshot.RequireContext(bookId, draftId);
+        var (staged, _, _) = await snapshot.StageAsync(move, ct);
+        return await SceneMoveReview.CompareAsync(source, staged, move, ct);
+    }
+
+    private async Task<(ProjectService, StagedFileService, SceneRef?)> StageAsync(StructureCommand command, CancellationToken ct)
+    {
+        var files = new StagedFileService(projects.FileService);
+        var staged = projects.CreateStaged(files);
+        var acts = new ActStructureService(staged);
+        if (command is not RegroupActsCommand && acts.Build(RequireBook(staged)).Issues.Length != 0)
+            throw new InvalidOperationException("act-repair-required");
+        var focus = await ApplyAsync(staged, acts, command, ct);
+        if (acts.Build(RequireBook(staged)).Issues.Length != 0) throw new InvalidOperationException("invalid-act-destination");
+        ct.ThrowIfCancellationRequested();
+        return (staged, files, focus);
     }
 
     private void RequireContext(string bookId, string draftId)

@@ -25,21 +25,25 @@ internal sealed partial class AutomationSession
             if (!string.Equals(sceneRevision, snapshot.Hash, StringComparison.Ordinal))
                 throw new AutomationException("The scene changed. Read it again and use its new sceneRevision.");
             EnsureWritable(document);
-            var edited = EditProse(snapshot.Html, original, replacement);
-            var change = new Novalist.Core.Models.SceneChange(snapshot.Ref, snapshot.Revision, snapshot.Html, edited, snapshot.Hash);
-
-            var snapshots = new SnapshotService(_workspace.Projects, _workspace.FileService);
-            var request = new WritingCommitRequest(Guid.NewGuid().ToString("N"), _workspace.Coordinator?.Epoch ?? 0, [change], []);
-            var result = await new WritingMutationCoordinator(_workspace).CommitWithSnapshotAsync(request,
-                () => snapshots.TakeWritingContentAsync(document, "Before MCP edit", snapshot.Html), token);
-            if (result.Status != "committed")
-                throw new AutomationException("The scene could not be saved. Read it again before retrying or check it in Novalist.");
-
-            var revision = result.Hashes!.Single().Hash;
-            var (_, saved) = _workspace.ResolveScene(chapterId, sceneId);
-            _workspace.UiBridge.WritingContentChanged(_projectRoot, request.ExpectedEpoch, snapshot.Ref, revision, saved.WordCount);
-            return new SceneEditResult(revision);
+            return await CommitEditAsync(document, snapshot, original, replacement, token);
         }, ct);
+
+    private async Task<SceneEditResult> CommitEditAsync(ResolvedWritingScene document, WritingSceneSnapshot snapshot,
+        string original, string replacement, CancellationToken token)
+    {
+        var edited = EditProse(snapshot.Html, original, replacement);
+        var change = new Novalist.Core.Models.SceneChange(snapshot.Ref, snapshot.Revision, snapshot.Html, edited, snapshot.Hash);
+        var snapshots = new SnapshotService(_workspace.Projects, _workspace.FileService);
+        var request = new WritingCommitRequest(Guid.NewGuid().ToString("N"), _workspace.Coordinator?.Epoch ?? 0, [change], []);
+        var result = await new WritingMutationCoordinator(_workspace).CommitWithSnapshotAsync(request,
+            () => snapshots.TakeWritingContentAsync(document, "Before MCP edit", snapshot.Html), token);
+        if (result.Status != "committed")
+            throw new AutomationException("The scene could not be saved. Read it again before retrying or check it in Novalist.");
+        var revision = result.Hashes!.Single().Hash;
+        var (_, saved) = _workspace.ResolveScene(document.Chapter.Guid, document.Scene.Id);
+        _workspace.UiBridge.WritingContentChanged(_projectRoot, request.ExpectedEpoch, snapshot.Ref, revision, saved.WordCount);
+        return new SceneEditResult(revision);
+    }
 
     private void EnsureWritable(ResolvedWritingScene document)
     {
@@ -65,7 +69,7 @@ internal sealed partial class AutomationSession
     private static HtmlSearchText SceneSearchText(string html)
         => new(html, extendedBlockBoundaries: true, protectFootnotes: true);
 
-    private static string EditProse(string html, string original, string replacement)
+    private static int FindPassage(string html, HtmlSearchText prose, string original, string replacement)
     {
         if (original is null || replacement is null || original == replacement
             || original.IndexOfAny(LineBreaks) >= 0 || replacement.IndexOfAny(LineBreaks) >= 0)
@@ -73,12 +77,21 @@ internal sealed partial class AutomationSession
         if (TrackedChanges.HasChanges(html))
             throw new AutomationException("Review the scene's pending suggestions in Novalist before editing through MCP.");
 
-        var prose = SceneSearchText(html);
-        if (original.Length == 0 && string.IsNullOrWhiteSpace(prose.Text))
-            return $"{html}<p>{WebUtility.HtmlEncode(replacement)}</p>";
+        if (original.Length == 0 && string.IsNullOrWhiteSpace(prose.Text)) return 0;
         var first = prose.Text.IndexOf(original, StringComparison.Ordinal);
         if (original.Length == 0 || first < 0 || first != prose.Text.LastIndexOf(original, StringComparison.Ordinal))
             throw new AutomationException("Choose a passage that appears exactly once in the saved scene.");
+        if (prose.OverlapsEntityMention(first, original.Length))
+            throw new AutomationException("Choose a passage outside linked Codex names. Edit those names in Novalist.");
+        return first;
+    }
+
+    private static string EditProse(string html, string original, string replacement)
+    {
+        var prose = SceneSearchText(html);
+        FindPassage(html, prose, original, replacement);
+        if (original.Length == 0)
+            return $"{html}<p>{WebUtility.HtmlEncode(replacement)}</p>";
 
         var pattern = new Regex(Regex.Escape(original), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
         return prose.Replace(pattern, replacement).Html;

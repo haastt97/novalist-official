@@ -2,7 +2,7 @@
   "id": "com.novalist.fork.mcp",
   "name": "Novalist MCP",
   "description": "Connect a local MCP client to the manuscript and Timeline.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Novalist Fork",
   "entryAssembly": "Novalist.Extensions.Mcp.dll",
   "minHostVersion": "3.6.0",

@@ -114,9 +114,7 @@ Extensions implement hook interfaces from the Novalist SDK. The main contributio
 | `IWizardContributor` | Adds guided setup wizards the extension (or the user) can run. |
 | `IExportPostProcessor` | Checks a finished export and reports problems before you send it. Validating an EPUB properly means knowing the EPUB specification, which does not have to live in Novalist to be available in it. A check reads the file and reports; it never rewrites it. |
 
-An extension can also **propose an edit** to your prose. It appears as a [suggested edit](05-editor.md) with the extension's name on it, and you take it or turn it down like any other. You can undo a chapter moved to the trash or a scene moved to the archive.
-
-**Local MCP access works differently.** The optional [MCP extension](https://github.com/haastt97/novalist-official/blob/fork-dev/Novalist.Extensions.Mcp/README.md) starts each session with read access to eligible manuscript content. If you enable **Allow scene text edits**, the client can replace saved text without asking you to approve each change. Novalist checks the scene revision and takes a snapshot before applying the edit. Planning has its own permission, including an option to edit timelines. Stop sharing or switch project, book or draft to end the session.
+An extension can also **propose an edit** to your prose. It appears as a [suggested edit](05-editor.md) with the extension's name on it, and you take it or turn it down like any other. Some extensions can also write prose directly. Check the permissions you grant before sharing a draft. Extensions can move a chapter to the trash or archive a scene. You can undo both actions.
 
 An extension can read **what your book is about** — the premise and paragraph you wrote in the [Premise](11-dashboard.md#premise) card on the Dashboard, the genre, audience, comparable titles, setting, blurb and one-page synopsis, and the [publishing metadata](20-export.md) down to the series name and position. This is what lets an assistant give you an answer written for a cosy mystery rather than for "a novel"; before, it could read every word of your draft and still had nothing to tell it what kind of book the words were meant to add up to. Reading only: an extension cannot rewrite what your book is meant to be.
 
@@ -133,6 +131,19 @@ An extension can also work on a book other than the one you have open — listin
 The scene you are typing in is off limits entirely. An extension that writes prose — an importer, a cleanup pass, a generator — is refused outright while the open scene has unsaved changes, and passes over the whole book skip that scene and carry on with the rest. Without the refusal, its write and the editor's next autosave would overwrite each other and whichever landed second would win, silently.
 
 Extensions can register **multiple** hooks — a single extension might add a panel, an export format, and a custom entity type. The manifest's `minHostVersion` / `maxHostVersion` fields declare which Novalist versions the extension supports.
+
+### Local MCP client
+
+Novalist MCP 0.2.0 requires a desktop build with proposal support, even for read-only sharing. The extension checks for the new automation features when it loads. If the Installed tab reports missing proposal support, update Novalist or keep using the older compatible extension. Developers who implement their own automation sessions must [update them for the new SDK](https://github.com/haastt97/novalist-official/blob/fork-dev/docs/extension-guide.md#manuscript-proposals).
+
+Install the optional **Novalist MCP** extension on desktop. Open a book draft, choose **Collaborate → Connection type → Local MCP client** and turn on sharing. Keep the generated configuration private. It includes a token that grants access to this session.
+
+Each session starts with read access to saved, shareable manuscript text and eligible Codex context. Pick one of two optional permissions for scene changes.
+
+- **Propose only** lets the client send batches of exact replacements with reasons to the [Inbox](22-context-sidebar.md#mcp-proposals). Pending proposals stay out of the manuscript, word counts and exports. You decide on each change. You can stop sharing and finish reviewing in the same draft. Switching drafts or books, closing the project or quitting Novalist clears pending proposals.
+- **Allow scene text edits** lets the client change saved prose directly without waiting for an Inbox decision. Novalist makes a snapshot before each edit.
+
+**Planning access** is separate. You can share the premise, plotlines and Timeline data, and optionally permit changes to timelines. Turn off sharing when you are done. Starting another session generates a fresh token and resets the permissions.
 
 ### Editor contributions
 

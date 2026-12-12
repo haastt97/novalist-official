@@ -1,0 +1,24 @@
+.manuscript-proposals {
+  overflow-wrap: anywhere;
+}
+
+.manuscript-proposals .inbox-item {
+  margin-block-start: var(--nl-space-sm);
+  padding: var(--nl-space-sm);
+}
+
+.manuscript-proposals .inbox-where {
+  white-space: normal;
+}
+
+.proposal-before,
+.proposal-after {
+  white-space: pre-wrap;
+  padding-inline-start: var(--nl-space-sm);
+  border-inline-start: var(--nl-space-tightest) solid var(--nl-border);
+  user-select: text;
+}
+
+.proposal-after {
+  border-inline-start-color: var(--nl-accent);
+}

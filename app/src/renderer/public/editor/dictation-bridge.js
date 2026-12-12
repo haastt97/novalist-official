@@ -84,15 +84,8 @@ window.focusDictationCaret = function () {
 
 window.insertDictationText = function (id, text, paragraph, mergeClose, mergeOpen, tag) {
     if (!dictationAnchor || dictationAnchor.id !== id || window.NovalistEditorState.isComposing) return false;
-    const range = dictationAnchor.range;
-    if (dictationAnchor.root) {
-        if (!dictationAnchor.root.isConnected || !dictationAnchor.root.contains(dictationAnchor.node)) return false;
-        if (range.startContainer === dictationAnchor.root && dictationAnchor.node !== dictationAnchor.root) {
-            range.setStart(dictationAnchor.node, dictationAnchor.offset);
-            range.collapse(true);
-        }
-    }
-    if (!window.NovalistEditorState.editor.contains(range.startContainer)) return false;
+    const range = window.currentDictationRange();
+    if (!range || !window.NovalistEditorState.editor.contains(range.startContainer)) return false;
     const sel = window.getSelection();
     const saved = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
     const following = saved && saved.collapsed && saved.startContainer === range.startContainer

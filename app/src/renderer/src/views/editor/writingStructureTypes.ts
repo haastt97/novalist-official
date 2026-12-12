@@ -8,7 +8,7 @@ export type StructureCommand =
   | ({ kind: 'splitChapter'; title: string } & SplitProse)
   | { kind: 'insertChapter'; title: string; beforeChapterGuid: string | null; actName: string | null; dateRange?: ChapterDateRange }
   | { kind: 'insertScene'; chapterGuid: string; title: string; beforeSceneId: string | null }
-  | { kind: 'moveScenes'; sceneIds: string[]; targetChapterGuid: string; beforeSceneId: string | null }
+  | { kind: 'moveScenes'; sceneIds: string[]; targetChapterGuid: string; beforeSceneId: string | null; previewToken?: string }
   | { kind: 'moveChapters'; chapterGuids: string[]; beforeChapterGuid: string | null; targetActName: string | null }
   | { kind: 'createAct'; name: string; beforeActName: string | null }
   | { kind: 'renameAct'; oldName: string; newName: string }

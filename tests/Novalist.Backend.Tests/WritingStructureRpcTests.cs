@@ -115,6 +115,11 @@ public sealed class WritingStructureRpcTests
         Assert.Equal("committed", result.Status);
         Assert.NotNull(result.FocusScene);
         Assert.Single(result.State!.Chapters);
+        var move = new MoveScenesCommand([result.FocusScene.SceneId], result.FocusScene.ChapterGuid, null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.PreviewMoveAsync(book.Id, book.ActiveDraftId, 1, move));
+        Assert.Empty((await rpc.PreviewMoveAsync(book.Id, book.ActiveDraftId, 0, move)).Changes);
+        var stale = await rpc.StructureAsync(request with { TransactionId = "stale", Command = move with { PreviewToken = "invalid" } });
+        Assert.Equal("stale-move-preview", stale.ErrorCode);
         Assert.NotEmpty(rpc.PreviewRegroup(book.Id, book.ActiveDraftId, 0).RevisionToken);
         Assert.Throws<InvalidOperationException>(() => rpc.PreviewRegroup(book.Id, "wrong", 0));
         Assert.Empty((await rpc.UndoStructureAsync(result.OperationId!, 0)).State!.Chapters);

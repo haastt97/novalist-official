@@ -228,6 +228,9 @@ public sealed class BackendHost : IDisposable, IAsyncDisposable
         rpc.AddLocalRpcTarget(new DraftsRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new CorkboardRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new SuggestionsRpc(_workspace), targetOptions);
+#if NOVALIST_IMPORT_API
+        rpc.AddLocalRpcTarget(_automation.Proposals, targetOptions);
+#endif
         rpc.AddLocalRpcTarget(new StyleRpc(_workspace), targetOptions);
         rpc.AddLocalRpcTarget(new ReviewRpc(_workspace), targetOptions);
     }

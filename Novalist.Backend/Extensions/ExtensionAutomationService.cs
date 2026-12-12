@@ -11,6 +11,8 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
     private bool _disposed;
     private bool _wasAvailable;
 
+    internal Rpc.ManuscriptProposalsRpc Proposals { get; } = new(workspace, workspaceGate);
+
     public bool CanOpenSession => workspace.Projects.ActiveDraftRoot != null;
     public event Action? AvailabilityChanged;
 
@@ -20,7 +22,7 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!CanOpenSession) throw new AutomationException("Open a book draft before sharing.");
-            var session = new AutomationSession(workspace, workspaceGate, Remove);
+            var session = new AutomationSession(workspace, workspaceGate, Remove, Proposals);
             _sessions.Add(session);
             return session;
         }
@@ -28,6 +30,7 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
 
     public void RevokeChangedScopes()
     {
+        Proposals.DiscardIfScopeChanged();
         AutomationSession[] stale;
         bool availabilityChanged;
         lock (_gate)
@@ -43,7 +46,7 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
             foreach (Action notify in changed.GetInvocationList())
             {
                 try { notify(); }
-                catch (Exception error) { Log.Error($"Extension automation callback failed: {error.Message}"); }
+                catch (Exception error) { Log.Error("Extension automation callback failed", error); }
             }
         }
     }
@@ -63,6 +66,7 @@ internal sealed class ExtensionAutomationService(Workspace workspace, SemaphoreS
             _sessions.Clear();
         }
         foreach (var session in active) session.Stop();
+        Proposals.Clear();
     }
 }
 #endif

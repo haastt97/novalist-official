@@ -17,6 +17,7 @@ import { RubricPanel } from './RubricPanel'
 import { ContextPanel } from './ContextPanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { SuggestionsPanel } from './SuggestionsPanel'
+import { ManuscriptProposals } from './ManuscriptProposals'
 import { InboxPanel } from './InboxPanel'
 import { PanelResizer } from './PanelResizer'
 import { SceneNotesFields } from './SceneNotesFields'
@@ -199,6 +200,7 @@ export function Inspector({ onReadyChange, prepareHidden = false }: {
                 last place anybody looks for a change another person asked
                 for. This is the tab for things waiting on an answer, and the
                 book-wide list of scenes with edits is already in it. */}
+            <ManuscriptProposals />
             <SuggestionsPanel chapterGuid={openChapterGuid} sceneId={openSceneId} />
             <InboxPanel />
             {/* Unfinished business, all in one tab: open notes, prose set

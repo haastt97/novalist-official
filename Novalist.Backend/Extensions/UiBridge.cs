@@ -60,6 +60,8 @@ public sealed class UiBridge
     public void SceneAnnotationsChanged(string workspaceId, long workspaceEpoch, SceneRef reference)
         => Send("writing/annotationsChanged", new { workspaceId, workspaceEpoch, reference });
 
+    internal void ProposalsChanged() => Send("proposals/changed", null);
+
     internal void WritingContentChanged(string workspaceId, long workspaceEpoch, SceneRef reference, string hash, int wordCount)
         => Send("writing/contentChanged", new { workspaceId, workspaceEpoch, reference, hash, wordCount });
 

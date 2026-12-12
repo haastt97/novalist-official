@@ -23,14 +23,20 @@ could encounter in a previously released version.
 
 ### Added
 
+- **Preview move** in Structure shows which promises, linked scene orders, continuity warnings and story dates will change when you move one scene. Expand a change to read the affected scenes together.
 - **Collaborate → Connection type → Local MCP client** opens the optional MCP extension’s connection panel. You can still open it from **Plan → MCP Connection**.
+- **Propose only** lets the local MCP client send batches of scene edits to the **Inbox**. Numbers distinguish chapters and scenes with identical titles. Compare the original and proposed text, revise the wording and accept or reject each change. Novalist makes a snapshot before saving each accepted edit.
 
 ### Fixed
 
+- Dictation continues after the last phrase even when a delayed save arrives or the paragraph moves to another page.
+- Switching drafts waits for the previous MCP connection to close before the panel reports it as stopped.
+- MCP edits leave linked Codex names intact so renaming a character later cannot erase the surrounding prose.
 - LaTeX export on Linux and macOS preserves absolute Windows image paths when you open a project from another computer.
 - The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.
 - A scene set two days after another now appears on the same date in Timeline and Calendar. Continuity uses that date when checking for unexplained jumps backwards.
 - Timeline’s reading order includes undated scenes and keeps the manuscript’s scene numbers when you filter the list. Switching from horizontal view now hides the date groups.
+- If an extension fails while a draft opens or sharing stops, the diagnostic log now records the error type and omits the extension’s message, which could include private text.
 
 ---
 

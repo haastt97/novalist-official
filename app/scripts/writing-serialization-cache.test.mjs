@@ -90,3 +90,17 @@ test('remote rendering, presentation wrappers, and undo projections never return
   assert.match(w.serializeWritingScene('one'), / current<\/p>$/)
   assert.equal(w.captureWritingChanges()[0].changes[0].expectedRevision, 2)
 })
+
+test('a delayed scene notification cannot replace newer local prose or detach its caret', t => {
+  const { w, snapshots } = runtime(t)
+  const root = w.getWritingSceneRoot('one')
+  const paragraph = root.querySelector('p')
+  paragraph.append(' dictated')
+  const [edit] = w.captureWritingChanges()
+  const html = edit.changes[0].afterHtml
+  w.updateWritingScene(snapshots[0])
+  assert.equal(w.serializeWritingScene('one'), html)
+  w.updateWritingScene({ ...snapshots[0], revision: 1, html, hash: 'updated' })
+  assert.equal(root.querySelector('p'), paragraph)
+  assert.equal(w.captureWritingChanges().length, 0)
+})

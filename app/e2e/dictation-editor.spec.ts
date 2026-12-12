@@ -673,3 +673,28 @@ test('denied microphone access returns to an actionable idle state', async () =>
     await expect(h.page.getByRole('button', { name: 'Start dictation', exact: true })).toBeEnabled()
   } finally { await h.close() }
 })
+
+test('dictation follows an intact paragraph reinserted before proofing', async () => {
+  const h = await setup()
+  try {
+    const editor = h.page.frameLocator('.editor-frame').locator(`[data-writing-scene="${h.sceneId}"]`)
+    await replaceWritingScene(h.page, h.sceneId, '<p>Before.</p><p>First phrase.</p><p>After.</p>')
+    const inserted = await editor.evaluate((element) => {
+      const w = element.ownerDocument.defaultView as unknown as EditorWindow
+      w.focusEditor()
+      const paragraph = element.querySelectorAll('p')[1]
+      w.getSelection()!.setPosition(paragraph.firstChild!, 'First phrase.'.length)
+      if (!w.captureDictationAnchor('layout')) return false
+      // Detaching and reinserting a block collapses a live DOM range to its parent.
+      const parent = paragraph.parentNode!
+      const next = paragraph.nextSibling
+      paragraph.remove()
+      parent.insertBefore(paragraph, next)
+      w.setGrammarCheckEnabled(true)
+      w.setGrammarIssues('[]')
+      return w.insertDictationText('layout', 'Second phrase.', true, '', '')
+    })
+    expect(inserted).toBe(true)
+    expect(await editor.innerText()).toMatch(/Before\.\s+First phrase\.\s+Second phrase\.\s+After\./)
+  } finally { await h.close() }
+})

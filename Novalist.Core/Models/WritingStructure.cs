@@ -26,7 +26,11 @@ public sealed record SplitChapterCommand(SceneRef Ref, string Title, string Befo
 }
 public sealed record InsertChapterCommand(string Title, string? BeforeChapterGuid, string? ActName, StoryDateRange? DateRange = null) : StructureCommand;
 public sealed record InsertSceneCommand(string ChapterGuid, string Title, string? BeforeSceneId) : StructureCommand;
-public sealed record MoveScenesCommand(string[] SceneIds, string TargetChapterGuid, string? BeforeSceneId) : StructureCommand;
+public sealed record MoveScenesCommand(string[] SceneIds, string TargetChapterGuid, string? BeforeSceneId) : StructureCommand
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreviewToken { get; init; }
+}
 public sealed record MoveChaptersCommand(string[] ChapterGuids, string? BeforeChapterGuid, string? TargetActName) : StructureCommand;
 public sealed record CreateActCommand(string Name, string? BeforeActName) : StructureCommand;
 public sealed record RenameActCommand(string OldName, string NewName) : StructureCommand;

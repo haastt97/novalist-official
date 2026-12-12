@@ -16,7 +16,11 @@ public sealed record ContinuityFinding(
     string ChapterGuid,
     string SceneId,
     string Subject,
-    string Detail);
+    string Detail)
+{
+    public string? EntityId { get; init; }
+    public string? RelatedSceneId { get; init; }
+}
 
 /// <param name="ReadingIndex">Its place in reading order, from zero.</param>
 public sealed record GateScene(
@@ -85,6 +89,9 @@ public static class ContinuityGates
         var enabled = disabledRules ?? new HashSet<string>(StringComparer.Ordinal);
         var ordered = scenes.OrderBy(s => s.ReadingIndex).ToList();
 
+        var positions = new Dictionary<int, string>();
+        foreach (var scene in ordered) positions[scene.ReadingIndex] = scene.SceneId;
+
         if (!enabled.Contains(GoneThenPresent) || !enabled.Contains(UnknownCast))
         {
             foreach (var scene in ordered)
@@ -100,7 +107,7 @@ public static class ContinuityGates
                                 // The id, not a name: there is no entry to take a
                                 // name from, and an id is what the writer needs to
                                 // find the stale reference.
-                                castId));
+                                castId) { EntityId = castId });
                         }
                         continue;
                     }
@@ -111,7 +118,11 @@ public static class ContinuityGates
                     {
                         findings.Add(new ContinuityFinding(
                             GoneThenPresent, scene.ChapterGuid, scene.SceneId,
-                            entity.Name, string.Empty));
+                            entity.Name, string.Empty)
+                        {
+                            EntityId = castId,
+                            RelatedSceneId = positions.GetValueOrDefault(gone)
+                        });
                     }
                 }
             }
@@ -126,6 +137,7 @@ public static class ContinuityGates
     private static IEnumerable<ContinuityFinding> Backwards(IReadOnlyList<GateScene> ordered)
     {
         StoryMoment? previous = null;
+        string? previousScene = null;
         string previousDate = string.Empty;
 
         foreach (var scene in ordered)
@@ -149,13 +161,14 @@ public static class ContinuityGates
                     TimeRunsBackwards, scene.ChapterGuid, scene.SceneId, string.Empty,
                     // Both dates, so the writer can see the jump without opening
                     // either scene. A date is not story content.
-                    $"{previousDate} -> {scene.Date}");
+                    $"{previousDate} -> {scene.Date}") { RelatedSceneId = previousScene };
             }
 
             // The baseline follows the book, including backwards. Holding it at
             // the highest date seen would turn one out-of-order scene into a
             // finding on every scene after it - a report that cries wolf is one
             // the writer stops reading, and then it may as well not run.
+            previousScene = scene.SceneId;
             previous = start;
             previousDate = scene.Date ?? string.Empty;
         }

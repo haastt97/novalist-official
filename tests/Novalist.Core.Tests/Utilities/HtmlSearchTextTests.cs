@@ -48,6 +48,18 @@ public class HtmlSearchTextTests
         Assert.Equal(html.Replace("Child", "Revised"), text.Replace(new Regex("Child"), "Revised").Html);
     }
 
+    [Fact]
+    public void LinkedNamesKeepTheirVisibleOffsetsAcrossNestedFormatting()
+    {
+        const string html = """<p><span title='data-entity-id'>Sea &amp; </span><SPAN DATA-ENTITY-ID="ada"><span>A</span><em>da</em></SPAN> left.</p>""";
+        var text = new HtmlSearchText(html);
+        Assert.Equal("Sea & Ada left.\n", text.Text);
+        Assert.False(text.OverlapsEntityMention(0, 6));
+        Assert.True(text.OverlapsEntityMention(5, 2));
+        Assert.True(text.OverlapsEntityMention(8, 2));
+        Assert.False(text.OverlapsEntityMention(9, 6));
+    }
+
     private sealed class LegacyResolver : IStoredPathResolver
     {
         public string? Resolve(string storedPath) => storedPath;

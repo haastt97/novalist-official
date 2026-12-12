@@ -8,6 +8,37 @@ namespace Novalist.Core.Tests.Services;
 public sealed class SceneMoveReviewTests
 {
     [Fact]
+    public async Task PreviewShowsOnlyLinksThatReverseOrderIncludingBacklinks()
+    {
+        using var directory = new TempDir();
+        var projects = new ProjectService(new InMemoryFileService());
+        await projects.CreateProjectAsync(directory.Path, "Project", "Book");
+        var chapter = await projects.CreateChapterAsync("Voyage");
+        var first = await projects.CreateSceneAsync(chapter.Guid, "Arrival");
+        var clue = await projects.CreateSceneAsync(chapter.Guid, "Clue");
+        var crossing = await projects.CreateSceneAsync(chapter.Guid, "Crossing");
+        var answer = await projects.CreateSceneAsync(chapter.Guid, "Answer");
+        clue.Links = [new() { TargetId = answer.Id, Note = "Sets up the answer" }];
+        answer.Links = [
+            new() { TargetId = crossing.Id, Note = "Explains crossing" },
+            new() { TargetId = first.Id },
+            new() { TargetId = "missing" },
+            new() { Kind = LinkKinds.Research, TargetId = clue.Id }
+        ];
+        await projects.SaveScenesAsync();
+        var book = projects.ActiveBook!;
+        var preview = await new ManuscriptStructureService(projects).PreviewMoveAsync(book.Id, book.ActiveDraftId,
+            new([answer.Id], chapter.Guid, clue.Id));
+        Assert.Equal(2, preview.Changes.Length);
+        var incoming = Assert.Single(preview.Changes, row => row.SceneId == clue.Id);
+        Assert.Equal(("linkOrder", "changed", "before", "after", answer.Id, "Sets up the answer"),
+            (incoming.Rule, incoming.Status, incoming.Before, incoming.After, incoming.NextSource, incoming.Subject));
+        var outgoing = Assert.Single(preview.Changes, row => row.SceneId == answer.Id);
+        Assert.Equal(("after", "before", crossing.Id), (outgoing.Before, outgoing.After, outgoing.NextSource));
+        Assert.Equal(new[] { clue.Id, crossing.Id, answer.Id }, preview.Evidence.Select(row => row.SceneId));
+    }
+
+    [Fact]
     public async Task ResolvingOneDepartureKeepsTheOtherWithTheSameNameAndHonoursChapterScopes()
     {
         using var directory = new TempDir();

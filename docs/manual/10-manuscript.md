@@ -27,7 +27,7 @@ Changing the displayed run retains pending prose and undo history. Selected scen
 
 ## Preview a scene move
 
-In **Plan → Structure**, use **Move** on a single scene. Choose a chapter or a position beside another scene, then select **Preview move**. Expand any change to read the relevant scenes together. The preview compares the current and proposed orders using saved promises, enabled continuity rules and story dates, including relative dates. Unchanged warnings stay out of the list. These checks use saved information and cannot infer a missing link from the prose.
+In **Plan → Structure**, use **Move** on a single scene. Choose a chapter or a position beside another scene, then select **Preview move**. Expand any change to read the relevant scenes together. The preview compares the current and proposed orders using saved promises, enabled continuity rules and story dates, including relative dates. When a move changes which end of a scene link comes first, **Linked scene order** shows the change and your note. This covers both outgoing links and backlinks. A link alone does not imply that one scene must precede the other. Unchanged warnings stay out of the list. These checks use saved information and cannot infer a missing link from the prose.
 
 **Cancel** leaves the manuscript and undo history untouched. **Move** checks the preview again. If the reviewed evidence changed, inspect the refreshed result before confirming. One **Undo** restores the original order. This preview is optional. Dragging and moving several scenes still use the existing move action.
 

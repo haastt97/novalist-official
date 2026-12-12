@@ -73,7 +73,30 @@ test('two destinations with the same title are distinguishable', async () => {
     const options = h.page.getByLabel('Destination').locator('option').filter({ hasText: 'Gate' })
     await expect(options).toHaveCount(2)
     expect(new Set(await options.allTextContents()).size).toBe(2)
+    await h.page.getByRole('dialog', { name: 'Move', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
   } finally {
     await h.close()
   }
+})
+
+test('a backlink crossing the move shows both scenes and the author’s reason', async () => {
+  const h = await launchApp('nl-preview-link-')
+  try {
+    const { page } = h
+    const { chapters: [chapter] } = await seedBook(h, { Coast: ['Clue', 'Answer'] })
+    await dismissTour(page)
+    const [clue, answer] = chapter.scenes
+    await h.rpc('links/add', [chapter.guid, clue.id, 'scene', answer.id, 'Explained at the landing'])
+    await page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
+    await page.locator('.structure-scene').filter({ hasText: 'Answer' }).getByRole('button', { name: 'Move', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Move', exact: true })
+    await dialog.getByLabel('Destination').selectOption({ label: 'Coast / Clue' })
+    await dialog.getByRole('button', { name: 'Preview move' }).click()
+    const row = dialog.locator('details').filter({ hasText: 'Linked scene order' })
+    await expect(row).toContainText('Explained at the landing')
+    await expect(row).toContainText('Before · Answer → After · Answer')
+    await row.locator('summary').click()
+    await expect(row.locator('article')).toHaveCount(2)
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  } finally { await h.close() }
 })

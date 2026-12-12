@@ -64,6 +64,11 @@ function ProposalInbox(): React.JSX.Element | null {
 function ProposalRow({ item, reload }: { item: Proposal; reload: () => void }): React.JSX.Element {
   const { t } = useTranslation()
   const { edit } = item
+  const chapters = useProjectStore(state => state.chapters)
+  const chapter = chapters.find(c => c.guid === edit.chapterId)
+  const scene = chapter?.scenes.find(s => s.id === edit.sceneId)
+  const duplicateChapter = chapter && chapters.some(c => c !== chapter && c.title === chapter.title)
+  const duplicateScene = scene && chapter?.scenes.some(s => s !== scene && s.title === scene.title)
   const [replacement, setReplacement] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,7 +87,8 @@ function ProposalRow({ item, reload }: { item: Proposal; reload: () => void }): 
   return (
     <article className="inbox-item">
       <button className="inbox-where" onClick={() => void useProjectStore.getState().openScene(edit.chapterId, edit.sceneId)}>
-        {item.chapterTitle} · {item.sceneTitle}
+        {duplicateChapter && (chapters.indexOf(chapter) + 1) + '. '}{chapter?.title || item.chapterTitle}
+        {' · '}{duplicateScene && chapter && (chapter.scenes.indexOf(scene) + 1) + '. '}{scene?.title || item.sceneTitle}
       </button>
       <div className="inbox-author" dir="auto">{edit.reason}</div>
       <div className="suggestion-meta">{t('proposals.before')}</div>

@@ -81,10 +81,17 @@ public sealed class ExportAssetStagingTests
         var staging = new ExportAssetStaging(files, 3, 1);
         var staged = await staging.MaterializeAsync(source);
 
-        using (new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (var holder = new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
             staging.Dispose();
+            Assert.Equal(1, holder.ReadByte());
+        }
 
-        Assert.True(File.Exists(staged));
+        // Unix permits unlinking a file while its open handle remains readable.
+        if (OperatingSystem.IsWindows())
+            Assert.True(File.Exists(staged));
+        else
+            Assert.False(File.Exists(staged));
     }
 
     [Fact]

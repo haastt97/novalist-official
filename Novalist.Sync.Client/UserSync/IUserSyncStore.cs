@@ -3,6 +3,11 @@ namespace Novalist.Sync.Client.UserSync;
 public sealed record UserSyncRevision(Guid Id, Guid? ParentId, string ContentHash, string ArchiveHash, long Length,
     IReadOnlyList<Guid>? ResolvedParents = null)
 {
+    // Optional for older revisions. A random per-project link identifier
+    // distinguishes publishing devices without sharing a host or account name.
+    public Guid? SourceDevice { get; init; }
+    public DateTimeOffset? PublishedAt { get; init; }
+
     internal IEnumerable<Guid> Parents()
     {
         if (ParentId is Guid parent) yield return parent;

@@ -1727,6 +1727,8 @@
     "conflict": "Die Kopien enthalten unterschiedliche Änderungen. Prüfe sie, bevor du eine Version auswählst.",
     "review": "Szenenänderungen prüfen",
     "sameExcerpt": "Die Auszüge sehen gleich aus. Prüfe vor der Auswahl beide Kopien auf Unterschiede in Formatierung oder Inhalt.",
+    "source": "Gerät {{device}} · {{time}}",
+    "noSource": "Gerät und Zeit unbekannt",
     "reviewHint": "Vergleiche Textauszüge. Jede Auswahl übernimmt die ganze Szene samt Formatierung. Beim Anwenden wird dein bisheriges lokales Projekt separat gesichert.",
     "tooLarge": "Mehr als 200 Szenen oder 32 MB geänderter Text und Szenenmetadaten. Vergleiche die vollständigen Kopien.",
     "ambiguous": "Es gibt keinen eindeutigen gemeinsamen Verlauf. Sichere vor der Auswahl jede Version vollständig.",

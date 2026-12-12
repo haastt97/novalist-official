@@ -249,7 +249,7 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
       </>}
       {!busy && (status.state === 'uploaded' || status.state === 'current') &&
         <p className="settings-hint">{t('userSync.handoff')}</p>}
-      {versions.length > 0 && <SceneSyncReview key={JSON.stringify([project, versions])} versions={versions} busy={busy}/>}
+      {versions.length > 0 && <SceneSyncReview key={JSON.stringify([project, versions])} versions={versions} sources={status.sources} busy={busy}/>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
       {status.mode && <div className="project-sync-actions">
         {status.state === 'setup-pending' && (status.mode === 'google-drive-account' || status.mode === 'icloud-account') ?

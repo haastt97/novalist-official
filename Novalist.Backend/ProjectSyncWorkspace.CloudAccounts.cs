@@ -108,7 +108,7 @@ internal sealed partial class ProjectSyncWorkspace
             else
             {
                 await using var capture = await CaptureAsync(root, ct);
-                var revision = await UserSyncCheckpoint.DescribeAsync(capture, null, ct);
+                var revision = AttributeRevision(await UserSyncCheckpoint.DescribeAsync(capture, null, ct), link);
                 // Store the initial revision before uploading. A retry must never
                 // adopt a later revision as a baseline it has not applied.
                 if (link.PendingContentHash is { } original && original != revision.ContentHash)

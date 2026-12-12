@@ -113,10 +113,13 @@ internal sealed partial class ProjectSyncWorkspace
         }
     }
 
+    private static UserSyncRevision AttributeRevision(UserSyncRevision revision, Link link) =>
+        revision with { SourceDevice = link.Id, PublishedAt = DateTimeOffset.UtcNow };
+
     private static async Task<UserSyncRevision> PublishAsync(
-        IUserSyncStore store, Stream capture, Guid? parent, CancellationToken ct)
+        IUserSyncStore store, Stream capture, Link link, CancellationToken ct)
     {
-        var revision = await UserSyncCheckpoint.DescribeAsync(capture, parent, ct);
+        var revision = AttributeRevision(await UserSyncCheckpoint.DescribeAsync(capture, link.Baseline, ct), link);
         capture.Position = 0;
         await store.PublishAsync(revision, capture, ct);
         return revision;

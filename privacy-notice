@@ -1,6 +1,6 @@
 Novalist Fork privacy notice
 
-Device pairing sends project revisions to the computers or phones you pair. On supported Apple builds, choosing iCloud Drive stores project revisions in the iCloud Drive container of the signed-in Apple Account. These revisions include the manuscript, project data, research and assets. Turning off sync leaves the local working copy and previously stored revisions in place.
+New revisions include the publication time and a random identifier specific to this project sync setup. Device pairing sends project revisions to the computers or phones you pair. On supported Apple builds, choosing iCloud Drive stores project revisions in the iCloud Drive container of the signed-in Apple Account. These revisions include the manuscript, project data, research and assets. Turning off sync leaves the local working copy and previously stored revisions in place.
 
 Google Drive project sync is optional. When you connect, Novalist requests
 access to the Drive files it uses for project sync. It reads your Google

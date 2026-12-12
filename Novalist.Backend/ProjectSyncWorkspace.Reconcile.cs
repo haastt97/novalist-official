@@ -43,7 +43,7 @@ internal sealed partial class ProjectSyncWorkspace
         var replacements = plan.Resolve(choices);
         await using var merged = TemporaryArchive();
         await WriteCombinedAsync(local, merged, replacements, ct);
-        var revision = await UserSyncCheckpoint.DescribeAsync(merged, expectedHeads.Single(), ct);
+        var revision = AttributeRevision(await UserSyncCheckpoint.DescribeAsync(merged, expectedHeads.Single(), ct), link);
 
         // The working copy may contain unpublished changes. Preserve it in
         // full before touching the store. Its peer's immutable revision stays

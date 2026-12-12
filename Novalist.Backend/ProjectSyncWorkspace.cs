@@ -22,7 +22,8 @@ internal sealed partial class ProjectSyncWorkspace(
     private readonly Dictionary<Guid, PeerSyncHost> hosts = [];
 
     internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false, string? PendingContentHash = null, bool PendingFolderCreation = false);
-    internal sealed record Status(string? Mode, string? Folder, string State, Guid[]? Versions = null, string? RecoveryPath = null);
+    internal sealed record VersionInfo(Guid Id, Guid? SourceDevice, DateTimeOffset? PublishedAt);
+    internal sealed record Status(string? Mode, string? Folder, string State, Guid[]? Versions = null, string? RecoveryPath = null, VersionInfo[]? Sources = null);
     internal sealed record SyncResult(Status Status, ProjectStateDto? Project = null);
 
     internal Task<Status> GetStatusAsync(CancellationToken ct) =>
@@ -52,7 +53,7 @@ internal sealed partial class ProjectSyncWorkspace(
         Directory.CreateDirectory(revisionFolder);
         await WriteSecretAsync(link, identity, ct);
         var store = new FolderUserSyncStore(revisionFolder);
-        var published = await PublishAsync(store, capture, null, ct);
+        var published = await PublishAsync(store, capture, link, ct);
         var host = PeerSyncHost.Start(store, new IPEndPoint(endpoint, 0), identity);
         try
         {
@@ -150,7 +151,7 @@ internal sealed partial class ProjectSyncWorkspace(
         switch (decision.Action)
         {
             case UserSyncAction.Upload:
-                var published = await RunSyncStorageAsync(link, () => PublishAsync(store, capture, link.Baseline, ct));
+                var published = await RunSyncStorageAsync(link, () => PublishAsync(store, capture, link, ct));
                 await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
                 // The upload published the captured working copy. A later local edit stays
                 // on disk and will be compared with this exact revision on the next run.
@@ -159,7 +160,12 @@ internal sealed partial class ProjectSyncWorkspace(
             case UserSyncAction.Pull:
                 return await PullAsync(decision.RemoteRevision!);
             case UserSyncAction.Conflict:
-                return new(View(link, "conflict") with { Versions = UserSyncHistory.Heads(versions).Select(revision => revision.Id).ToArray() });
+                var heads = UserSyncHistory.Heads(versions);
+                return new(View(link, "conflict") with
+                {
+                    Versions = [.. heads.Select(revision => revision.Id)],
+                    Sources = [.. heads.Select(revision => new VersionInfo(revision.Id, revision.SourceDevice, revision.PublishedAt))]
+                });
             default:
                 if (decision.RemoteRevision is { } matching && matching.Id != link.Baseline)
                     await SaveLinkAsync(root, link with { Baseline = matching.Id, BaselineLocalHash = null }, ct);
@@ -224,7 +230,7 @@ internal sealed partial class ProjectSyncWorkspace(
             await UserSyncCheckpoint.VerifyAsync(selected, retained, ct);
             await VerifyProjectIdentityAsync(retained, root, ct);
         }
-        var resolved = (await UserSyncCheckpoint.DescribeAsync(retained, primary.Id, ct)) with
+        var resolved = AttributeRevision(await UserSyncCheckpoint.DescribeAsync(retained, primary.Id, ct), link) with
         {
             ResolvedParents = heads.Where(head => head.Id != primary.Id).Select(head => head.Id).ToArray()
         };

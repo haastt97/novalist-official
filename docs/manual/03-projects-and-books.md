@@ -290,6 +290,8 @@ For iCloud Drive, wait for uploads and downloads to finish before switching devi
 
 #### Review edits made offline
 
+New revisions show the publishing time and a short device code. The code is random for this sync setup and changes if you disconnect and set up sync again. Older revisions can lack this information. Device clocks can differ, so compare the actual edits before choosing a version.
+
 If both copies changed, select **Review scene changes**. The comparison uses
 the last revision this device shared with your sync storage. You can close the panel
 without applying anything.

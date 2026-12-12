@@ -67,6 +67,10 @@ public sealed partial class ProjectSyncWorkspaceTests
         Assert.Equal("conflict", conflict.State);
         var rpc = new ProjectSyncRpc(host);
         var heads = conflict.Versions!;
+        var source = Assert.Single(conflict.Sources!);
+        Assert.Equal(Assert.Single(heads), source.Id);
+        Assert.NotNull(source.PublishedAt);
+        Assert.NotNull(source.SourceDevice);
         var review = await rpc.ReviewAsync(heads, Ct);
         Assert.Null(review.Blocked);
         Assert.Equal(["local", "remote", "both"], review.Scenes.Select(row => row.Change));

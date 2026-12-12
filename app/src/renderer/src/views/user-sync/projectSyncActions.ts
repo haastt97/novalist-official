@@ -23,6 +23,7 @@ export interface SyncStatus {
   folder?: string
   state: 'folder-unavailable' | 'disabled' | 'ready' | 'setup-pending' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
   versions?: string[]
+  sources?: Array<{ id: string; sourceDevice?: string; publishedAt?: string }>
   recoveryPath?: string
 }
 

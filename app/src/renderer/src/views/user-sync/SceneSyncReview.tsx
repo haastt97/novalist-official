@@ -1,13 +1,19 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { reconcileScenes, resolveProjectSync, reviewScenes, type SceneReview } from './projectSyncActions'
+import { reconcileScenes, resolveProjectSync, reviewScenes, type SceneReview, type SyncStatus } from './projectSyncActions'
 
-export function SceneSyncReview({ versions, busy }: { versions: string[]; busy: boolean }): React.JSX.Element {
+export function SceneSyncReview({ versions, sources, busy }: { versions: string[]; sources?: SyncStatus['sources']; busy: boolean }): React.JSX.Element {
   const { t } = useTranslation()
   const [review, setReview] = useState<SceneReview | null>(null)
   const [choices, setChoices] = useState(new Map<string, 'local' | 'remote'>())
   const overlaps = review?.scenes.filter(scene => scene.change === 'both') ?? []
   const ready = overlaps.every(scene => choices.has(scene.sceneId))
+
+  function origin(version: string): string {
+    const source = sources?.find(item => item.id === version)
+    if (!source?.sourceDevice || !source.publishedAt) return t('userSync.noSource')
+    return t('userSync.source', { device: source.sourceDevice.slice(0, 8), time: new Date(source.publishedAt).toLocaleString() })
+  }
 
   function refresh(): void {
     setReview(null)
@@ -16,6 +22,9 @@ export function SceneSyncReview({ versions, busy }: { versions: string[]; busy: 
   }
 
   return <div className="scene-sync-review">
+    {versions.map(version => <p key={version} className="settings-hint">
+      {version.slice(0, 8)} · {origin(version)}
+    </p>)}
     <button className="dialog-button" type="button" disabled={busy} onClick={refresh}>
       {t('userSync.review')}
     </button>
@@ -64,7 +73,7 @@ export function SceneSyncReview({ versions, busy }: { versions: string[]; busy: 
           onClick={() => void resolveProjectSync(null, versions)}>{t('userSync.keepThisDevice')}</button>
         {versions.map(version => <button key={version} type="button" className="dialog-button" disabled={busy}
           onClick={() => void resolveProjectSync(version, versions)}>
-          {versions.length === 1 ? t('userSync.useOtherVersion') : t('userSync.useVersion', { number: version.slice(0, 8) })}
+          {versions.length === 1 ? t('userSync.useOtherVersion') : t('userSync.useVersion', { number: version.slice(0, 8) }) + ' · ' + origin(version)}
         </button>)}
       </div>
     </details>

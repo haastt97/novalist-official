@@ -13,6 +13,12 @@ The Maps view is a full authoring surface, laid out as:
 - The **map stage** in the middle.
 - A **layer panel** on the right, with a properties section for the selected layer and element.
 
+## History on pins
+
+Link a pin to a Codex entry, then open **World history** at the top of Maps. Record and confirm a change as described in [World history](12-timeline.md#world-history). Choose **As of scene** to see that entry’s historical values below its 2D pins. **Find pin** centres the first matching pin on the current map. Layer visibility and zoom limits still apply.
+
+The preview follows the selected scene, including flashbacks. Close the panel to hide the values. The underlying pin label and the saved map stay unchanged. The 3D view does not display history badges.
+
 ## Managing maps
 
 The top toolbar lists every map in the current book:

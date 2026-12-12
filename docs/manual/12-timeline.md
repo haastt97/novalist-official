@@ -67,6 +67,21 @@ The timeline sorts by date, which is right for a chronology and wrong for the qu
 
 The **By date / In reading order** button switches between them. In reading order the timeline becomes one flat list in manuscript order, each row showing `R:n` (where the reader meets it), the date it happens on, and its [narrative mode](04-chapters-and-scenes.md#how-a-scene-sits-in-time) if it has one. An undated scene keeps its place and shows **no date**. For example, if your opening scene has no date, the second scene still shows `R:2`. Filtering does not renumber the remaining scenes. Click a row to open that scene.
 
+## World history
+
+Open **Plan → Timeline → World history**. Choose **As of scene** to see what is true at that point, what each character has learned and what the reader already knows. Click a linked scene to read the evidence. **Refresh** picks up edits made in another window.
+
+1. Create the relevant [Codex entries](06-codex.md) and give the scenes their story dates.
+2. Select **Add fact**. Choose the entry and a property, such as *Harbour* and *Access*. Enter *Open* for **Before**, *Closed* for **After**, and select the scene where the change takes effect. Leave **Before** empty when the earlier state is unknown.
+3. Set **Reader learns** to the scene that reveals the closure. Use **Add character** for each person and choose the scene where they learn about it. A blank reveal or a character you have never recorded means you have no evidence yet.
+4. **Save** keeps the change as a proposal. Select **Edit**, check **Confirm as canon**, then save to include it in the history and on [linked pins](29-maps.md#history-on-pins). You can also confirm when first adding a fact. To retract it, clear the checkbox and save.
+
+The world and characters follow story time at the start of each scene. A change applies in its own scene. Readers follow manuscript order. A flashback can therefore show the harbour open, with the reader aware of its future closure and a character still unaware. Missing dates or unresolved ties can leave a value **Unknown**. Add explicit times to order changes within a day. History never guesses from the prose.
+
+Use the same property name for successive changes. If a confirmed value ends at *Closed* and the next confirmed change starts at *Open*, the panel flags the disagreement. Only one change per entry and property can be confirmed in a scene. Proposals do not set values or trigger warnings.
+
+References follow scene IDs through renames and moves. An unavailable scene or entry stays visible so you can edit the link. World history is read-only during live collaboration. Unlock a settled entry in the Codex before changing its facts. Each draft keeps its own `WorldHistory.json` after the first save. A cloned draft starts with a copy. Saving facts leaves map files and manuscript prose untouched.
+
 ## Lanes
 
 The character and location drop-downs *filter* the timeline down to one thread. That is the wrong tool for the question "does this POV disappear for eighty pages?" — filtering hides the very threads you are comparing.

@@ -20,6 +20,19 @@ namespace Novalist.Backend.Tests;
 public sealed partial class SharedProjectWriteGuardTests
 {
     [Fact]
+    public async Task WorldHistoryCanBeInspectedButNotEditedDuringLiveCollaboration()
+    {
+        await using var fixture = await SharedProjectFixture.StartAsync();
+        var state = await fixture.Desktop.InvokeAsync<WorldHistoryDto>("timeline/worldHistory");
+        Assert.True(state.ReadOnly);
+        var fact = new WorldFactDto("", fixture.CharacterId, "Role", "", "Captain",
+            Assert.Single(state.Scenes).Id, null, [], true);
+        await Assert.ThrowsAsync<RemoteInvocationException>(() =>
+            fixture.Desktop.InvokeAsync("timeline/changeWorldFact", state.Revision, fact, false));
+        Assert.Empty((await fixture.Desktop.InvokeAsync<WorldHistoryDto>("timeline/worldHistory")).Facts);
+    }
+
+    [Fact]
     public async Task EmptyCharacterArcsShareProseAndLeaseTheirTurningPoints()
     {
         await using var fixture = await SharedProjectFixture.StartAsync();

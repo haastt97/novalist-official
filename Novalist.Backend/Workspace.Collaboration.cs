@@ -16,6 +16,7 @@ public sealed partial class Workspace
     internal PeerProjectWorkspace? PeerProjects { get; set; }
     internal HostedProjectWorkspace? HostedProjects { get; set; }
     internal bool HasCollaborationSession => PeerProjects?.IsActive == true || HostedProjects?.IsActive == true;
+    internal bool HasSharedProject => sharedProjectFiles is not null || sharedScenes is not null || HasCollaborationSession;
     internal IReadOnlyList<ParticipantPresence>? CollaborationParticipants(Guid sessionId) =>
         HostedProjects?.IsActive == true ? HostedProjects.Participants(sessionId) :
         PeerProjects?.IsActive == true ? PeerProjects.Participants(sessionId) : null;

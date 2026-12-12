@@ -24,6 +24,7 @@ could encounter in a previously released version.
 ### Added
 
 - **Preview move** in Structure shows which promises, continuity warnings and story dates will change when you move one scene. Expand a change to read the affected scenes together.
+- **World history** in Timeline and Maps tracks when a fact changes, which characters learn it, and when readers find out. Pick a scene to see confirmed values on linked map pins, including during flashbacks.
 - **Collaborate → Connection type → Local MCP client** opens the optional MCP extension’s connection panel. You can still open it from **Plan → MCP Connection**.
 - **Propose only** lets the local MCP client send batches of scene edits to the **Inbox**. Compare the original and proposed text, revise the wording and accept or reject each change. Novalist makes a snapshot before saving each accepted edit.
 

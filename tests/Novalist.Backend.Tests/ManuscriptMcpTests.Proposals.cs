@@ -137,6 +137,12 @@ public sealed partial class ManuscriptMcpTests
         var page = await session.ReadSceneAsync(chapter.Guid, scene.Id, 0, 100, CancellationToken.None);
         await session.ProposeSceneEditsAsync([new(chapter.Guid, scene.Id, page.SceneRevision!, "", "Opening.", "Start here.")], CancellationToken.None);
         var pending = Assert.Single(await rpc.InvokeAsync<PendingProposal[]>("proposals/inbox"));
+        for (var i = 1; i < 100; i++)
+            await session.ProposeSceneEditsAsync([pending.Edit with { ReplacementText = $"Opening {i}." }], CancellationToken.None);
+        var full = await Assert.ThrowsAsync<AutomationException>(() => session.ProposeSceneEditsAsync(
+            [pending.Edit with { ReplacementText = "Overflow." }], CancellationToken.None));
+        Assert.Contains("100 pending proposals", full.Message);
+        Assert.Equal(100, (await rpc.InvokeAsync<PendingProposal[]>("proposals/inbox")).Length);
         await rpc.InvokeAsync<object>("project/switchDraft", draft.Id);
         await rpc.InvokeAsync<object>("project/switchDraft", original);
         Assert.Empty(await rpc.InvokeAsync<PendingProposal[]>("proposals/inbox"));

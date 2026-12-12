@@ -26,6 +26,15 @@ Each backup history belongs to one project location. Projects with the same fold
 
 Archives created by older versions remain where they are. If their folder has no ownership record, Novalist starts a separate history and leaves those archives out of automatic retention and the current backup list. Recover an older ZIP through **Restore backup as new project**. Moving or copying a project also starts a separate history at its new location.
 
+## Cloud project storage
+
+In **Settings → Backups → Cloud project storage**, connect Google Drive or, on
+Apple devices, open iCloud Drive setup. These connections carry the working
+project's revisions to other devices. Use the backup controls on the same page
+for scheduled and named archives.
+
+See [Sync with your own devices or storage](03-projects-and-books.md#sync-with-your-own-devices-or-storage).
+
 ## When a backup is taken
 
 | Trigger | When |

@@ -4,7 +4,7 @@ An independent fork of [Novalist](https://github.com/Novalist-Project/novalist-o
 
 - [Follow your story](docs/manual/12-timeline.md) in manuscript order, including undated scenes, or by story date. Import and export manual events as CSV and manage multiple timelines.
 - [Check continuity](docs/manual/36-style-report.md#continuity) against character departures and story dates, including dates set relative to earlier scenes.
-- [Pair your devices](docs/manual/03-projects-and-books.md#sync-with-paired-devices) on a local network with a QR code or pairing text. Each device keeps its own working copy.
+- [Pair your devices](docs/manual/03-projects-and-books.md#sync-with-your-own-devices-or-storage) on a local network with a QR code or pairing text. Each device keeps its own working copy. The same setup offers Google Drive on configured desktops and iCloud Drive on provisioned Apple builds.
 - [Connect a local MCP client](Novalist.Extensions.Mcp/README.md) through an optional desktop extension. You choose whether the client can edit scenes or access planning data.
 
 These instructions describe the development branch. Check the release notes for features in each download.
@@ -42,6 +42,8 @@ Rather than scattering notes across separate apps, browser tabs, and Markdown fi
 A full **User Manual** lives in [`docs/manual/`](docs/manual/README.md). It covers every feature in detail with cross-linked pages for getting started, the interface, projects and books, the editor, worldbuilding, plotting, exporting, extensions, hotkeys, and troubleshooting.
 
 For extension authors, the [Extension Guide](docs/extension-guide.md) walks through the SDK, hooks, packaging, and store submission.
+
+The [privacy notice](privacy-notice) explains how Novalist Fork uses Google Drive data when you connect an account.
 
 ## Features
 

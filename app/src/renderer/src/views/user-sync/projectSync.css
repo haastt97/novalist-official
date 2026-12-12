@@ -66,3 +66,16 @@
   margin-block: var(--nl-space-tightest);
   user-select: text;
 }
+
+.project-sync-settings {
+  display: grid;
+  gap: var(--nl-space-sm);
+}
+
+.project-sync-settings h3 {
+  margin: 0;
+}
+
+.project-sync-panel-inline {
+  max-width: none;
+}

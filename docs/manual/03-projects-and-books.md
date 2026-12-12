@@ -254,16 +254,31 @@ Because everything is a regular folder of regular files, your options for safeke
 
 Each scene also has its own version history. You can take snapshots manually, and Novalist takes them automatically before manuscript cleanup and bulk replacement of notes and synopses. See [Snapshots](17-snapshots.md).
 
-### Sync with paired devices
+### Sync with your own devices or storage
 
-Open **Project sync** in the top bar of your local working copy. Choose **Set up
-sync**, then **Add a device** to show the one-time pairing code as text and a QR
-code. On the second device, open **Project sync → Open synced project**, paste
-the code, and choose where to save the local working copy. On a phone or
-tablet, you can scan the QR code. Both devices need the same local network, and
-the first device needs Novalist open to exchange edits. If its network address
-changes, use **Repair device connection** and use a new pairing code on each
-paired device.
+Open **Project sync** in the top bar of your local working copy. Select one sync
+location for this project. **Settings → Backups → Cloud project storage** also
+opens the Google Drive and iCloud Drive setup controls.
+
+Google Drive requires a desktop build configured for Google sign-in. iCloud Drive
+requires an Apple build signed for the Novalist iCloud container. The setup
+screen alone cannot confirm that these services are connected. Verify a
+revision on a second device before relying on a new connection.
+
+- **My devices** keeps revisions on the device that sets up sync. Choose **Add a
+  device** to show a one-time QR code. On the second device, open **Project sync
+  → Open synced project**, scan or paste the code, and choose a local working copy.
+  Both devices need the same local network and the first device needs Novalist
+  open to exchange edits. If its network address changes, use **Repair device
+  connection** on the first device and scan its new code on each paired device.
+- **Google Drive** opens Google sign-in in your browser from the desktop app.
+  When you set up sync, Novalist creates a project folder in My Drive. On another
+  desktop, connect the same account, choose **Find synced projects**, and open
+  the project into a local working copy.
+- **iCloud Drive** appears on Apple devices. Novalist uses the Apple Account
+  signed into the device and creates the Novalist folder in iCloud Drive when
+  you set up sync. On another Apple device, enable iCloud Drive for the same
+  account, choose **Find synced projects**, and select the project.
 
 Keep writing in the local copy while offline. Novalist checks for changes while
 the project is open, visible and idle. **Sync now** checks immediately.
@@ -271,10 +286,12 @@ the project is open, visible and idle. **Sync now** checks immediately.
 that it reached another device, open **Project sync** there and choose
 **Sync now**. Each device reports its own progress.
 
+For iCloud Drive, wait for uploads and downloads to finish before switching devices.
+
 #### Review edits made offline
 
 If both copies changed, select **Review scene changes**. The comparison uses
-the last revision this device shared with the host. You can close the panel
+the last revision this device shared with your sync storage. You can close the panel
 without applying anything.
 
 1. Read the excerpts under each chapter and scene title. Expand **Before these

@@ -8,9 +8,20 @@ import type { ProjectStateDto } from '../../stores/projectTypes'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
 import { listenForUserActivity } from '../../mobile/userActivity'
 
+export type CloudStorageMode = 'icloud-account' | 'google-drive-account'
+export type StorageMode = 'devices' | CloudStorageMode
+
+export interface CloudProviders {
+  googleAvailable: boolean
+  googleAccount?: { id: string; email: string }
+  appleAvailable: boolean
+}
+
+export interface CloudProjectChoice { id: string; name: string }
 export interface SyncStatus {
-  mode: 'devices' | 'paired' | null
-  state: 'disabled' | 'ready' | 'current' | 'uploaded' | 'downloaded' | 'conflict' | 'folder-unavailable'
+  mode: StorageMode | 'paired' | null
+  folder?: string
+  state: 'folder-unavailable' | 'disabled' | 'ready' | 'setup-pending' | 'current' | 'uploaded' | 'downloaded' | 'conflict'
   versions?: string[]
   recoveryPath?: string
 }
@@ -20,8 +31,17 @@ interface SyncResult { status: SyncStatus; project?: ProjectStateDto }
 export const useProjectSync = create<{
   status: SyncStatus | null
   busy: boolean
+  providers: CloudProviders | null
+  settingsProvider: CloudStorageMode | null
   error: string | null
-}>(() => ({ status: null, busy: false, error: null }))
+}>(() => ({ status: null, busy: false, providers: null, settingsProvider: null, error: null }))
+
+export async function refreshCloudProviders(): Promise<void> {
+  const previous = useProjectSync.getState().providers
+  const providers = await rpc.request<CloudProviders>('projectSync/cloudProviders')
+    .catch(() => ({ googleAvailable: false, appleAvailable: false }))
+  if (useProjectSync.getState().providers === previous) useProjectSync.setState({ providers })
+}
 
 export async function refreshProjectSync(): Promise<SyncStatus | null> {
   const path = useProjectStore.getState().projectPath
@@ -68,12 +88,20 @@ function applyResult(result: SyncResult): void {
   useProjectSync.setState({ status: result.status })
 }
 
-export function setupProjectSync(address: string): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', ['devices', null, address])), status => useProjectSync.setState({ status }))
+export async function setupProjectSync(
+  mode: StorageMode, folder: string | null, address: string | null, accountId: string | null = null
+): Promise<void> {
+  await syncAction(() => withSavedProject(() => rpc.request<SyncStatus>('projectSync/enable', [mode, folder, address, accountId])), status => useProjectSync.setState({ status }))
+  if (mode !== 'devices' && useProjectSync.getState().error) {
+    await Promise.all([refreshProjectSync().catch(() => {}), refreshCloudProviders()])
+  }
 }
 
-export function joinProjectSync(code: string, destination: string): Promise<void> {
-  return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', ['paired', null, code, destination])), applyResult)
+export async function joinProjectSync(
+  mode: StorageMode, folder: string | null, code: string, destination: string, accountId: string | null = null
+): Promise<void> {
+  await syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/join', [mode === 'devices' ? 'paired' : mode, folder, code || null, destination, accountId])), applyResult)
+  if (mode !== 'devices' && useProjectSync.getState().error) await refreshCloudProviders()
 }
 
 export function runProjectSync(): Promise<void> {
@@ -119,6 +147,7 @@ export function useProjectSyncSchedule(): void {
   const path = useProjectStore(state => state.projectPath)
   const changing = useProjectStore(state => state.workspaceBusy || state.workspaceSuspended || state.closingProject)
   const mode = useProjectSync(state => state.status?.mode)
+  const pendingSetup = useProjectSync(state => state.status?.state === 'setup-pending')
   const lastPath = useRef<string | null>(null)
   useEffect(() => {
     if (changing) return
@@ -135,7 +164,7 @@ export function useProjectSyncSchedule(): void {
   }, [path, changing])
 
   useEffect(() => {
-    if (!path || !mode) return
+    if (!path || !mode || pendingSetup) return
     let stopped = false
     let timer = 0
 
@@ -162,5 +191,5 @@ export function useProjectSyncSchedule(): void {
       stop()
       window.clearTimeout(timer)
     }
-  }, [path, mode])
+  }, [path, mode, pendingSetup])
 }

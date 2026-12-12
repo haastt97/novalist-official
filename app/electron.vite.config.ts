@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { appleICloudBridge } from './build/apple-icloud'
 import { manualPlugin } from './build/manual-plugin'
 
 export default defineConfig(({ mode }) => {
@@ -11,6 +12,7 @@ export default defineConfig(({ mode }) => {
   return {
     main: {
       define,
+      plugins: [appleICloudBridge(__dirname)],
       build: {
         rollupOptions: {
           input: {

@@ -7,6 +7,127 @@ async function chooseFolder(app: Harness, path: string): Promise<void> {
   }, path)
 }
 
+// Exercise the account UI using a second local profile as the transport double.
+// The backend storage tests exercise Drive requests and account checks separately.
+async function simulateGoogleDrive(app: Harness, pairingCode?: string): Promise<void> {
+  await app.page.evaluate(code => {
+    const request = window.novalistRpc.request.bind(window.novalistRpc)
+    const account = { id: 'drive-user', email: 'writer@example.test' }
+    let connected = false
+    window.novalistRpc.request = async <T,>(
+      method: string, params?: unknown, options?: { signal?: AbortSignal }
+    ): Promise<T> => {
+      if (method === 'projectSync/cloudProviders')
+        return { googleAvailable: true, appleAvailable: false, googleAccount: connected ? account : null } as T
+      if (method === 'projectSync/connectGoogle') {
+        connected = true
+        return account as T
+      }
+      const args = Array.isArray(params) ? params : []
+      if (method === 'projectSync/cloudProjects') {
+        if (args[0] !== 'google-drive-account' || args[1] !== account.id) throw new Error('Expected the displayed Google Drive account')
+        return [{ id: 'remote-folder-id', name: 'Project sync novel' }] as T
+      }
+      if (method === 'projectSync/enable' && args[0] === 'google-drive-account') {
+        if (args[3] !== account.id) throw new Error('Expected the displayed Google Drive account')
+        if (args[1] !== null) throw new Error('Google Drive setup must not receive a local folder')
+        const [address] = await request<string[]>('projectSync/addresses')
+        const result = await request<object>(method, ['devices', null, address], options)
+        return { ...result, mode: 'google-drive-account' } as T
+      }
+      if (method === 'projectSync/join' && args[0] === 'google-drive-account') {
+        if (args[4] !== account.id) throw new Error('Expected the displayed Google Drive account')
+        if (args[1] !== 'remote-folder-id') throw new Error('Expected the selected remote folder ID')
+        const result = await request<{ status: object }>(method, ['paired', null, code, args[3]], options)
+        return { ...result, status: { ...result.status, mode: 'google-drive-account' } } as T
+      }
+      if (method === 'projectSync/run') {
+        const result = await request<{ status: object }>(method, params, options)
+        return { ...result, status: { ...result.status, mode: 'google-drive-account' } } as T
+      }
+      return request<T>(method, params, options)
+    }
+  }, pairingCode)
+}
+
+test('Backups connects Google Drive and opens a synced project by its cloud ID', async () => {
+  const owner = await launchApp('novalist-sync-owner-')
+  const guest = await launchApp('novalist-sync-guest-')
+  try {
+    const book = await seedBook(owner, { Opening: ['Arrival'] }, 'Project sync novel')
+    const chapter = book.chapters[0]
+    const scene = chapter.scenes[0]
+    await dismissTour(owner.page)
+    await dismissTour(guest.page)
+    await simulateGoogleDrive(owner)
+    await owner.page.evaluate(() => window.novalistStores.shell.getState().openSettings('backups'))
+    if (process.platform !== 'darwin') await expect(owner.page.getByRole('button', { name: 'iCloud Drive', exact: true })).toHaveCount(0)
+    await owner.page.getByRole('button', { name: 'Google Drive', exact: true }).click()
+    const hostPanel = owner.page.getByRole('group', { name: 'Project sync', exact: true })
+    await hostPanel.getByRole('button', { name: 'Connect Google Drive', exact: true }).click()
+    await expect(hostPanel.getByText('Connected as writer@example.test')).toBeVisible()
+    await hostPanel.getByRole('button', { name: 'Set up sync', exact: true }).click()
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
+    const pairing = await owner.rpc<string>('projectSync/pairingCode')
+    await simulateGoogleDrive(guest, pairing)
+    await guest.page.evaluate(() => {
+      const request = window.novalistRpc.request.bind(window.novalistRpc)
+      const releaseStatus = new Promise<void>(resolve => {
+        window.addEventListener('release-test-sync-status', () => resolve(), { once: true })
+      })
+      window.novalistRpc.request = async <T,>(
+        method: string, params?: unknown, options?: { signal?: AbortSignal }
+      ): Promise<T> => {
+        if (method !== 'projectSync/status') return request<T>(method, params, options)
+        window.novalistRpc.request = request
+        const result = await request<T>(method, params, options)
+        document.documentElement.dataset.testSyncStatus = 'held'
+        await releaseStatus
+        document.documentElement.dataset.testSyncStatus = 'released'
+        return result
+      }
+    })
+    await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
+    const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
+    const storageMode = guestPanel.getByLabel('Sync storage')
+    if (process.platform !== 'darwin') await expect(storageMode.locator('option[value="icloud-account"]')).toHaveCount(0)
+    await storageMode.selectOption('google-drive-account')
+    await guestPanel.getByRole('button', { name: 'Connect Google Drive', exact: true }).click()
+    await guestPanel.getByRole('button', { name: 'Find synced projects', exact: true }).click()
+    await guestPanel.getByLabel('Cloud project').selectOption('remote-folder-id')
+    await chooseFolder(guest, guest.workDir)
+    await guestPanel.getByRole('button', { name: 'Choose parent folder', exact: true }).click()
+    await guestPanel.getByRole('button', { name: 'Open synced project', exact: true }).click()
+    await expect.poll(() => guest.page.evaluate(() => window.novalistStores.project.getState().projectName))
+      .toBe('Project sync novel')
+    await expect.poll(() => guest.page.evaluate(() => window.novalistStores.project.getState().chapters[0]?.title))
+      .toBe('Opening')
+
+    await expect(guestPanel.getByRole('button', { name: 'Sync now', exact: true })).toBeVisible()
+    await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'held')
+    const epoch = await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)
+    await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    await guest.page.evaluate(() => window.dispatchEvent(new Event('release-test-sync-status')))
+    await expect(guest.page.locator('html')).toHaveAttribute('data-test-sync-status', 'released')
+    await expect(guestPanel.getByRole('status')).toHaveText('Up to date with the sync storage.')
+    expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch)
+
+    const edited = 'The first device added a paragraph.'
+    await owner.rpc('scenes/write', [chapter.guid, scene.id, '<p>' + edited + '</p>', edited])
+    await hostPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(hostPanel.getByRole('status')).toHaveText('Saved to sync storage.')
+    await guestPanel.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(guestPanel.getByRole('status')).toHaveText('Synced to this device.')
+    await expect.poll(async () => (await guest.rpc<{ html: string }>('scenes/read', [chapter.guid, scene.id])).html)
+      .toContain(edited)
+    expect(await guest.page.evaluate(() => window.novalistStores.project.getState().workspaceEpoch)).toBe(epoch + 1)
+  } finally {
+    await guest.close()
+    await owner.close()
+  }
+})
+
 test('project sync exchanges changes between paired desktop profiles', async () => {
   const owner = await launchApp('novalist-sync-owner-')
   const guest = await launchApp('novalist-sync-guest-')
@@ -18,7 +139,7 @@ test('project sync exchanges changes between paired desktop profiles', async () 
     await dismissTour(guest.page)
     await owner.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const hostPanel = owner.page.getByRole('dialog', { name: 'Project sync', exact: true })
-    await expect(hostPanel.getByLabel('Sync storage')).toHaveCount(0)
+    await expect(hostPanel.getByLabel('Sync storage')).toHaveValue('devices')
     await hostPanel.getByRole('button', { name: 'Set up sync', exact: true }).click()
     await expect(hostPanel.getByRole('status')).toHaveText('Saved for paired devices.')
     await hostPanel.getByRole('button', { name: 'Add a device', exact: true }).click()
@@ -43,7 +164,7 @@ test('project sync exchanges changes between paired desktop profiles', async () 
     })
     await guest.page.getByRole('button', { name: 'Project sync', exact: true }).click()
     const guestPanel = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
-    await expect(guestPanel.getByLabel('Sync storage')).toHaveCount(0)
+    await expect(guestPanel.getByLabel('Sync storage')).toHaveValue('devices')
     await guestPanel.getByLabel('Paste a pairing code').fill(code)
     await chooseFolder(guest, guest.workDir)
     await guestPanel.getByRole('button', { name: 'Choose parent folder', exact: true }).click()

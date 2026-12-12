@@ -20,7 +20,7 @@ internal sealed partial class ProjectSyncWorkspace
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
-        var store = await GetStoreAsync(link, ct);
+        var store = await GetStoreAsync(link, root, ct);
         await using var local = await CaptureAsync(root, ct);
         var plan = await CompareAsync(root, link, store, local, expectedHeads, ct);
         return plan.Review;
@@ -32,7 +32,7 @@ internal sealed partial class ProjectSyncWorkspace
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
-        var store = await GetStoreAsync(link, ct);
+        var store = await GetStoreAsync(link, root, ct);
         await using var local = await CaptureAsync(root, ct);
         var plan = await CompareAsync(root, link, store, local, expectedHeads, ct);
         if (plan.Review.Blocked != null)

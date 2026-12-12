@@ -234,8 +234,9 @@ export const SETTINGS_REGISTRY: readonly SettingsSectionMetadata[] = [
     category: 'system',
     titleKey: 'backup.title',
     scope: 'mixed',
-    keywords: ['backup', 'archive', 'restore', 'zip', 'recovery', 'safety'],
+    keywords: ['backup', 'archive', 'restore', 'zip', 'recovery', 'safety', 'cloud', 'Google Drive'],
     controls: [
+      control('cloud', 'userSync.cloudSettings', 'set-backup-google-drive', ['userSync.googleDrive']),
       control('enabled', 'backup.enabled', undefined, ['backup.enabledDesc']),
       control('folder', 'backup.folder', 'set-backup-folder', ['backup.folderDesc']),
       control('interval', 'backup.interval', 'set-backup-interval', ['backup.intervalDesc']),

@@ -11,7 +11,9 @@ using Novalist.Sync.Client.UserSync;
 namespace Novalist.Backend;
 
 internal sealed partial class ProjectSyncWorkspace(
-    Workspace workspace, ICollaborationCredentials credentials, Func<string[]>? localAddresses = null) : IAsyncDisposable
+    Workspace workspace, ICollaborationCredentials credentials, Func<string[]>? localAddresses = null,
+    GoogleDriveAccount? googleAccount = null, Func<CancellationToken, Task<ProjectSyncWorkspace.AppleDriveFolder>>? appleFolder = null,
+    ProjectSyncWorkspace.AppleFileOperations? appleFiles = null) : IAsyncDisposable
 {
     private const string HostMode = "devices";
     private const string PairedMode = "paired";
@@ -19,8 +21,8 @@ internal sealed partial class ProjectSyncWorkspace(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Novalist"), "ProjectSync");
     private readonly Dictionary<Guid, PeerSyncHost> hosts = [];
 
-    internal sealed record Link(Guid Id, string Mode, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false);
-    internal sealed record Status(string? Mode, string State, Guid[]? Versions = null, string? RecoveryPath = null);
+    internal sealed record Link(Guid Id, string Mode, string? Folder, Guid? Baseline, string? Address = null, int Port = 0, string? BaselineLocalHash = null, bool PendingJoin = false, string? AccountId = null, string? CloudName = null, bool PendingSetup = false, string? PendingContentHash = null, bool PendingFolderCreation = false);
+    internal sealed record Status(string? Mode, string? Folder, string State, Guid[]? Versions = null, string? RecoveryPath = null);
     internal sealed record SyncResult(Status Status, ProjectStateDto? Project = null);
 
     internal Task<Status> GetStatusAsync(CancellationToken ct) =>
@@ -29,19 +31,20 @@ internal sealed partial class ProjectSyncWorkspace(
     private async Task<Status> GetStatusAsync(string? root, CancellationToken ct)
     {
         var link = root is null ? null : await ReadLinkAsync(root, ct);
-        if (link is not null && !IsDeviceMode(link.Mode)) return new(null, "folder-unavailable");
-        return link is null or { PendingJoin: true } ? new(null, "disabled") : View(link, "ready");
+        if (link is not null && !SupportedMode(link.Mode)) return new(null, null, "folder-unavailable");
+        return link is null or { PendingJoin: true } ? new(null, null, "disabled") :
+            View(link, link.PendingSetup ? "setup-pending" : "ready");
     }
 
-    internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct)
+    internal async Task<Status> EnableAsync(string mode, string? folder, string? address, CancellationToken ct, string? accountId = null)
     {
-        if (mode != HostMode || folder is not null)
-            throw new ArgumentException("Project sync uses device pairing.");
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
+        if (IsAccountMode(mode)) return await EnableAccountAsync(mode, root, accountId, ct);
+        if (mode != HostMode || folder is not null) throw new ArgumentException("Choose a supported sync provider.");
         if (await ReadLinkAsync(root, ct) is not null)
             throw new InvalidOperationException("Turn off the current sync setup before choosing another one.");
-        var link = new Link(Guid.NewGuid(), HostMode, null);
+        var link = new Link(Guid.NewGuid(), HostMode, null, null);
         var endpoint = ParseLocalAddress(address);
         await using var capture = await CaptureAsync(root, ct);
         var identity = PeerSyncHostIdentity.Create();
@@ -69,37 +72,47 @@ internal sealed partial class ProjectSyncWorkspace(
         return host.CreatePairingCode(ParseLocalAddress(link.Address));
     }
 
-    internal async Task<SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, CancellationToken ct)
+    internal async Task<SyncResult> JoinAsync(string mode, string? folder, string? code, string destination, CancellationToken ct, string? accountId = null)
     {
-        if (mode != PairedMode || folder is not null)
-            throw new ArgumentException("Project sync uses device pairing.");
         workspace.RequireNoSharedSession();
         var root = WorkingCopyPath(destination, mustBeEmpty: null);
         var link = await ReadLinkAsync(root, ct);
-        var legacy = link is not null && !IsDeviceMode(link.Mode);
-        const string legacyGuidance = "Choose another local folder, or open its project and turn off the old folder sync setup first.";
+        if (!IsAccountMode(mode) && (mode != PairedMode || folder is not null))
+            throw new ArgumentException("Choose a supported sync provider.");
+        var legacy = link is not null && !SupportedMode(link.Mode);
+        const string guidance = "Choose another local folder, or open its project and turn off the old folder sync setup first.";
         if (link is { PendingJoin: false })
-            throw new InvalidOperationException(legacy ? legacyGuidance : "This folder already has a sync setup. Open it from the bookshelf.");
+            throw new InvalidOperationException(legacy ? guidance : "This folder already has a sync setup. Open it from the bookshelf.");
         if (link is null || legacy)
         {
             try { _ = WorkingCopyPath(root, mustBeEmpty: true); }
-            catch (IOException error) when (legacy) { throw new InvalidOperationException(legacyGuidance, error); }
-            if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("Scan or paste the pairing code.");
-            link = new Link(Guid.NewGuid(), PairedMode, null, PendingJoin: true);
-            var access = await PeerSyncClient.PairAsync(code.Trim(), ct);
-            await WriteSecretAsync(link, access, CancellationToken.None);
-            await SaveLinkAsync(root, link, CancellationToken.None);
+            catch (IOException error) when (legacy) { throw new InvalidOperationException(guidance, error); }
+            link = null;
         }
-        else if (link.Mode != PairedMode)
-            throw new InvalidOperationException("Choose another local folder for the paired copy.");
+        var requested = IsAccountMode(mode) ? await SelectAccountLinkAsync(mode, folder, accountId, ct) :
+            new Link(Guid.NewGuid(), PairedMode, null, null, PendingJoin: true);
+        if (link is not null && (link.Mode != mode || link.Folder != requested.Folder || link.AccountId != requested.AccountId))
+            throw new InvalidOperationException("Choose another local folder, or resume with the original sync storage.");
 
-        var store = await GetStoreAsync(link, ct);
+        if (link is null)
+        {
+            link = requested;
+            if (mode == PairedMode)
+            {
+                if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("Scan or paste the pairing code.");
+                var access = await PeerSyncClient.PairAsync(code.Trim(), ct);
+                await WriteSecretAsync(link, access, CancellationToken.None);
+                await SaveLinkAsync(root, link, CancellationToken.None);
+            }
+        }
+
+        var store = await GetStoreAsync(link, root, ct);
         var revisions = await store.ListAsync(ct);
         var decision = UserSyncHistory.Decide(revisions, null, null);
         var installed = File.Exists(Path.Combine(root, ".novalist", "project.json"));
         var incoming = installed ? revisions.SingleOrDefault(revision => revision.Id == link.Baseline) : decision.RemoteRevision;
         if (incoming is null || (!installed && decision.Action != UserSyncAction.Pull))
-            throw new InvalidOperationException("The paired device does not have one current project version. Open the project on that device and finish syncing, then try again.");
+            throw new InvalidOperationException("The sync source does not have one current project version. If a first upload is underway, try again once it finishes.");
         if (installed) await VerifyInstalledIdentityAsync(store, incoming, root, ct);
         else
         {
@@ -118,37 +131,70 @@ internal sealed partial class ProjectSyncWorkspace(
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
-        var store = await GetStoreAsync(link, ct);
-        var versions = await store.ListAsync(ct);
+        if (link.Mode != GoogleMode) return await SyncCoreAsync(root, link, ct);
+        if (!activeDriveSyncs.TryAdd(link.Id, 0))
+            throw new InvalidOperationException("Google Drive is already syncing this project.");
+        try { return await SyncCoreAsync(root, link, ct); }
+        finally { activeDriveSyncs.TryRemove(link.Id, out _); }
+    }
+
+    private async Task<SyncResult> SyncCoreAsync(string root, Link link, CancellationToken ct)
+    {
+        var epoch = workspace.Coordinator?.Epoch;
+        var store = await GetStoreAsync(link, root, ct);
+        var versions = await RunSyncStorageAsync(link, () => store.ListAsync(ct));
+        await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
         await using var capture = await CaptureAsync(root, ct);
         var contentHash = await UserSyncCheckpoint.GetContentHashAsync(capture, ct);
         var decision = Decide(versions, link, contentHash);
         switch (decision.Action)
         {
             case UserSyncAction.Upload:
-                var published = await PublishAsync(store, capture, link.Baseline, ct);
+                var published = await RunSyncStorageAsync(link, () => PublishAsync(store, capture, link.Baseline, ct));
+                await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                // The upload published the captured working copy. A later local edit stays
+                // on disk and will be compared with this exact revision on the next run.
                 await SaveLinkAsync(root, link with { Baseline = published.Id, BaselineLocalHash = null }, CancellationToken.None);
                 return new(View(link, "uploaded"));
             case UserSyncAction.Pull:
-                var incoming = decision.RemoteRevision!;
-                return workspace.Coordinator is { } coordinator
-                    ? await coordinator.RunAsync("projectSync/run", ApplyAsync)
-                    : await ApplyAsync();
-                async Task<SyncResult> ApplyAsync()
-                {
-                    if (CurrentRoot() != root)
-                        throw new InvalidOperationException("The project changed while sync was waiting. Open it and retry.");
-                    await InstallAsync(store, incoming, root, ct, contentHash);
-                    var project = await workspace.OpenProjectAsync(root);
-                    await RememberInstalledAsync(root, link, incoming.Id);
-                    return new(View(link, "downloaded"), project);
-                }
+                return await PullAsync(decision.RemoteRevision!);
             case UserSyncAction.Conflict:
                 return new(View(link, "conflict") with { Versions = UserSyncHistory.Heads(versions).Select(revision => revision.Id).ToArray() });
             default:
                 if (decision.RemoteRevision is { } matching && matching.Id != link.Baseline)
                     await SaveLinkAsync(root, link with { Baseline = matching.Id, BaselineLocalHash = null }, ct);
                 return new(View(link, "current"));
+        }
+
+        async Task<SyncResult> PullAsync(UserSyncRevision incoming)
+        {
+            var staged = link.Mode == GoogleMode
+                ? await RunSyncStorageAsync(link, () => OpenArchiveAsync(store, incoming.Id, ct))
+                : null;
+            SyncResult result;
+            await using (staged)
+            {
+                await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                result = workspace.Coordinator is { } coordinator
+                    ? await coordinator.RunAsync("projectSync/run", ApplyAsync)
+                    : await ApplyAsync();
+            }
+            return result;
+
+            async Task<SyncResult> ApplyAsync()
+            {
+                if (CurrentRoot() != root)
+                    throw new InvalidOperationException("The project changed while sync was waiting. Open it and retry.");
+                if (staged is null) await InstallAsync(store, incoming, root, ct, contentHash);
+                else
+                {
+                    await EnsureDriveSyncCurrentAsync(root, link, epoch, ct);
+                    await InstallAsync(staged, incoming, root, ct, contentHash);
+                }
+                var project = await workspace.OpenProjectAsync(root);
+                await RememberInstalledAsync(root, link, incoming.Id);
+                return new(View(link, "downloaded"), project);
+            }
         }
     }
 
@@ -157,7 +203,9 @@ internal sealed partial class ProjectSyncWorkspace(
         workspace.RequireNoSharedSession();
         var root = CurrentRoot();
         var link = await RequireLinkAsync(root, ct);
-        var store = await GetStoreAsync(link, ct);
+        if (link.Mode == GoogleMode && activeDriveSyncs.ContainsKey(link.Id))
+            throw new InvalidOperationException("Google Drive is already syncing this project.");
+        var store = await GetStoreAsync(link, root, ct);
         var versions = await store.ListAsync(ct);
         var heads = UserSyncHistory.Heads(versions);
         if (!heads.Select(head => head.Id).ToHashSet().SetEquals(expectedHeads))
@@ -240,7 +288,7 @@ internal sealed partial class ProjectSyncWorkspace(
             if (hosts.Remove(link.Id, out var previous)) await previous.DisposeAsync();
             hosts.Add(link.Id, host);
         }
-        else
+        else if (link.Mode == PairedMode)
         {
             if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("Scan or paste a new pairing code.");
             var stored = await ReadSecretAsync<PeerSyncAccess>(link, ct);
@@ -252,6 +300,7 @@ internal sealed partial class ProjectSyncWorkspace(
                 throw new IOException("The host does not have this project’s revision history.");
             await WriteSecretAsync(link, updated, ct);
         }
+        else throw new InvalidOperationException("Device pairing is available for My devices sync.");
         return View(link, "ready");
     }
 
@@ -259,15 +308,11 @@ internal sealed partial class ProjectSyncWorkspace(
     {
         var root = CurrentRoot();
         var link = await ReadLinkAsync(root, ct);
-        if (link is null || link.PendingJoin && IsDeviceMode(link.Mode))
-            throw new InvalidOperationException("There is no sync setup to turn off.");
-        if (IsDeviceMode(link.Mode))
-        {
-            if (hosts.Remove(link.Id, out var host)) await host.DisposeAsync();
-            await credentials.RemoveAsync(SecretKey(link), ct);
-        }
+        if (link is null || link.PendingJoin && SupportedMode(link.Mode)) throw new InvalidOperationException("There is no project sync setup to turn off.");
+        if (hosts.Remove(link.Id, out var host)) await host.DisposeAsync();
+        if (link.Mode is HostMode or PairedMode) await credentials.RemoveAsync(SecretKey(link), ct);
         File.Delete(LinkPath(root));
-        return new(null, "disabled");
+        return new(null, null, "disabled");
     }
 
     private async Task<PeerSyncHost> StartHostAsync(Link link, CancellationToken ct)
@@ -280,16 +325,16 @@ internal sealed partial class ProjectSyncWorkspace(
         return host;
     }
 
-    private async Task<IUserSyncStore> GetStoreAsync(Link link, CancellationToken ct)
+    private async Task<IUserSyncStore> GetStoreAsync(Link link, string root, CancellationToken ct)
     {
-        if (link.Mode == PairedMode)
-            return new PeerSyncClient(await ReadSecretAsync<PeerSyncAccess>(link, ct));
+        if (link.Mode == PairedMode) return new PeerSyncClient(await ReadSecretAsync<PeerSyncAccess>(link, ct));
+        if (IsAccountMode(link.Mode)) return await GetAccountStoreAsync(link, root, ct);
+        // The remaining supported mode is the device hosting this project.
         await StartHostAsync(link, ct);
         return new FolderUserSyncStore(HostFolder(link));
     }
 
-    private static bool IsDeviceMode(string mode) => mode is HostMode or PairedMode;
-    private static Status View(Link link, string state) => new(link.Mode, state);
+    private static Status View(Link link, string state) => new(link.Mode, link.CloudName ?? link.Folder, state);
     private string CurrentRoot() => WorkingCopyPath(workspace.Projects.ProjectRoot
         ?? throw new InvalidOperationException("Open a project first."), mustBeEmpty: false);
     private string HostFolder(Link link) => Path.Combine(settings, "Devices", link.Id.ToString("N"));
@@ -297,12 +342,14 @@ internal sealed partial class ProjectSyncWorkspace(
         OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root))) + ".json");
     private static string SecretKey(Link link) => "project-sync:" + link.Id.ToString("N");
 
+    private static bool SupportedMode(string mode) => mode is HostMode or PairedMode || IsAccountMode(mode);
+
     private async Task<Link> RequireLinkAsync(string root, CancellationToken ct)
     {
         var link = await ReadLinkAsync(root, ct);
-        if (link is not null && !IsDeviceMode(link.Mode))
+        if (link is not null && !SupportedMode(link.Mode))
             throw new InvalidOperationException("Folder sync is no longer available. Turn it off in Project sync to pair devices.");
-        return link is { PendingJoin: false } ? link :
+        return link is { PendingJoin: false, PendingSetup: false } ? link :
             throw new InvalidOperationException("Finish setting up sync for this project first.");
     }
 

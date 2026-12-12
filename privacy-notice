@@ -1,4 +1,27 @@
-Privacy Policy version 1.0 for the Novalist
-The Novalist app does not collect any user data of any kind.
+Novalist Fork privacy notice
 
-If you wish to verify this for yourself, see the source code at https://github.com/Drommedhar/novalist-official
+Device pairing sends project revisions to the computers or phones you pair. On supported Apple builds, choosing iCloud Drive stores project revisions in the iCloud Drive container of the signed-in Apple Account. These revisions include the manuscript, project data, research and assets. Turning off sync leaves the local working copy and previously stored revisions in place.
+
+Google Drive project sync is optional. When you connect, Novalist requests
+access to the Drive files it uses for project sync. It reads your Google
+account email address and Drive account identifier to display the connected
+account and select the correct account for a linked project.
+
+When you enable Google Drive sync for a project, Novalist creates a folder in
+your Drive and sends project revisions directly from your device to Google
+Drive. Revisions include the manuscript, project metadata, notes, research,
+and assets stored with the project. Novalist reads the folder and revision
+metadata and downloads revisions to open or update local working copies.
+This connection uses Google Drive for storage and sends no Google account or
+project data to servers operated by the fork maintainer.
+
+Novalist stores the connected account details and refresh token in your
+device's credential store so sync can continue after you close the app.
+Disconnect Google Drive in Settings → Backups to remove those stored
+credentials from this device. You can also revoke Novalist's access from
+https://myaccount.google.com/connections. Disconnecting leaves local project
+copies and files already in your Google Drive in your control. To remove
+stored revisions, delete the project's sync folder in Google Drive.
+
+Contact the fork maintainer or inspect the source at
+https://github.com/haastt97/novalist-official.

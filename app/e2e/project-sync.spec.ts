@@ -26,7 +26,7 @@ async function simulateGoogleDrive(app: Harness, pairingCode?: string): Promise<
       const args = Array.isArray(params) ? params : []
       if (method === 'projectSync/cloudProjects') {
         if (args[0] !== 'google-drive-account' || args[1] !== account.id) throw new Error('Expected the displayed Google Drive account')
-        return [{ id: 'remote-folder-id', name: 'Project sync novel' }] as T
+        return [{ id: 'remote-folder-id', name: 'Project sync novel' }, { id: 'older-folder-id', name: 'Project sync novel' }] as T
       }
       if (method === 'projectSync/enable' && args[0] === 'google-drive-account') {
         if (args[3] !== account.id) throw new Error('Expected the displayed Google Drive account')
@@ -94,6 +94,8 @@ test('Backups connects Google Drive and opens a synced project by its cloud ID',
     await storageMode.selectOption('google-drive-account')
     await guestPanel.getByRole('button', { name: 'Connect Google Drive', exact: true }).click()
     await guestPanel.getByRole('button', { name: 'Find synced projects', exact: true }).click()
+    await expect(guestPanel.getByRole('option', { name: 'Project sync novel · older-folder-id' })).toHaveCount(1)
+    await expect(guestPanel.getByRole('option', { name: 'Project sync novel · remote-folder-id' })).toHaveCount(1)
     await guestPanel.getByLabel('Cloud project').selectOption('remote-folder-id')
     await chooseFolder(guest, guest.workDir)
     await guestPanel.getByRole('button', { name: 'Choose parent folder', exact: true }).click()

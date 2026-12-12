@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { rpc } from '../../rpc/client'
 import { capturePendingWrites, flushPendingWrites } from '../../stores/pendingWrites'
+import { useShellStore } from '../../stores/shellStore'
 import { useProjectStore } from '../../stores/projectStore'
 import type { ProjectStateDto } from '../../stores/projectTypes'
 import { useHostedSessionStore } from '../../collaboration/hostedSessionStore'
@@ -183,6 +184,7 @@ export function useProjectSyncSchedule(): void {
       const attempt = timer
       const project = useProjectStore.getState()
       if (!document.hidden && !project.workspaceBusy && !project.workspaceSuspended && !project.closingProject
+        && !Object.values(useShellStore.getState().unsavedGuards).some(guard => guard.isDirty())
         && !useHostedSessionStore.getState().session && useProjectSync.getState().status?.state !== 'conflict') {
         await runProjectSync()
       }

@@ -232,7 +232,9 @@ function ProjectSyncPanel({ close, initialMode }: { close(): void; initialMode?:
             {t('userSync.cloudProject')}
             <select className="dialog-input" disabled={busy} value={remoteId} onChange={event => setRemoteId(event.target.value)}>
               <option value="">{t('userSync.chooseCloudProject')}</option>
-              {cloudProjects?.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+              {cloudProjects?.map(project => <option key={project.id} value={project.id}>{project.name}
+                {cloudProjects.some(other => other !== project && other.name === project.name) && ' · ' + project.id}
+              </option>)}
             </select>
           </label>}
         </>}

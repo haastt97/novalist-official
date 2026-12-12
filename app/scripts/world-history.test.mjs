@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadRendererSource } from './renderer-source-loader.mjs'
 
-const { valuesAt, knowledgeAt, revealAt } = loadRendererSource('src/views/timeline/worldHistory.ts')
+const { hiddenLayersAt, valuesAt, knowledgeAt, revealAt } = loadRendererSource('src/views/timeline/worldHistory.ts')
 const scene = (id, day, position, minute = null) => ({ id, day, position, minute })
 const closes = scene('closes', 12, 1)
 const news = scene('news', 14, 2)
@@ -43,4 +43,32 @@ test('successive confirmed changes use the latest event and flag inconsistent tr
   assert.equal(valuesAt([next, { ...fact, confirmed: false }], news, byId)[0].conflict, false)
   const simultaneous = new Map(byId).set('news', { ...news, day: closes.day })
   assert.equal(valuesAt([next, fact], scene('later', 15, 5), simultaneous)[0].value, null)
+})
+
+test('map filters respect the selected world, map, proposal and unresolved conflicts', () => {
+  const linked = { ...fact, layers: [{ mapId: 'port', beforeLayerId: 'open', afterLayerId: 'shut' }] }
+  const at = (scene, facts = [linked], map = 'port') => Array.from(hiddenLayersAt(valuesAt(facts, scene, byId), map))
+  assert.deepEqual(at(memory), ['shut'])
+  assert.deepEqual(at(news), ['open'])
+  assert.deepEqual(at(unknown), [])
+  assert.deepEqual(at(news, [linked], 'elsewhere'), [])
+  assert.deepEqual(at(news, [{ ...linked, confirmed: false }]), [])
+  assert.deepEqual(at(news, [linked, { ...fact, eventSceneId: news.id }]), [])
+})
+
+test('an automatic flush cannot confirm a fact on the writer’s behalf', async () => {
+  let flush, guard
+  let writes = 0
+  const { useUnsavedGuard } = loadRendererSource('src/shell/useUnsavedGuard.ts', {
+    react: { useRef: current => ({ current }), useEffect: effect => effect() },
+    '../stores/shellStore': { useShellStore: { getState: () => ({
+      registerUnsavedGuard: entry => { guard = entry }
+    }) } },
+    '../stores/pendingWrites': { registerPendingWrite: action => { flush = action } }
+  })
+  useUnsavedGuard('history', 'World history', true, async () => { writes++ }, 'Finish editing')
+  await assert.rejects(flush, /Finish editing/)
+  assert.equal(writes, 0)
+  await guard.save()
+  assert.equal(writes, 1)
 })

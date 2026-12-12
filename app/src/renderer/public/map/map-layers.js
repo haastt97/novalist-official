@@ -27,13 +27,20 @@ export function findImageNode(imageId) {
     return found;
 }
 
+// A temporary scene filter is never part of the serialized map or undo history.
+let historyHidden = new Set();
+export function filterHistoryLayers(ids) {
+    historyHidden = new Set(ids);
+    if (mapState.mapData && mapState.world) updateLayerVisibility();
+}
+
 // Effective per-node state: visibility + opacity, cascaded from ancestors.
 // Returns Map<nodeId, { visible:bool, opacity:number, locked:bool }>.
 export function computeNodeState() {
     const state = new Map();
     function recurse(nodes, parentVisible, parentOpacity, parentLocked) {
         for (const n of nodes || []) {
-            let visible = parentVisible && !n.hidden;
+            let visible = parentVisible && !n.hidden && !historyHidden.has(n.id);
             if (n.minZoom != null && mapState.zoom < n.minZoom) visible = false;
             if (n.maxZoom != null && mapState.zoom > n.maxZoom) visible = false;
             const opacity = parentOpacity * (n.opacity ?? 1);

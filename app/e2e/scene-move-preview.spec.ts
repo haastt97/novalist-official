@@ -14,6 +14,14 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
     await h.rpc('scenes/setRelativeTime', [guid, payoff.id, 2, 'Days'])
     await h.rpc('scenes/setCast', [guid, last.id, Array.from({ length: 10 }, (_, i) => 'missing-' + i), null])
     await h.rpc('promises/save', [setup.id, null, 'Lost letter', payoff.id])
+    // Undo starts asynchronously. Wait for the renderer to install the new
+    // manuscript order before requesting a report tied to its workspace epoch.
+    const waitForOrder = async (second: string): Promise<void> => {
+      await page.waitForFunction(id => {
+        const project = window.novalistStores.project.getState()
+        return project.chapters[0]?.scenes[1]?.id === id && !project.changingSceneStructure && !project.workspaceBusy
+      }, second)
+    }
     const report = async () => (await h.rpc<{ state: string }[]>('promises/report'))[0].state
     await page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
     const dialog = page.getByRole('dialog', { name: 'Move', exact: true })
@@ -43,9 +51,11 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
     expect(await report()).toBe('Kept')
     await apply.click()
     await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await waitForOrder(payoff.id)
     await expect.poll(report).toBe('OutOfOrder')
     await page.locator('.planning-view').getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await waitForOrder(setup.id)
     await expect.poll(report).toBe('Kept')
     expect(shapeOf(await state(h))).toEqual(original)
   } finally {

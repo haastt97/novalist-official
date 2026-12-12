@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test'
+import { dismissTour, launchApp, resizeWindow, seedBook, shapeOf, state } from './harness'
+
+test('preview a payoff move, cancel, refresh after an edit, apply and undo', async () => {
+  const h = await launchApp('nl-preview-move-')
+  try {
+    const { page } = h
+    const original = { Voyage: ['May 6', 'The sealed letter', 'The crossing', 'Port'] }
+    const { chapters: [{ guid, scenes: [first, setup, payoff, last] }] } = await seedBook(h, original)
+    await dismissTour(page)
+    await resizeWindow(h, 1440, 900)
+    await h.rpc('project/setSceneDateRange', [guid, first.id, '2030-05-06', '', ''])
+    await h.rpc('project/setSceneDateRange', [guid, setup.id, '2030-05-10', '', ''])
+    await h.rpc('scenes/setRelativeTime', [guid, payoff.id, 2, 'Days'])
+    await h.rpc('scenes/setCast', [guid, last.id, Array.from({ length: 10 }, (_, i) => 'missing-' + i), null])
+    await h.rpc('promises/save', [setup.id, null, 'Lost letter', payoff.id])
+    const report = async () => (await h.rpc<{ state: string }[]>('promises/report'))[0].state
+    await page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
+    const dialog = page.getByRole('dialog', { name: 'Move', exact: true })
+    const review = async (): Promise<void> => {
+      await page.locator('.structure-scene').filter({ hasText: 'The crossing' }).getByRole('button', { name: 'Move', exact: true }).click()
+      await dialog.getByLabel('Destination').selectOption({ label: 'Voyage / The sealed letter' })
+      await dialog.getByRole('button', { name: 'Preview move' }).click()
+      await expect(dialog.locator('details')).toHaveCount(2)
+      const warning = dialog.locator('details').filter({ hasText: 'Lost letter' })
+      await warning.locator('summary').click()
+      await expect(warning.locator('article')).toHaveCount(2)
+      await expect(dialog).toContainText('May 6')
+      await expect(dialog).not.toContainText('missing-')
+      expect(await report()).toBe('Kept')
+    }
+    await review()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    expect(shapeOf(await state(h))).toEqual(original)
+    await review()
+    await h.rpc('project/setSceneDateRange', [guid, first.id, '2030-05-05', '', ''])
+    const apply = dialog.getByRole('button', { name: 'Move', exact: true })
+    await apply.click()
+    await expect(dialog.getByRole('alert')).toContainText('manuscript changed')
+    expect(await report()).toBe('Kept')
+    await apply.click()
+    await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await expect.poll(report).toBe('OutOfOrder')
+    await page.locator('.planning-view').getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
+    await expect.poll(report).toBe('Kept')
+    expect(shapeOf(await state(h))).toEqual(original)
+  } finally {
+    await h.close()
+  }
+})

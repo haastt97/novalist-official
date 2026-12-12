@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { rpc } from '../../rpc/client'
+import { useProjectStore } from '../../stores/projectStore'
+import { SceneMovePreview, type MovePreview } from './SceneMovePreview'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
 import { useWorkspaceDialogGuard } from '../../shell/useWorkspaceDialogGuard'
@@ -31,17 +34,52 @@ export function StructureMoveDialog({ state, item, onSubmit, onCancel }: {
   const target = destinations.find(destination => destination.key === selected)?.target
   const inside = target && (item.kind === 'chapters' && target.kind === 'act' || item.kind === 'scenes' && target.kind === 'chapter')
   const command = target ? buildStructureMove(state, item, target, inside ? 'inside' : position) : null
-  return <div className="dialog-overlay"><div className="dialog-card" role="dialog" aria-modal="true" aria-label={t('structure.move')} {...keyboard}>
+  const [preview, setPreview] = useState<MovePreview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const active = useRef(true)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  const reset = (): void => { setPreview(null); setMessage('') }
+  const review = async (apply: boolean): Promise<void> => {
+    if (command?.kind !== 'moveScenes' || command.sceneIds.length !== 1 || busy) return
+    setBusy(true)
+    setMessage('')
+    const owner = useProjectStore.getState()
+    try {
+      const { sceneIds, targetChapterGuid, beforeSceneId } = command
+      const next = await rpc.request<MovePreview>('writing/previewMove', [
+        state.bookId, state.draftId, owner.workspaceEpoch, { sceneIds, targetChapterGuid, beforeSceneId }
+      ])
+      const current = useProjectStore.getState()
+      if (!active.current || current.workspaceEpoch !== owner.workspaceEpoch || current.projectPath !== owner.projectPath) return
+      if (apply && preview?.token === next.token) onSubmit({ ...command, previewToken: next.token })
+      else {
+        setPreview(next)
+        if (apply) setMessage(t('structure.refreshed'))
+      }
+    } catch (reason) { setMessage(String(reason)) }
+    finally { setBusy(false) }
+  }
+  const submit = (): void => {
+    if (!command) return
+    if (preview) void review(true)
+    else onSubmit(command)
+  }
+  return <div className="dialog-overlay"><div className={preview ? 'dialog-card dialog-card-wide' : 'dialog-card'} role="dialog" aria-modal="true" aria-label={t('structure.move')} {...keyboard}>
     <h2>{t('structure.move')}</h2>
-    <label>{t('structure.destination')}<select className="dialog-input" value={selected} onChange={event => setSelected(event.target.value)}>
+    <label>{t('structure.destination')}<select className="dialog-input" disabled={busy} value={selected} onChange={event => { reset(); setSelected(event.target.value) }}>
       <option value="">{t('structure.chooseDestination')}</option>
       {destinations.map(destination => <option key={destination.key} value={destination.key}>{destination.label}</option>)}
     </select></label>
     {inside ? <p>{t('structure.inside')}</p> : <label>{t('structure.position')}
-      <select className="dialog-input" value={position} onChange={event => setPosition(event.target.value as StructurePosition)}>
+      <select className="dialog-input" disabled={busy} value={position} onChange={event => { reset(); setPosition(event.target.value as StructurePosition) }}>
         <option value="before">{t('structure.before')}</option><option value="after">{t('structure.after')}</option>
       </select></label>}
+    {message && <p role="alert">{message}</p>}
+    {preview && <SceneMovePreview key={preview.token} preview={preview} />}
     <div className="dialog-actions"><button className="dialog-button" onClick={onCancel}>{t('dialog.cancel')}</button>
-      <button className="dialog-button primary" disabled={!command} onClick={() => { if (command) onSubmit(command) }}>{t('structure.move')}</button></div>
+      {item.kind === 'scenes' && item.ids.length === 1 && !preview &&
+        <button className="dialog-button" disabled={!command || busy} onClick={() => void review(false)}>{t('structure.previewMove')}</button>}
+      <button className="dialog-button primary" disabled={!command || busy || (!!message && !preview)} onClick={submit}>{t('structure.move')}</button></div>
   </div></div>
 }

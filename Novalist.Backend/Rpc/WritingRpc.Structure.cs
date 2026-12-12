@@ -36,6 +36,14 @@ public sealed partial class WritingRpc
         => RunStructureAsync(expectedEpoch, operationId, () => new ManuscriptStructureService(workspace.Projects).RestoreAsync(operationId, false));
 #endif
 
+    [JsonRpcMethod("writing/previewMove")]
+    public Task<SceneMovePreview> PreviewMoveAsync(string bookId, string draftId, long expectedEpoch, MoveScenesCommand move)
+    {
+        if (expectedEpoch != (workspace.Coordinator?.Epoch ?? 0))
+            throw new InvalidOperationException("writing.workspaceChanged");
+        return new ManuscriptStructureService(workspace.Projects).PreviewMoveAsync(bookId, draftId, move);
+    }
+
     [JsonRpcMethod("writing/previewRegroup")]
     public ActRegroupPreview PreviewRegroup(string bookId, string draftId, long expectedEpoch)
     {
@@ -75,7 +83,7 @@ public sealed partial class WritingRpc
 
     private static bool IsValidationConflict(InvalidOperationException error)
         => error.Message is "invalid-act-name" or "duplicate-act-name" or "act-not-found"
-            or "act-repair-required" or "invalid-act-destination" or "stale-act-preview"
+            or "act-repair-required" or "invalid-act-destination" or "stale-act-preview" or "stale-move-preview"
             or "ambiguous-act-metadata" or "Unknown destination chapter."
             or "Unknown structure destination." or "Invalid structure selection."
             || error.Message.StartsWith("conflicting-reference", StringComparison.Ordinal);

@@ -21,3 +21,12 @@
 .structure-row[data-drop="inside"] { outline: var(--nl-space-hairline) solid var(--nl-accent); }
 .structure-repair { padding: var(--nl-space-md); border: var(--nl-space-hairline) solid var(--nl-border); }
 .structure-repair-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--nl-space-md); }
+
+.scene-move-preview { overflow-wrap: anywhere; }
+.scene-move-preview details { border-block-start: var(--nl-space-hairline) solid var(--nl-border); }
+.scene-move-preview summary { cursor: pointer; padding-block: var(--nl-space-md); }
+.scene-move-preview summary strong { color: var(--nl-accent); }
+.scene-move-preview summary span { display: block; margin-block-start: var(--nl-space-sm); }
+.scene-move-preview summary span:last-child { color: var(--nl-text-dim); font-size: var(--nl-font-caption); }
+.scene-move-preview article { background: var(--nl-surface-input); border-radius: var(--nl-radius-md); padding: var(--nl-space-md); margin-block-end: var(--nl-space-sm); }
+.scene-move-preview article p { white-space: pre-wrap; margin-block-end: 0; }

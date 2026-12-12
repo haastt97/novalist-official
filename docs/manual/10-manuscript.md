@@ -25,6 +25,12 @@ Older presets that explicitly filtered chapter status keep that restriction. It 
 
 Changing the displayed run retains pending prose and undo history. Selected scenes take precedence over ordinary filters; a Smart List or selection with no matching scenes stays empty. A limited run is labelled in Write. **Show whole manuscript** clears the run and filters and selects Manuscript scope.
 
+## Preview a scene move
+
+In **Plan → Structure**, use **Move** on a single scene. Choose a chapter or a position beside another scene, then select **Preview move**. Expand any change to read the relevant scenes together. The preview compares the current and proposed orders using saved promises, enabled continuity rules and story dates, including relative dates. Unchanged warnings stay out of the list. These checks use saved information and cannot infer a missing link from the prose.
+
+**Cancel** leaves the manuscript and undo history untouched. **Move** checks the preview again. If the reviewed evidence changed, inspect the refreshed result before confirming. One **Undo** restores the original order. This preview is optional. Dragging and moving several scenes still use the existing move action.
+
 ## Manuscript mode
 
 The default writing scope displays chapters and scenes in reading order:

@@ -26,7 +26,7 @@ function sceneLabel(s: WorldScene): string {
   return [s.position + '. ' + s.chapterTitle, s.title, s.date].filter(Boolean).join(' · ')
 }
 
-export function WorldHistoryTool(props: MapContext): React.JSX.Element {
+export function WorldHistoryTool({ showButton = true, ...props }: MapContext & { showButton?: boolean }): React.JSX.Element {
   const { t } = useTranslation()
   const [show, setShow] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -36,12 +36,12 @@ export function WorldHistoryTool(props: MapContext): React.JSX.Element {
     button.current?.focus()
   })
   return <>
-    <DesktopViewActions>
+    {showButton && <DesktopViewActions>
       <button className="dialog-button world-history-toggle" ref={button} aria-expanded={show}
         onClick={() => show ? close() : setShow(true)}>
         <History size={15} /> {t('worldHistory.title')}
       </button>
-    </DesktopViewActions>
+    </DesktopViewActions>}
     {show && <HistoryPanel key={scope} {...props} close={close} />}
   </>
 }
@@ -87,7 +87,13 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
       }
     }
     applyTheme()
-    return watchTheme(applyTheme)
+    const unwatch = watchTheme(applyTheme)
+    return () => {
+      unwatch()
+      // Clear the previous map on close or replacement. Clearing between
+      // scenes would rebuild every floor twice, even for the same filter.
+      frame.setWorldHistory?.([])
+    }
   }, [getWin, map?.id])
   const unknown = t('worldHistory.unknown')
   const missing = t('worldHistory.missing')
@@ -101,7 +107,6 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
       if (properties.length) labels.push([pin.id, properties.map(v => v.property + ' · ' + (v.value ?? unknown)).join(' / ')])
     }
     win.setWorldHistory(labels, map ? hiddenLayersAt(values, map.id) : [])
-    return () => win.setWorldHistory?.([])
   }, [getWin, map, entities, values, unknown])
 
   const change = (fact: WorldFact, remove = false): Promise<void> => {

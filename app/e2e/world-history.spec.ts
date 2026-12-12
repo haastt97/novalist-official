@@ -101,6 +101,24 @@ test('world history follows a flashback without spoiling character knowledge or 
     await page.screenshot({ path: info.outputPath('map-history.png') })
     const layer = await frame.locator('.nv-pin-host').getAttribute('data-layer-id')
     if (!layer) throw new Error('Expected pin on a map layer')
+    // Floor annotations use separate overlays from their owning layer.
+    await frame.evaluate(id => {
+      const engine = window as unknown as { getMapData(): string; setMapData(json: string): void }
+      const map = JSON.parse(engine.getMapData())
+      const owner = map.layers.find((node: { id: string }) => node.id === id)
+      owner.buildings = [{
+        id: 'pier', type: 'hall', floorCount: 1, activeFloor: 0, planMinZoom: 0,
+        footprint: [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 80 }, { x: 10, y: 80 }],
+        floors: [{ pins: [{ id: 'dock', x: 20, y: 20 }], labels: [{ id: 'gate', text: 'Gate', x: 70, y: 70 }] }]
+      }]
+      engine.setMapData(JSON.stringify(map))
+    }, layer)
+    const floorPin = frame.locator('.nv-pin-host[data-floor-bld="pier"]')
+    const floorSelector = frame.locator('.nv-floor-selector')
+    const floorLabel = frame.locator('.nv-label[data-floor-bld="pier"]')
+    await expect(floorPin).toBeVisible()
+    await expect(floorLabel).toBeVisible()
+    await expect(floorSelector).toBeVisible()
     await panel.getByRole('button', { name: 'Edit', exact: true }).click()
     await panel.getByLabel('Layer before').selectOption(layer)
     await panel.getByRole('button', { name: 'Save', exact: true }).click()
@@ -108,12 +126,24 @@ test('world history follows a flashback without spoiling character knowledge or 
     await at.selectOption(news.id)
     await expect(badge).toHaveText('Access · Closed')
     await expect(badge).toBeHidden()
+    await expect(floorPin).toHaveCount(0)
+    await expect(floorLabel).toHaveCount(0)
+    await expect(floorSelector).toHaveCount(0)
     await at.selectOption(undated.id)
     await expect(badge).toBeVisible()
+    await expect(floorPin).toBeVisible()
+    await expect(floorLabel).toBeVisible()
+    await expect(floorSelector).toBeVisible()
     await at.selectOption(news.id)
     await expect(badge).toBeHidden()
+    await expect(floorPin).toHaveCount(0)
+    await expect(floorLabel).toHaveCount(0)
+    await expect(floorSelector).toHaveCount(0)
     await toggle.click()
     await expect(badge).toHaveCount(0)
+    await expect(floorPin).toBeVisible()
+    await expect(floorLabel).toBeVisible()
+    await expect(floorSelector).toBeVisible()
     await expect(frame.locator('.nv-pin-label')).toBeVisible()
     await expect(frame.locator('.nv-pin-label')).toHaveText('Port')
     const saved = await frame.evaluate(() => (window as unknown as { getMapData(): string }).getMapData())

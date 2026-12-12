@@ -247,6 +247,21 @@ test('phone: the timeline opens with its chrome folded', async () => {
   })
   expect(cut, 'the toolbar must not be cut off').toBeLessThanOrEqual(0)
 
+  // World history is reachable without permanently adding a row of chrome.
+  const options = page.locator('.timeline-toolbar button[aria-expanded]').first()
+  const history = page.locator('.world-history-toggle')
+  await expect(history).toBeHidden()
+  await options.click()
+  await expect(history).toBeVisible()
+  await history.click()
+  const panel = page.locator('.timeline > .world-history')
+  await expect(panel).toBeVisible()
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await options.click()
+  await expect(history).toBeHidden()
+  await expect.poll(chromeHeight).toBe(folded)
+
   // Unfolding gives the controls back.
   await page.locator('.filter-bar-toggle').dispatchEvent('click')
   await page.waitForTimeout(600)

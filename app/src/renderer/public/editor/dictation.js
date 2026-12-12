@@ -1,8 +1,28 @@
 'use strict';
 
+function currentDictationRange() {
+    const anchor = window.NovalistEditorState.dictationAnchor;
+    if (!anchor) return null;
+    const { range, root, node, offset } = anchor;
+    if (root) {
+        if (!root.isConnected || !root.contains(node)) return null;
+        // Moving an intact paragraph can strand the live range on its page
+        // wrapper. Recover before proofing saves that position as the new caret.
+        // Keep live offsets for ordinary edits inside the original text node.
+        const container = range.startContainer;
+        if (container !== node && (container.contains(node) || container.classList?.contains('nv-page'))) {
+            if (offset > (node.nodeType === Node.TEXT_NODE ? node.length : node.childNodes.length)) return null;
+            range.setStart(node, offset);
+            range.collapse(true);
+        }
+        if (!root.contains(range.startContainer)) return null;
+    }
+    return range;
+}
+
 function captureDictationPosition() {
-    if (!window.NovalistEditorState.dictationAnchor) return null;
-    const range = window.NovalistEditorState.dictationAnchor.range;
+    const range = currentDictationRange();
+    if (!range) return null;
     const node = range.startContainer;
     if (!window.NovalistEditorState.editor.contains(node)) return null;
     const block = window.getContainingBlock(node) || window.NovalistEditorState.editor;
@@ -33,6 +53,7 @@ function restoreDictationPosition(saved, textNodesChanged = false) {
 }
 
 Object.assign(window, {
+    currentDictationRange,
     captureDictationPosition,
     restoreDictationPosition
 });

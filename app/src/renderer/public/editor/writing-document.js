@@ -63,7 +63,9 @@ function serializeWritingScene(sceneId) {
 
 function updateWritingScene(snapshot) {
     const entry = writingDocument.scenes.get(snapshot.sceneId);
-    if (!entry) return;
+    // A save notification may arrive after another local input. As in
+    // setWritingProjection, never replace newer prose with an older revision.
+    if (!entry || snapshot.revision < entry.snapshot.revision) return;
     if (window.NovalistEditorState.isComposing && window.getWritingSelection()?.focus.sceneId === snapshot.sceneId) {
         writingDocument.remote ||= new Map();
         writingDocument.remote.set(snapshot.sceneId, snapshot);

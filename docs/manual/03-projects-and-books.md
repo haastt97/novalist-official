@@ -266,10 +266,36 @@ changes, use **Repair device connection** and use a new pairing code on each
 paired device.
 
 Keep writing in the local copy while offline. Novalist checks for changes while
-the project is open and idle. **Sync now** checks immediately. If changes
-diverge, Novalist asks which version to use and keeps the other revisions.
-Choosing the remote version also saves the previous local working copy as a
-separate project.
+the project is open, visible and idle. **Sync now** checks immediately.
+**Saved for paired devices** means the host has stored a revision. To check
+that it reached another device, open **Project sync** there and choose
+**Sync now**. Each device reports its own progress.
+
+#### Review edits made offline
+
+If both copies changed, select **Review scene changes**. The comparison uses
+the last revision this device shared with the host. You can close the panel
+without applying anything.
+
+1. Read the excerpts under each chapter and scene title. Expand **Before these
+   edits** to see the starting text. Excerpts show plain text near the first
+   change, so differences in formatting or later passages can be invisible.
+2. Edits made on only one device come along automatically. When both devices
+   changed the same scene, select **Use this device** or **Use paired copy**.
+   Each choice keeps that entire scene, including formatting.
+3. Select **Apply reviewed scenes**. Novalist saves the previous local project
+   separately and shows its recovery path. The paired revision remains in
+   sync history. Use **Sync now** on the other device to receive the result.
+
+Review works on prose in the active draft. Changes to chapter structure,
+notes, other drafts or assets require comparing the complete copies. So do
+multiple competing revisions, missing scene identities, more than 200 changed
+scenes or over 32 MiB of changed scene files and scene manifests across the
+three versions. If either copy changes after review, sync and review again.
+
+**Choose one whole project** takes all changes from a single copy. Save separate
+backups first if you need material from both. Choosing the paired copy also
+saves the previous local working copy as a separate project.
 
 If you previously used a sync folder, open the working copy from the bookshelf
 and choose **Project sync → Turn off sync**. Your working copy and the saved

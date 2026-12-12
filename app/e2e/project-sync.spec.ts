@@ -120,3 +120,62 @@ test('desktop pairing shows a QR and text code and accepts the pasted code witho
     await owner.close()
   }
 })
+
+test('review preserves independent scenes and requires a choice for an overlap', async () => {
+  const owner = await launchApp('novalist-review-owner-')
+  const guest = await launchApp('novalist-review-guest-')
+  try {
+    const book = await seedBook(owner, { Opening: ['Arrive', 'Talk', 'Leave'] }, 'Review novel')
+    const chapter = book.chapters[0]
+    const [arrive, talk, leave] = chapter.scenes
+    await dismissTour(owner.page)
+    await dismissTour(guest.page)
+    for (const app of [owner, guest]) await app.page.getByRole('button', { name: 'Project sync', exact: true }).click()
+    const host = owner.page.getByRole('dialog', { name: 'Project sync', exact: true })
+    const other = guest.page.getByRole('dialog', { name: 'Project sync', exact: true })
+    await host.getByRole('button', { name: 'Set up sync', exact: true }).click()
+    await host.getByRole('button', { name: 'Add a device', exact: true }).click()
+    const code = await host.getByRole('textbox', { name: 'Pairing code', exact: true }).inputValue()
+    await other.getByLabel('Paste a pairing code').fill(code)
+    await chooseFolder(guest, guest.workDir)
+    await other.getByRole('button', { name: 'Choose parent folder', exact: true }).click()
+    await other.getByRole('button', { name: 'Open synced project', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Synced to this device.')
+
+    const write = async (app: Harness, id: string, text: string): Promise<void> => {
+      await app.rpc('scenes/write', [chapter.guid, id, '<p>' + text + '</p>', text])
+    }
+    await write(owner, arrive.id, 'I waited.')
+    await write(guest, talk.id, 'A whispered greeting.')
+    await write(owner, leave.id, 'I left first.')
+    await write(guest, leave.id, 'We left together.')
+    await other.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Saved for paired devices.')
+    await host.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await host.getByRole('button', { name: 'Review scene changes' }).click()
+    await expect(host.getByRole('button', { name: 'Add a device', exact: true })).toHaveCount(0)
+    const apply = host.getByRole('button', { name: 'Apply reviewed scenes' })
+    await expect(apply).toBeDisabled()
+    await expect(host.getByText('I waited.')).toBeVisible()
+    await expect(host.getByText('A whispered greeting.')).toBeVisible()
+    const overlap = host.getByRole('group', { name: /Opening.*Leave/ })
+    await expect(overlap.getByText('I left first.')).toBeVisible()
+    await expect(overlap.getByText('We left together.')).toBeVisible()
+    await overlap.getByRole('radio', { name: 'Use paired copy' }).check()
+    await apply.click()
+    await expect(host.getByRole('status')).toHaveText('Saved for paired devices.')
+    await expect(host.getByText(/previous local version/)).toBeVisible()
+    await expect(host.getByText(/cannot confirm delivery/)).toBeVisible()
+    await other.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Synced to this device.')
+    for (const app of [owner, guest]) {
+      for (const [index, text] of ['I waited.', 'A whispered greeting.', 'We left together.'].entries()) {
+        const saved = await app.rpc<{ html: string }>('scenes/read', [chapter.guid, chapter.scenes[index].id])
+        expect(saved.html).toContain(text)
+      }
+    }
+  } finally {
+    await guest.close()
+    await owner.close()
+  }
+})

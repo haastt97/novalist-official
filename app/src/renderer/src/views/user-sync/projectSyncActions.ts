@@ -80,6 +80,29 @@ export function runProjectSync(): Promise<void> {
   return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/run')), applyResult)
 }
 
+export interface SceneReview {
+  token: string | null
+  blocked: string | null
+  scenes: Array<{
+    sceneId: string
+    chapter: string
+    title: string
+    change: 'local' | 'remote' | 'both' | 'same'
+    baseline: string
+    local: string
+    remote: string
+  }>
+}
+
+export function reviewScenes(versions: string[], show: (review: SceneReview) => void): Promise<void> {
+  return syncAction(() => withSavedProject(() => rpc.request<SceneReview>('projectSync/review', [versions])), show)
+}
+
+export function reconcileScenes(versions: string[], token: string, choices: Array<{ sceneId: string; keep: string }>): Promise<void> {
+  return syncAction(() => withSavedProject(() =>
+    rpc.request<SyncResult>('projectSync/reconcile', [versions, token, choices])), applyResult)
+}
+
 export function resolveProjectSync(version: string | null, versions: string[]): Promise<void> {
   return syncAction(() => withSavedProject(() => rpc.request<SyncResult>('projectSync/resolve', [version, versions])), applyResult)
 }

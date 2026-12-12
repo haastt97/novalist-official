@@ -25,6 +25,15 @@ internal sealed class ProjectSyncRpc(ProjectSyncWorkspace sync)
     [JsonRpcMethod("projectSync/run")]
     public Task<ProjectSyncWorkspace.SyncResult> RunAsync(CancellationToken ct) => sync.SyncAsync(ct);
 
+    [JsonRpcMethod("projectSync/review")]
+    public Task<ProjectSyncWorkspace.SceneReview> ReviewAsync(Guid[] expectedHeads, CancellationToken ct) =>
+        sync.ReviewAsync(expectedHeads, ct);
+
+    [JsonRpcMethod("projectSync/reconcile")]
+    public Task<ProjectSyncWorkspace.SyncResult> ReconcileAsync(
+        Guid[] expectedHeads, string token, ProjectSyncWorkspace.SceneChoice[] choices, CancellationToken ct) =>
+        sync.ReconcileAsync(expectedHeads, token, choices, ct);
+
     [JsonRpcMethod("projectSync/resolve")]
     public Task<ProjectSyncWorkspace.SyncResult> ResolveAsync(Guid? version, Guid[] expectedHeads, CancellationToken ct) =>
         sync.ResolveAsync(version, expectedHeads, ct);

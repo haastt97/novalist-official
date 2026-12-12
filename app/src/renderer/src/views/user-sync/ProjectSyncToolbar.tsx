@@ -7,8 +7,9 @@ import { rpc } from '../../rpc/client'
 import { useDialogKeyboard } from '../../shell/useDialogKeyboard'
 import { CollaborationDestination, type CollaborationDestinationValue } from '../settings/CollaborationDestination'
 import { PairingCode, PairingCodeInput } from './PairingCode'
-import { disableProjectSync, joinProjectSync, repairProjectSync, resolveProjectSync, runProjectSync, setupProjectSync,
+import { disableProjectSync, joinProjectSync, repairProjectSync, runProjectSync, setupProjectSync,
   syncAction, useProjectSync } from './projectSyncActions'
+import { SceneSyncReview } from './SceneSyncReview'
 import './projectSync.css'
 
 const statusLabels = {
@@ -77,6 +78,7 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
   }
 
   const versions = status?.versions ?? []
+  useEffect(() => { if (versions.length) setCode('') }, [versions.length])
   const validSetup = join ? Boolean(code.trim()) && destination.valid : Boolean(address)
   return <div className="collaboration-panel project-sync-panel" role="dialog" aria-label={t('userSync.title')} {...keyboard}>
     <div className="collaboration-panel-heading">
@@ -104,13 +106,16 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
         onClick={submit}>{t(join ? 'userSync.openSynced' : 'userSync.enable')}</button>
     </> : <>
       {!busy && <p role="status">{t(statusLabels[status.state])}</p>}
+      {!busy && (status.state === 'uploaded' || status.state === 'current') &&
+        <p className="settings-hint">{t('userSync.handoff')}</p>}
+      {versions.length > 0 && <SceneSyncReview key={JSON.stringify([project, versions])} versions={versions} busy={busy}/>}
       {status.recoveryPath && <p className="settings-hint project-sync-path">{t('userSync.recovered', { path: status.recoveryPath })}</p>}
       {status.mode && <div className="project-sync-actions">
         <button type="button" className="dialog-button primary" disabled={busy} onClick={() => void runProjectSync()}>{t('userSync.syncNow')}</button>
-        {status.mode === 'devices' && <button type="button" className="dialog-button" disabled={busy}
+        {status.mode === 'devices' && versions.length === 0 && <button type="button" className="dialog-button" disabled={busy}
           onClick={() => void syncAction(() => rpc.request<string>('projectSync/pairingCode'), setCode)}>{t('userSync.addDevice')}</button>}
       </div>}
-      {status.mode === 'devices' && code && !repair && <>
+      {status.mode === 'devices' && code && !repair && versions.length === 0 && <>
         <p className="settings-hint">{t('userSync.pairingHint')}</p>
         <PairingCode value={code}/>
       </>}
@@ -129,14 +134,6 @@ function ProjectSyncPanel({ close }: { close(): void }): React.JSX.Element {
             if (!useProjectSync.getState().error) { setRepair(false); setCode('') }
           })}>{t('userSync.applyConnection')}</button>
       </>}
-      {versions.length > 0 && <div className="project-sync-actions">
-        <button type="button" className="dialog-button" disabled={busy}
-          onClick={() => void resolveProjectSync(null, versions)}>{t('userSync.keepThisDevice')}</button>
-        {versions.map((version, index) => <button key={version} type="button" className="dialog-button" disabled={busy}
-          onClick={() => void resolveProjectSync(version, versions)}>
-          {versions.length === 1 ? t('userSync.useOtherVersion') : t('userSync.useVersion', { number: index + 1 })}
-        </button>)}
-      </div>}
       {confirmDisable ? <div className="project-sync-actions">
         <p className="settings-hint">{t('userSync.disableHint')}</p>
         <button type="button" className="dialog-button" disabled={busy}

@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { reconcileScenes, resolveProjectSync, reviewScenes, type SceneReview } from './projectSyncActions'
+
+export function SceneSyncReview({ versions, busy }: { versions: string[]; busy: boolean }): React.JSX.Element {
+  const { t } = useTranslation()
+  const [review, setReview] = useState<SceneReview | null>(null)
+  const [choices, setChoices] = useState(new Map<string, 'local' | 'remote'>())
+  const overlaps = review?.scenes.filter(scene => scene.change === 'both') ?? []
+  const ready = overlaps.every(scene => choices.has(scene.sceneId))
+
+  function refresh(): void {
+    setReview(null)
+    setChoices(new Map())
+    void reviewScenes(versions, setReview)
+  }
+
+  return <div className="scene-sync-review">
+    <button className="dialog-button" type="button" disabled={busy} onClick={refresh}>
+      {t('userSync.review')}
+    </button>
+    {review?.blocked && <p className="settings-hint">{t(review.blocked === 'size'
+      ? 'userSync.tooLarge' : review.blocked === 'history' ? 'userSync.ambiguous' : 'userSync.unsupported')}</p>}
+    {review?.token && <>
+      <p className="settings-hint">{t('userSync.reviewHint')}</p>
+      {review.scenes.map(scene => (
+        <fieldset className="scene-sync-change" key={scene.sceneId}>
+          <legend>{scene.chapter} · {scene.title}</legend>
+          <p className="settings-hint">{t({
+            local: 'userSync.localOnly', remote: 'userSync.remoteOnly',
+            same: 'userSync.identical', both: 'userSync.both'
+          }[scene.change])}</p>
+          <details>
+            <summary>{t('userSync.before')}</summary>
+            <p dir="auto">{scene.baseline || t('userSync.empty')}</p>
+          </details>
+          {(['local', 'remote'] as const).map(side => {
+            if (scene.change !== 'both' && scene.change !== side && !(side === 'local' && scene.change === 'same')) return null
+            return <div key={side} className="scene-sync-version">
+              {scene.change === 'both' && <label>
+                <input type="radio" name={scene.sceneId} disabled={busy} checked={choices.get(scene.sceneId) === side}
+                  onChange={() => setChoices(previous => new Map(previous).set(scene.sceneId, side))}/>
+                {t(side === 'local' ? 'userSync.pickLocal' : 'userSync.pickRemote')}
+              </label>}
+              <p dir="auto">{scene[side] || t('userSync.empty')}</p>
+            </div>
+          })}
+        </fieldset>
+      ))}
+      <button type="button" className="dialog-button primary" disabled={busy || !ready}
+        onClick={() => void reconcileScenes(versions, review.token!, overlaps.map(({ sceneId }) => ({
+          sceneId, keep: choices.get(sceneId)!
+        })))}>
+        {t('userSync.applyScenes')}
+      </button>
+    </>}
+    <details>
+      <summary>{t('userSync.wholeCopy')}</summary>
+      <p className="settings-hint">{t('userSync.wholeHint')}</p>
+      <div className="project-sync-actions">
+        <button type="button" className="dialog-button" disabled={busy}
+          onClick={() => void resolveProjectSync(null, versions)}>{t('userSync.keepThisDevice')}</button>
+        {versions.map(version => <button key={version} type="button" className="dialog-button" disabled={busy}
+          onClick={() => void resolveProjectSync(version, versions)}>
+          {versions.length === 1 ? t('userSync.useOtherVersion') : t('userSync.useVersion', { number: version.slice(0, 8) })}
+        </button>)}
+      </div>
+    </details>
+  </div>
+}

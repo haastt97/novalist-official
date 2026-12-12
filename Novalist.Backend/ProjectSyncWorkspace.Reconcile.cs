@@ -13,7 +13,8 @@ internal sealed partial class ProjectSyncWorkspace
     internal sealed record SceneChoice(string SceneId, string Keep);
     internal sealed record SceneChange(string SceneId, string Chapter, string Title, string Change,
         string Baseline, string Local, string Remote);
-    internal sealed record SceneReview(string? Token, SceneChange[] Scenes, string? Blocked);
+    internal sealed record SceneReview(string? Token, SceneChange[] Scenes, string? Blocked,
+        string[]? MissingLocal = null, string[]? MissingRemote = null);
 
     internal async Task<SceneReview> ReviewAsync(Guid[] expectedHeads, CancellationToken ct)
     {

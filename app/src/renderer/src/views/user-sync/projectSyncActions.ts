@@ -118,6 +118,8 @@ export function runProjectSync(): Promise<void> {
 export interface SceneReview {
   token: string | null
   blocked: string | null
+  missingLocal?: string[] | null
+  missingRemote?: string[] | null
   scenes: Array<{
     sceneId: string
     chapter: string

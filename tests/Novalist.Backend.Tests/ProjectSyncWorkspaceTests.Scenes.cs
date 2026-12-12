@@ -194,11 +194,48 @@ public sealed partial class ProjectSyncWorkspaceTests
         var review = await rpc.ReviewAsync(heads, Ct);
         Assert.NotNull(review.Blocked);
         if (kind == "large") Assert.Equal("size", review.Blocked);
+        if (kind == "delete")
+        {
+            Assert.Equal("deletion", review.Blocked);
+            Assert.Empty(review.MissingLocal!);
+            Assert.EndsWith(first.FileName, Assert.Single(review.MissingRemote!));
+        }
         Assert.Null(review.Token);
         Assert.Empty(review.Scenes);
         await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.ReconcileAsync(heads, "invalid", [], Ct));
         Assert.Equal(2, Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync").Length);
         Assert.Equal("<p>Local</p>", await ReadAsync(owner, chapter, first));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletedSceneRequiresAWholeCopyDecisionEvenWhenItsPathIsReused(bool deleteHere)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        await using var host = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
+        await using var client = new ProjectSyncWorkspace(guest, new MemoryCredentials());
+        var (chapter, first) = await CreateNovelAsync(owner, temporary.Path);
+        await host.EnableAsync("devices", null, "127.0.0.1", Ct);
+        await client.JoinAsync("paired", null, await host.PairingCodeAsync(Ct), temporary.Combine("Guest copy"), Ct);
+        var deleted = deleteHere ? owner : guest;
+        var edited = deleteHere ? guest : owner;
+        await deleted.Projects.DeleteSceneAsync(chapter.Guid, first.Id);
+        var replacement = await deleted.Projects.CreateSceneAsync(chapter.Guid, "Replacement");
+        Assert.Equal(first.FileName, replacement.FileName);
+        await edited.WriteSceneAsync(chapter.Guid, first.Id, "<p>Keep me</p>", "Keep me");
+        Assert.Equal("uploaded", (await client.SyncAsync(Ct)).Status.State);
+        var heads = (await host.SyncAsync(Ct)).Status.Versions!;
+        var review = await host.ReviewAsync(heads, Ct);
+        Assert.Equal("deletion", review.Blocked);
+        Assert.Null(review.Token);
+        Assert.Equal($"Arrival · {first.Id}", Assert.Single((deleteHere ? review.MissingLocal : review.MissingRemote)!));
+        Assert.Empty((deleteHere ? review.MissingRemote : review.MissingLocal)!);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.ReconcileAsync(heads, "invalid", [], Ct));
+        Assert.Equal(2, Directory.GetFiles(HostRevisionFolder(owner), "*.nvsync").Length);
+        Assert.Equal("<p>Keep me</p>", await ReadAsync(edited, chapter, first));
     }
 
     [Fact]

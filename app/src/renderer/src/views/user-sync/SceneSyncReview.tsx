@@ -6,6 +6,7 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
   const { t } = useTranslation()
   const [review, setReview] = useState<SceneReview | null>(null)
   const [choices, setChoices] = useState(new Map<string, 'local' | 'remote'>())
+  const [confirmed, setConfirmed] = useState(false)
   const overlaps = review?.scenes.filter(scene => scene.change === 'both') ?? []
   const ready = overlaps.every(scene => choices.has(scene.sceneId))
 
@@ -16,9 +17,16 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
   }
 
   function refresh(): void {
+    setConfirmed(false)
     setReview(null)
     setChoices(new Map())
     void reviewScenes(versions, setReview)
+  }
+
+  function chooseWhole(version: string | null): void {
+    if (!review || !confirmed) return
+    setConfirmed(false)
+    void resolveProjectSync(version, versions)
   }
 
   return <div className="scene-sync-review">
@@ -28,7 +36,16 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
     <button className="dialog-button" type="button" disabled={busy} onClick={refresh}>
       {t('userSync.review')}
     </button>
-    {review?.blocked && <p className="settings-hint">{t(review.blocked === 'size'
+    {review?.blocked === 'deletion' ? <div role="alert">
+      <p>{t('userSync.deletionWarning')}</p>
+      {(['missingLocal', 'missingRemote'] as const).map(side => {
+        const items = review[side]
+        return items?.length ? <div key={side}>
+          <strong>{t('userSync.' + side)}</strong>
+          <ul>{items.map((item, i) => <li key={i} dir="auto">{item}</li>)}</ul>
+        </div> : null
+      })}
+    </div> : review?.blocked && <p role="alert">{t(review.blocked === 'size'
       ? 'userSync.tooLarge' : review.blocked === 'history' ? 'userSync.ambiguous' : 'userSync.unsupported')}</p>}
     {review?.token && <>
       <p className="settings-hint">{t('userSync.reviewHint')}</p>
@@ -65,17 +82,21 @@ export function SceneSyncReview({ versions, sources, busy }: { versions: string[
         {t('userSync.applyScenes')}
       </button>
     </>}
-    <details>
+    {review && <details>
       <summary>{t('userSync.wholeCopy')}</summary>
       <p className="settings-hint">{t('userSync.wholeHint')}</p>
+      <label>
+        <input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
+        {t('userSync.confirmWhole')}
+      </label>
       <div className="project-sync-actions">
-        <button type="button" className="dialog-button" disabled={busy}
-          onClick={() => void resolveProjectSync(null, versions)}>{t('userSync.keepThisDevice')}</button>
-        {versions.map(version => <button key={version} type="button" className="dialog-button" disabled={busy}
-          onClick={() => void resolveProjectSync(version, versions)}>
+        <button type="button" className="dialog-button" disabled={busy || !confirmed}
+          onClick={() => chooseWhole(null)}>{t('userSync.keepThisDevice')}</button>
+        {versions.map(version => <button key={version} type="button" className="dialog-button" disabled={busy || !confirmed}
+          onClick={() => chooseWhole(version)}>
           {versions.length === 1 ? t('userSync.useOtherVersion') : t('userSync.useVersion', { number: version.slice(0, 8) }) + ' · ' + origin(version)}
         </button>)}
       </div>
-    </details>
+    </details>}
   </div>
 }

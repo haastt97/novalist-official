@@ -18,7 +18,8 @@ internal sealed partial class ProjectSyncWorkspace
     private sealed record ScenePlan(SceneReview Review, string LocalHash, string ManifestPath,
         JsonObject LocalManifest, Dictionary<string, IncomingScene> Incoming)
     {
-        public static ScenePlan Blocked(string reason) => new(new(null, [], reason), "", "", new(), []);
+        public static ScenePlan Blocked(string reason, string[]? missingLocal = null, string[]? missingRemote = null)
+            => new(new(null, [], reason, missingLocal, missingRemote), "", "", new(), []);
 
         public Dictionary<string, byte[]> Resolve(SceneChoice[] choices)
         {
@@ -66,6 +67,33 @@ internal sealed partial class ProjectSyncWorkspace
             && maps[0].GetValueOrDefault(path) == maps[2].GetValueOrDefault(path));
         changed.Add(manifestPath);
 
+        // A deleted scene's file name can be reused. Check stable scene IDs as
+        // well as missing paths, before the broader structural-change checks.
+        const int maxReviewBytes = 32 * 1024 * 1024;
+        var metadata = new List<JsonObject>();
+        if (maps.All(m => m.ContainsKey(manifestPath)) && maps.Sum(m => m[manifestPath].Length) <= maxReviewBytes)
+            for (var i = 0; i < archives.Length; i++)
+                metadata.Add(JsonNode.Parse(await ReadVerifiedAsync(archives[i], maps[i][manifestPath], ct))!.AsObject());
+
+        string[] Missing(int side)
+        {
+            var missing = new List<string>();
+            if (metadata.Count != 0)
+            {
+                static IEnumerable<JsonObject> Scenes(JsonObject manifest) => manifest["chapters"]!.AsObject()
+                    .SelectMany(chapter => chapter.Value!.AsArray().OfType<JsonObject>());
+                var remaining = Scenes(metadata[side]).Select(scene => (string?)scene["id"]).ToHashSet();
+                foreach (var scene in Scenes(metadata[0]))
+                    if (scene["id"] is { } id && !remaining.Contains((string?)id))
+                        missing.Add($"{scene["title"]} · {id}");
+            }
+            return [.. missing.Concat(maps[0].Keys.Where(path => !maps[side].ContainsKey(path))).Take(20)];
+        }
+        var missingLocal = Missing(1);
+        var missingRemote = Missing(2);
+        if (missingLocal.Length != 0 || missingRemote.Length != 0)
+            return ScenePlan.Blocked("deletion", missingLocal, missingRemote);
+
         // Opening a fresh project can materialize an empty acts list. A real
         // addition or removal, including deleting an existing list, is structural.
         if (!maps[0].ContainsKey(acts) && changed.Remove(acts))
@@ -99,12 +127,9 @@ internal sealed partial class ProjectSyncWorkspace
             return ScenePlan.Blocked("structure");
         // Size caps apply only to changed prose and scene metadata. Maps,
         // artwork and research are streamed when building the final archive.
-        if (changed.Count > 201 || maps.Sum(m => changed.Sum(path => m[path].Length)) > 32 * 1024 * 1024)
+        if (changed.Count > 201 || maps.Sum(m => changed.Sum(path => m[path].Length)) > maxReviewBytes)
             return ScenePlan.Blocked("size");
 
-        var metadata = new List<JsonObject>();
-        for (var i = 0; i < archives.Length; i++)
-            metadata.Add(JsonNode.Parse(await ReadVerifiedAsync(archives[i], maps[i][manifestPath], ct))!.AsObject());
         var rows = new List<SceneChange>();
         var incoming = new Dictionary<string, IncomingScene>();
         foreach (var (path, (chapter, scene)) in scenes)

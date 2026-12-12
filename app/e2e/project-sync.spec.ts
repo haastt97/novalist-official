@@ -244,7 +244,7 @@ test('desktop pairing shows a QR and text code and accepts the pasted code witho
   }
 })
 
-test('review preserves independent scenes and requires a choice for an overlap', async () => {
+test('review preserves independent scenes and requires decisions on overlaps, deletions and structure', async () => {
   const owner = await launchApp('novalist-review-owner-')
   const guest = await launchApp('novalist-review-guest-')
   try {
@@ -299,6 +299,60 @@ test('review preserves independent scenes and requires a choice for an overlap',
         expect(saved.html).toContain(text)
       }
     }
+
+    // A later edit conflicts with a deletion. The review itself must not
+    // discard the edited copy or offer a one-click whole-project replacement.
+    await write(owner, leave.id, 'Keep this ending.')
+    await guest.rpc('project/deleteScene', [chapter.guid, leave.id])
+    await other.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Saved for paired devices.')
+    await host.getByRole('button', { name: 'Sync now', exact: true }).click()
+    const review = host.getByRole('button', { name: 'Review scene changes' })
+    await expect(review).toBeVisible()
+    const whole = host.getByText('Choose one whole project')
+    await expect(whole).toHaveCount(0)
+    await review.click()
+    await expect(host.getByRole('alert')).toContainText('deleted or moved')
+    await expect(host.getByRole('alert')).toContainText('Missing in the other copy')
+    await expect(host.getByRole('alert')).toContainText('Leave · ' + leave.id)
+    await expect(apply).toHaveCount(0)
+    await whole.click()
+    const confirm = host.getByRole('checkbox', { name: /including its deletions and structural changes/ })
+    const keepLocal = host.getByRole('button', { name: 'Keep this device’s version' })
+    await expect(keepLocal).toBeDisabled()
+    await expect(host.getByRole('button', { name: 'Use the other version' })).toBeDisabled()
+    await confirm.check()
+    await expect(keepLocal).toBeEnabled()
+    await review.click()
+    await whole.click()
+    await expect(confirm).not.toBeChecked()
+    expect((await owner.rpc<{ html: string }>('scenes/read', [chapter.guid, leave.id])).html).toContain('Keep this ending.')
+    await confirm.check()
+    await keepLocal.click()
+    await expect(host.getByRole('status')).toHaveText('Saved for paired devices.')
+    await other.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Synced to this device.')
+    expect((await guest.rpc<{ html: string }>('scenes/read', [chapter.guid, leave.id])).html).toContain('Keep this ending.')
+
+    // An incompatible structure requires the same confirmation. Keeping the
+    // other copy must retain the previous working project for recovery.
+    await write(owner, arrive.id, 'Save this in recovery.')
+    await guest.rpc('project/createScene', [chapter.guid, 'Epilogue'])
+    await other.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(other.getByRole('status')).toHaveText('Saved for paired devices.')
+    await host.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await review.click()
+    await expect(host.getByRole('alert')).toContainText('cannot be combined by scene')
+    await whole.click()
+    const useOther = host.getByRole('button', { name: 'Use the other version' })
+    await expect(useOther).toBeDisabled()
+    await confirm.check()
+    await useOther.click()
+    await expect(host.getByRole('status')).toHaveText('Synced to this device.')
+    await expect(host.getByText(/previous local version/)).toBeVisible()
+    await expect.poll(() => owner.page.evaluate(() =>
+      window.novalistStores.project.getState().chapters[0].scenes.map(scene => scene.title)
+    )).toEqual(['Arrive', 'Talk', 'Leave', 'Epilogue'])
   } finally {
     await guest.close()
     await owner.close()

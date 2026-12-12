@@ -81,6 +81,8 @@ internal sealed partial class AutomationSession
         var first = prose.Text.IndexOf(original, StringComparison.Ordinal);
         if (original.Length == 0 || first < 0 || first != prose.Text.LastIndexOf(original, StringComparison.Ordinal))
             throw new AutomationException("Choose a passage that appears exactly once in the saved scene.");
+        if (prose.OverlapsEntityMention(first, original.Length))
+            throw new AutomationException("Choose a passage outside linked Codex names. Edit those names in Novalist.");
         return first;
     }
 

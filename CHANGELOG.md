@@ -29,6 +29,7 @@ could encounter in a previously released version.
 
 ### Fixed
 
+- MCP edits leave linked Codex names intact so renaming a character later cannot erase the surrounding prose.
 - LaTeX export on Linux and macOS preserves absolute Windows image paths when you open a project from another computer.
 - The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.
 - A scene set two days after another now appears on the same date in Timeline and Calendar. Continuity uses that date when checking for unexplained jumps backwards.

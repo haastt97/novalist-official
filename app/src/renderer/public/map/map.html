@@ -407,16 +407,16 @@ body.mode-view .nv-image { pointer-events: none; }
     position: absolute;
     left: 50%; top: 100%;
     transform: translateX(-50%);
-    margin-top: 6px;
-    padding: 3px 7px;
-    max-width: 220px;
+    margin-top: var(--nl-space-tighter);
+    padding: var(--nl-space-tightest) var(--nl-space-sm);
+    max-width: var(--nl-field-width-sm);
     width: max-content;
     overflow-wrap: anywhere;
-    font-size: 12px;
+    font-size: var(--nl-font-caption);
     font-weight: 600;
-    background: #e1f5ec;
-    color: #123b30;
-    border-radius: 4px;
+    background: var(--nl-accent);
+    color: var(--nl-accent-ink);
+    border-radius: var(--nl-radius-sm);
     pointer-events: none;
 }
 .nv-pin-label {

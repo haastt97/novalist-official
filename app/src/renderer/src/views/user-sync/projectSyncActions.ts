@@ -31,11 +31,12 @@ interface SyncResult { status: SyncStatus; project?: ProjectStateDto }
 
 export const useProjectSync = create<{
   status: SyncStatus | null
+  resultPath: string | null
   busy: boolean
   providers: CloudProviders | null
   settingsProvider: CloudStorageMode | null
   error: string | null
-}>(() => ({ status: null, busy: false, providers: null, settingsProvider: null, error: null }))
+}>(() => ({ status: null, resultPath: null, busy: false, providers: null, settingsProvider: null, error: null }))
 
 export async function refreshCloudProviders(): Promise<void> {
   const previous = useProjectSync.getState().providers
@@ -51,9 +52,13 @@ export async function refreshProjectSync(): Promise<SyncStatus | null> {
   const status = await rpc.request<SyncStatus>('projectSync/status')
   if (useProjectStore.getState().projectPath !== path) return null
   // A manual sync may finish while this read is in flight.
-  const latest = useProjectSync.getState().status
+  const { status: latest, resultPath } = useProjectSync.getState()
   if (latest !== previous) return latest
-  useProjectSync.setState({ status })
+  // Joining opens a project and schedules a status read *after* the download.
+  // The persisted link only says ready. Keep the result for this same copy.
+  if (resultPath === path && status.state === 'ready' && latest?.mode === status.mode &&
+      (latest.state === 'downloaded' || latest.state === 'uploaded' || latest.state === 'conflict')) return latest
+  useProjectSync.setState({ status, resultPath: null })
   return status
 }
 
@@ -86,7 +91,7 @@ async function withSavedProject<T>(action: () => Promise<T>): Promise<T> {
 
 function applyResult(result: SyncResult): void {
   if (result.project) useProjectStore.getState().applyState(result.project, window.novalist.isMobile === true)
-  useProjectSync.setState({ status: result.status })
+  useProjectSync.setState({ status: result.status, resultPath: useProjectStore.getState().projectPath ?? null })
 }
 
 export async function setupProjectSync(
@@ -152,7 +157,7 @@ export function useProjectSyncSchedule(): void {
   const lastPath = useRef<string | null>(null)
   useEffect(() => {
     if (changing) return
-    if (!path) { lastPath.current = null; useProjectSync.setState({ status: null, error: null }); return }
+    if (!path) { lastPath.current = null; useProjectSync.setState({ status: null, resultPath: null, error: null }); return }
     if (lastPath.current === path) return
     let active = true
     const refresh = (): void => {

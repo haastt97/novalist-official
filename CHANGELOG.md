@@ -23,8 +23,8 @@ could encounter in a previously released version.
 
 ### Added
 
-- **Preview move** in Structure shows which promises, continuity warnings and story dates will change when you move one scene. Expand a change to read the affected scenes together.
-- **World history** in Timeline and Maps tracks when a fact changes, which characters learn it, and when readers find out. Use saved Knowledge scans to propose facts. Pick a scene to see confirmed values on linked map pins and filter 2D layers, including during flashbacks.
+- **Preview move** in Structure shows which promises, linked scene orders, continuity warnings and story dates will change when you move one scene. Expand a change to read the affected scenes together.
+- **World history** in Timeline and Maps tracks when a fact changes, which characters learn it, and when readers find out. Use saved Knowledge scans to propose facts. Pick a scene to see confirmed values on linked map pins and filter 2D layers, including during flashbacks. Pin badges follow your theme.
 - **Project sync** can combine offline edits to different scenes in the active draft. New revisions include a device code and time. The cloud picker distinguishes projects with identical names. Compare excerpts against the last shared revision and choose which version to keep for overlapping scenes. Review missing scenes and files before confirming a whole-project choice. The previous local project remains available at the recovery path.
 - **Project sync** offers device pairing, Google Drive on configured desktop builds, and iCloud Drive on provisioned Apple builds. Each device keeps a local working copy. Availability depends on the build and account.
 - **Collaborate → Connection type → Local MCP client** opens the optional MCP extension’s connection panel. You can still open it from **Plan → MCP Connection**.
@@ -38,6 +38,7 @@ could encounter in a previously released version.
 - The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.
 - A scene set two days after another now appears on the same date in Timeline and Calendar. Continuity uses that date when checking for unexplained jumps backwards.
 - Timeline’s reading order includes undated scenes and keeps the manuscript’s scene numbers when you filter the list. Switching from horizontal view now hides the date groups.
+- If an extension fails while a draft opens or sharing stops, the diagnostic log now records the error type and omits the extension’s message, which could include private text.
 
 ---
 

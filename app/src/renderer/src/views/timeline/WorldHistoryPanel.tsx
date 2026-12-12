@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { History, X } from 'lucide-react'
 import { rpc } from '../../rpc/client'
 import { DesktopViewActions } from '../../shell/DesktopViewFrame'
+import { watchTheme } from '../../shell/extensionTheme'
 import { useUnsavedGuard } from '../../shell/useUnsavedGuard'
 import { useProjectStore } from '../../stores/projectStore'
 import { useShellStore } from '../../stores/shellStore'
@@ -72,6 +73,22 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
   const entities = useMemo(() => new Map(data?.entities.map(e => [e.id, e])), [data])
   const at = scenes.get(atId ?? '') ?? data?.scenes[0]
   const values = useMemo(() => valuesAt(data?.facts ?? [], at, scenes), [data, at, scenes])
+  // The map is a separate document. Resolve the host's theme tokens for its
+  // badges on mount and when the writer changes the theme, not on every pan.
+  useEffect(() => {
+    const frame = getWin?.()
+    if (!frame?.setWorldHistory) return
+    const applyTheme = (): void => {
+      const host = getComputedStyle(document.documentElement)
+      const style = frame.document.documentElement.style
+      for (const token of ['--nl-space-tighter', '--nl-space-tightest', '--nl-space-sm', '--nl-field-width-sm',
+        '--nl-font-caption', '--nl-accent', '--nl-accent-ink', '--nl-radius-sm']) {
+        style.setProperty(token, host.getPropertyValue(token))
+      }
+    }
+    applyTheme()
+    return watchTheme(applyTheme)
+  }, [getWin, map?.id])
   const unknown = t('worldHistory.unknown')
   const missing = t('worldHistory.missing')
   useEffect(() => {

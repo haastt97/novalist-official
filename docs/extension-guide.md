@@ -296,6 +296,14 @@ On direct desktop builds, `host.Automation` can supply an `IAutomationSession` f
 
 Use the session for saved scene reads, AI-filtered Codex context, revision-checked scene edits and project Timeline operations. Scene edits and planning access are separate opt-ins. The host validates the live scope and revision when executing a mutation and publishes the resulting changes to the app. The [Novalist MCP extension](../Novalist.Extensions.Mcp/README.md) is an example client of these SDK APIs.
 
+### Manuscript proposals
+
+When a writer chooses **Propose only**, set `IAutomationSession.ProposalsEnabled` to `true`. The host switches off direct writes. Enabling `WriteEnabled` instead turns off proposals. A new session starts with both permissions off.
+
+Read each scene with `ReadSceneAsync`. Pass its chapter ID, scene ID and returned `SceneRevision` to `SceneEditProposal` along with the original passage, replacement and reason. Send 1–20 proposals together with `ProposeSceneEditsAsync`. The host validates the whole batch before placing any proposals in the [Inbox](manual/22-context-sidebar.md#mcp-proposals). The returned `ProposalReceipt` gives the `BatchId` and the number of proposals submitted in that batch (`Pending`). Only the writer can accept or reject them.
+
+**SDK compatibility.** Existing implementations and test doubles of `IAutomationSession` must implement both new members, `ProposalsEnabled` and `ProposeSceneEditsAsync`. Clients targeting older hosts should check for proposal support before calling these members. The host compares only the numeric parts of `minHostVersion`, so two fork builds with the same version can offer different SDK features. See [MCP initialization](../Novalist.Extensions.Mcp/McpExtension.cs) for a capability check.
+
 ## Web views
 
 Inline editor actions can return `InlineActionDisposition.ShowInformation` to display `Text` without changing prose. `Alternatives` are choices for the writer to review, and `AsSuggestion` records an accepted edit as a suggestion. Do not insert informational results into the document or silently pick the first alternative.

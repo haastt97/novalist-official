@@ -27,11 +27,13 @@ export function SceneMovePreview({ preview }: { preview: MovePreview }): React.J
   return <section className="scene-move-preview" aria-label={t('structure.previewMove')}>
     {!preview.changes.length && <p role="status">{t('structure.noChanges')}</p>}
     {preview.changes.map((change, index) => {
-      const rule = change.rule === 'payoff' || change.rule === 'date'
+      const rule = change.rule === 'payoff' || change.rule === 'date' || change.rule === 'linkOrder'
         ? t('structure.' + change.rule) : t('style.continuityRule.' + change.rule)
       const sources = [...new Set([change.sceneId, change.previousSource, change.nextSource])]
-      const values = (value: string | null, source: string | null): string =>
-        [value || (change.rule === 'date' ? t('structure.undated') : ''), source ? label(source) : ''].filter(Boolean).join(' · ')
+      const values = (value: string | null, source: string | null): string => {
+        const detail = change.rule === 'linkOrder' && value ? t('structure.' + value) : value
+        return [detail || (change.rule === 'date' ? t('structure.undated') : ''), source ? label(source) : ''].filter(Boolean).join(' · ')
+      }
       return <details key={index} data-change={change.status}>
         <summary>
           <strong>{t('structure.' + change.status)}</strong> · {rule}

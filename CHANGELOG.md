@@ -32,6 +32,7 @@ could encounter in a previously released version.
 
 ### Fixed
 
+- Switching drafts waits for the previous MCP connection to close before the panel reports it as stopped.
 - MCP edits leave linked Codex names intact so renaming a character later cannot erase the surrounding prose.
 - LaTeX export on Linux and macOS preserves absolute Windows image paths when you open a project from another computer.
 - The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.

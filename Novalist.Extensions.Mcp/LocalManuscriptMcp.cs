@@ -160,8 +160,18 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
         Changed?.Invoke();
     }
 
-    public Task DrainRevokedSessionAsync()
-        => _session is { } session && !session.Scope.Matches ? StopRevokedSessionAsync(session.Scope) : Task.CompletedTask;
+    public async Task DrainRevokedSessionAsync()
+    {
+        // The cancellation callback clears _session before the listener finishes
+        // shutting down. Join that work even if the session is already absent.
+        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_session is { } session && !session.Scope.Matches)
+                await StopSessionAsync().ConfigureAwait(false);
+        }
+        finally { _lifecycle.Release(); }
+    }
 
     private async Task StopRevokedSessionAsync(IAutomationSession scope)
     {

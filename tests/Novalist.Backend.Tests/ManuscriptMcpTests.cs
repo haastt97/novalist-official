@@ -328,6 +328,37 @@ public sealed partial class ManuscriptMcpTests : IDisposable
     }
 
     [Fact]
+    public async Task DrainingWaitsForShutdownAlreadyInProgress()
+    {
+        using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));
+        await workspace.Projects.CreateProjectAsync(_temp.Path, "Novel", "Book");
+        using var gate = new SemaphoreSlim(1, 1);
+        using var automation = new ExtensionAutomationService(workspace, gate);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        await using var server = new LocalManuscriptMcp(automation, "test")
+        {
+            StartServer = app =>
+            {
+                app.Lifetime.ApplicationStopping.Register(() =>
+                {
+                    stopping.TrySetResult();
+                    release.Wait(TestWait.Deadline);
+                });
+                return app.StartAsync();
+            }
+        };
+        await server.StartAsync();
+        automation.Dispose();
+        await stopping.Task.WaitAsync(TestWait.Deadline);
+        var drain = server.DrainRevokedSessionAsync();
+        try { Assert.False(drain.IsCompleted); }
+        finally { release.Set(); }
+        await drain.WaitAsync(TestWait.Deadline);
+        Assert.False(server.ReadState().Status.Running);
+    }
+
+    [Fact]
     public async Task FailedListenerStartsLeaveNoConnectionAndCanBeRetried()
     {
         using var workspace = new Workspace(Path.Combine(_temp.Path, "settings"));

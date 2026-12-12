@@ -89,6 +89,11 @@ public sealed class SceneMoveReviewTests
 
         Task<StructureCommit> Apply(string token) => structure.ExecuteAsync(new("reviewed", 0, book.Id, book.ActiveDraftId,
             move with { PreviewToken = token }));
+        var path = projects.GetSceneFilePath(chapter, clue);
+        await files.WriteTextAsync(path, FileFrontMatter.Stamp("Changed externally", "foreign-id"));
+        var external = files.Files.OrderBy(pair => pair.Key).ToArray();
+        await Assert.ThrowsAsync<IOException>(() => Apply(proposed.Token));
+        Assert.Equal(external, files.Files.OrderBy(pair => pair.Key).ToArray());
         await projects.WriteSceneContentAsync(chapter, clue, "<p>Changed.</p>");
         Assert.Equal("stale-move-preview", (await Assert.ThrowsAsync<InvalidOperationException>(() => Apply(proposed.Token))).Message);
         var revised = await Preview(move);

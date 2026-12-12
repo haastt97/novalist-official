@@ -19,7 +19,11 @@ export interface MovePreview {
 export function SceneMovePreview({ preview }: { preview: MovePreview }): React.JSX.Element {
   const { t } = useTranslation()
   const scenes = new Map(preview.evidence.map(scene => [scene.sceneId, scene]))
-  const label = (id: string): string => scenes.get(id)?.title || id
+  const counts = new Map<string, number>()
+  for (const { title } of preview.evidence) counts.set(title, (counts.get(title) ?? 0) + 1)
+  const labels = new Map(preview.evidence.map(({ sceneId, title, chapter }, index) =>
+    [sceneId, counts.get(title) === 1 ? title : (index + 1) + ' · ' + chapter + ' / ' + title]))
+  const label = (id: string): string => labels.get(id) || id
   return <section className="scene-move-preview" aria-label={t('structure.previewMove')}>
     {!preview.changes.length && <p role="status">{t('structure.noChanges')}</p>}
     {preview.changes.map((change, index) => {
@@ -37,7 +41,7 @@ export function SceneMovePreview({ preview }: { preview: MovePreview }): React.J
         {sources.map(id => {
           const scene = id && scenes.get(id)
           return scene ? <article key={scene.sceneId}>
-            <b>{scene.chapter} / {scene.title}</b>
+            <b>{counts.get(scene.title) === 1 ? scene.chapter + ' / ' + scene.title : label(scene.sceneId)}</b>
             <p dir="auto">{scene.text || t('structure.emptyScene')}</p>
           </article> : null
         })}

@@ -56,14 +56,20 @@ internal static class SceneMoveReview
         // A long chain of date shifts can reference one anchor many times. Read each scene only once.
         var evidence = new List<MoveEvidence>();
         var hashes = new List<string>();
+        var book = before.ActiveBook!;
+        // A review must never invoke the editor's on-read identity repair.
+        var reader = new SceneDocumentReader(before, before.FileService);
         foreach (var chapter in before.GetChaptersOrdered())
             foreach (var scene in before.GetScenesForChapter(chapter.Guid))
             {
                 ct.ThrowIfCancellationRequested();
                 if (!needed.Contains(scene.Id)) continue;
-                var html = await before.ReadSceneContentAsync(chapter, scene);
-                hashes.Add(ContentHasher.Hash(html));
-                evidence.Add(new(scene.Id, chapter.Title, scene.Title, TextDiff.StripHtml(html)));
+                var reference = new SceneRef(book.Id, book.ActiveDraftId, chapter.Guid, scene.Id);
+                var document = new ResolvedWritingScene(reference, book, chapter, scene, before.ScenesManifest!,
+                    before.ActiveDraftRoot!, before.GetSceneFilePath(chapter, scene));
+                var snapshot = await reader.ReadResolvedAsync(document, ct);
+                hashes.Add(snapshot.Hash);
+                evidence.Add(new(scene.Id, chapter.Title, scene.Title, TextDiff.StripHtml(snapshot.Html)));
             }
         var token = ContentHasher.Hash(JsonSerializer.Serialize(new
         {

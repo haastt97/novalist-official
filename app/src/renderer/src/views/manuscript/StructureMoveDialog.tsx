@@ -31,6 +31,8 @@ export function StructureMoveDialog({ state, item, onSubmit, onCancel }: {
         target: { kind: 'scene', chapterGuid: chapter.guid, sceneId: scene.id } })
     }
   }
+  const counts = new Map<string, number>()
+  for (const { label } of destinations) counts.set(label, (counts.get(label) ?? 0) + 1)
   const target = destinations.find(destination => destination.key === selected)?.target
   const inside = target && (item.kind === 'chapters' && target.kind === 'act' || item.kind === 'scenes' && target.kind === 'chapter')
   const command = target ? buildStructureMove(state, item, target, inside ? 'inside' : position) : null
@@ -69,7 +71,9 @@ export function StructureMoveDialog({ state, item, onSubmit, onCancel }: {
     <h2>{t('structure.move')}</h2>
     <label>{t('structure.destination')}<select className="dialog-input" disabled={busy} value={selected} onChange={event => { reset(); setSelected(event.target.value) }}>
       <option value="">{t('structure.chooseDestination')}</option>
-      {destinations.map(destination => <option key={destination.key} value={destination.key}>{destination.label}</option>)}
+      {destinations.map((destination, index) => <option key={destination.key} value={destination.key}>
+        {counts.get(destination.label) === 1 ? destination.label : (index + 1) + ' · ' + destination.label}
+      </option>)}
     </select></label>
     {inside ? <p>{t('structure.inside')}</p> : <label>{t('structure.position')}
       <select className="dialog-input" disabled={busy} value={position} onChange={event => { reset(); setPosition(event.target.value as StructurePosition) }}>

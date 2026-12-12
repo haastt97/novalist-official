@@ -27,9 +27,12 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
       await expect(warning.locator('article')).toHaveCount(2)
       await expect(dialog).toContainText('May 6')
       await expect(dialog).not.toContainText('missing-')
+      await expect(dialog.locator('details').filter({ hasText: 'Story date' })).toContainText('12')
+      await expect(dialog.locator('details').filter({ hasText: 'Story date' })).toContainText('08')
       expect(await report()).toBe('Kept')
     }
     await review()
+    await page.screenshot({ path: test.info().outputPath('preview.png') })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     expect(shapeOf(await state(h))).toEqual(original)
     await review()
@@ -45,6 +48,21 @@ test('preview a payoff move, cancel, refresh after an edit, apply and undo', asy
     await expect(page.locator('.structure-board')).toHaveAttribute('aria-busy', 'false')
     await expect.poll(report).toBe('Kept')
     expect(shapeOf(await state(h))).toEqual(original)
+  } finally {
+    await h.close()
+  }
+})
+
+test('two destinations with the same title are distinguishable', async () => {
+  const h = await launchApp('nl-preview-duplicate-')
+  try {
+    await seedBook(h, { Arrival: ['Gate', 'Gate', 'Return'] })
+    await dismissTour(h.page)
+    await h.page.evaluate(() => window.novalistStores.shell.getState().setMainView('structure'))
+    await h.page.locator('.structure-scene').filter({ hasText: 'Return' }).getByRole('button', { name: 'Move', exact: true }).click()
+    const options = h.page.getByLabel('Destination').locator('option').filter({ hasText: 'Gate' })
+    await expect(options).toHaveCount(2)
+    expect(new Set(await options.allTextContents()).size).toBe(2)
   } finally {
     await h.close()
   }

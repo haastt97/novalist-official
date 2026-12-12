@@ -332,10 +332,11 @@ public partial class ExportService
         return ImageTagRegex().Replace(html, match =>
         {
             var src = HtmlAttribute(match.Groups["attrs"].Value, "src");
-            // A manuscript can travel from Windows to Unix. A drive path is
+            // A manuscript can travel from Windows to Unix. A drive or UNC path is
             // already absolute even when the host treats it as a relative name.
             var drivePath = src.Length >= 3 && char.IsAsciiLetter(src[0]) && src[1] == ':' && src[2] is '/' or '\\';
-            if (src.Length == 0 || src.Contains("://", StringComparison.Ordinal) || drivePath || Path.IsPathRooted(src))
+            if (src.Length == 0 || src.Contains("://", StringComparison.Ordinal) || drivePath
+                || src.StartsWith(@"\\", StringComparison.Ordinal) || Path.IsPathRooted(src))
                 return match.Value;
             var absolute = Path.GetFullPath(Path.Combine(bookRoot, src));
             return match.Value.Replace(src, absolute.Replace(Path.DirectorySeparatorChar, '/'));

@@ -11,6 +11,8 @@ internal sealed partial class ProjectSyncWorkspace
     private const string GoogleMode = "google-drive-account";
     private const string AppleMode = "icloud-account";
     private readonly SemaphoreSlim accountSetupGate = new(1, 1);
+    private volatile DriveStore? lastDriveStore;
+    private sealed record DriveStore(Guid LinkId, string AccountId, string Folder, IUserSyncStore Store);
 
     internal sealed record AppleDriveFolder(string Path, string AccountId);
     internal sealed record CloudProviderOptions(bool GoogleAvailable, GoogleDriveUser? GoogleAccount, bool AppleAvailable);
@@ -159,7 +161,17 @@ internal sealed partial class ProjectSyncWorkspace
     {
         var location = link.Folder ?? throw new InvalidDataException("The saved cloud project is invalid.");
         var account = link.AccountId ?? throw new InvalidDataException("The saved cloud account is invalid.");
-        if (link.Mode == GoogleMode) return RequireGoogle().Open(account).OpenProject(location);
+        if (link.Mode == GoogleMode)
+        {
+            // Keep one link's bounded header cache. Each listing still refreshes Drive
+            // metadata and each request gets its token from the account provider.
+            if (lastDriveStore is { } cached && cached.LinkId == link.Id &&
+                cached.AccountId == account && cached.Folder == location)
+                return cached.Store;
+            var store = RequireGoogle().Open(account).OpenProject(location);
+            lastDriveStore = new(link.Id, account, location, store);
+            return store;
+        }
 
         var folder = await ResolveAppleAsync(ct, account);
         if (!AppleProjectName().IsMatch(location)) throw new InvalidDataException("The saved iCloud project folder is invalid.");

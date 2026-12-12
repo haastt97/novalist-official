@@ -20,7 +20,7 @@ public sealed partial class GoogleDriveSyncStorage(HttpClient http, Func<Cancell
     private const string ProjectMarker = "novalistSyncProject";
     private const string MarkerVersion = "1";
     private const string FolderFields = "id,name,mimeType,appProperties,trashed";
-    private const string RevisionFields = "id,name,mimeType,size,modifiedTime";
+    private const string RevisionFields = "id,name,mimeType,size,modifiedTime,version";
 
     public async Task<IReadOnlyList<GoogleDriveSyncProject>> ListProjectsAsync(CancellationToken ct)
     {
@@ -190,7 +190,7 @@ public sealed partial class GoogleDriveSyncStorage(HttpClient http, Func<Cancell
 }
 
 internal sealed record DriveFile(string Id, string Name, string MimeType, bool Trashed,
-    Dictionary<string, string>? AppProperties, string? Size, DateTimeOffset? ModifiedTime);
+    Dictionary<string, string>? AppProperties, string? Size, DateTimeOffset? ModifiedTime, string? Version);
 internal sealed record DriveWrite(string Id, string Name, string MimeType, string[]? Parents = null,
     Dictionary<string, string>? AppProperties = null);
 internal sealed record DriveList(DriveFile[]? Files, bool IncompleteSearch, string? NextPageToken);

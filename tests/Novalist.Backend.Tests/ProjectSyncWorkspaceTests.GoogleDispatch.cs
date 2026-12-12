@@ -180,9 +180,11 @@ public sealed partial class ProjectSyncWorkspaceTests
                 var link = JsonSerializer.Deserialize<ProjectSyncWorkspace.Link>(await File.ReadAllTextAsync(path, Ct))!;
                 await File.WriteAllTextAsync(path, JsonSerializer.Serialize(link with { PendingJoin = true }), Ct);
             }
+            // A resumed join has already cached the header. Pause the archive download in both cases.
+            var archiveRequest = route == "resume" ? 1 : drive.RevisionCount + 1;
             var mediaRequests = 0;
             paused.Match = request => request.RequestUri!.Query.Contains("alt=media", StringComparison.Ordinal) &&
-                Interlocked.Increment(ref mediaRequests) == drive.RevisionCount + 1;
+                Interlocked.Increment(ref mediaRequests) == archiveRequest;
         }
         else
         {

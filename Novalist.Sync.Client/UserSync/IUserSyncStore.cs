@@ -22,7 +22,11 @@ public interface IUserSyncStore
     Task PublishAsync(UserSyncRevision revision, Stream checkpoint, CancellationToken ct);
 }
 
-public readonly record struct UserSyncFileStamp(long Length, DateTime LastWriteTimeUtc);
+public readonly record struct UserSyncFileStamp(long Length, DateTime LastWriteTimeUtc)
+{
+    internal string? FileId { get; init; }
+    internal string? Version { get; init; }
+}
 
 /// <summary>File operations used to store immutable revisions in a user-selected folder.</summary>
 public interface IUserSyncFolder

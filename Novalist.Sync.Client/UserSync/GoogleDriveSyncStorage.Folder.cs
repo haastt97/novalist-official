@@ -157,7 +157,7 @@ public sealed partial class GoogleDriveSyncStorage
             ct.ThrowIfCancellationRequested();
             var file = Revision(path);
             return Task.FromResult<UserSyncFileStamp?>(file.ModifiedTime is { } modified && TryLength(file, out var size)
-                ? new UserSyncFileStamp(size, modified.UtcDateTime)
+                ? new UserSyncFileStamp(size, modified.UtcDateTime) { FileId = file.Id, Version = file.Version }
                 : null);
         }
 

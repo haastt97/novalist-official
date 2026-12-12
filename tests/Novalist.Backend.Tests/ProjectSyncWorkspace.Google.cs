@@ -63,6 +63,36 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Fact]
+    public async Task DriveSyncRelistsEveryRunButOnlyDownloadsNewOrChangedHeaders()
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Settings"));
+        using var drive = new DriveWorkspaceTransport();
+        using var http = new HttpClient(drive);
+        await using var sync = await CreateDriveSyncAsync(owner, new MemoryCredentials(), http);
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        await sync.EnableAsync(GoogleDriveMode, null, null, Ct, "account-one");
+        await owner.Projects.WriteSceneContentAsync(chapter, scene, "<p>Second revision</p>");
+        Assert.Equal("uploaded", (await sync.SyncAsync(Ct)).Status.State);
+        Assert.Equal(2, drive.RevisionCount);
+        Assert.Equal("current", (await sync.SyncAsync(Ct)).Status.State);
+        var listings = drive.RevisionListings;
+        var reads = drive.MediaReads;
+
+        Assert.Equal("current", (await sync.SyncAsync(Ct)).Status.State);
+        Assert.Equal(listings + 1, drive.RevisionListings);
+        Assert.Equal(reads, drive.MediaReads);
+
+        // A replacement can preserve the revision's filename, size and modification time.
+        drive.ChangeRevision(replace: true);
+        Assert.Equal("current", (await sync.SyncAsync(Ct)).Status.State);
+        Assert.Equal(reads + 1, drive.MediaReads);
+        drive.ChangeRevision(replace: false);
+        Assert.Equal("current", (await sync.SyncAsync(Ct)).Status.State);
+        Assert.Equal(reads + 2, drive.MediaReads);
+    }
+
+    [Fact]
     public async Task GoogleSetupRequiresTheDisplayedAccountAndResumesTheOriginalFolder()
     {
         using var temporary = new TempDir();
@@ -178,6 +208,16 @@ public sealed partial class ProjectSyncWorkspaceTests
         public Action? AfterRevisionSaved { get; set; }
         public int FolderCount => files.Values.Count(value => value.File.mimeType == FolderMime);
         public int RevisionCount => files.Values.Count(value => value.Bytes is not null);
+        public int RevisionListings { get; private set; }
+        public int MediaReads { get; private set; }
+
+        public void ChangeRevision(bool replace)
+        {
+            var (id, item) = files.First(pair => pair.Value.Bytes is not null);
+            files.Remove(id);
+            var changed = replace ? item.File with { id = $"drive-{++nextId}" } : item.File with { version = "2" };
+            files.Add(changed.id, (changed, item.Bytes));
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -193,9 +233,17 @@ public sealed partial class ProjectSyncWorkspaceTests
             if (request.Method == HttpMethod.Put)
                 return await PublishAsync(request, ct);
             if (uri.AbsolutePath == "/drive/v3/files")
+            {
+                var projects = query["q"]!.Contains("appProperties", StringComparison.Ordinal);
+                if (!projects)
+                {
+                    Assert.Contains("version", query["fields"]);
+                    RevisionListings++;
+                }
                 return Reply(new { files = files.Values.Where(value =>
-                    value.File.mimeType == FolderMime == query["q"]!.Contains("appProperties", StringComparison.Ordinal))
+                    value.File.mimeType == FolderMime == projects)
                     .Select(value => value.File).ToArray() });
+            }
             var id = uri.Segments[^1];
             var saved = files[id];
             if (failFolderLookup && saved.File.mimeType == FolderMime)
@@ -203,9 +251,9 @@ public sealed partial class ProjectSyncWorkspaceTests
                 failFolderLookup = false;
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
-            return query["alt"] == "media"
-                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(saved.Bytes!) }
-                : Reply(saved.File);
+            if (query["alt"] != "media") return Reply(saved.File);
+            MediaReads++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(saved.Bytes!) };
         }
 
         private async Task<HttpResponseMessage> CreateAsync(HttpRequestMessage request, string path, CancellationToken ct)
@@ -250,7 +298,7 @@ public sealed partial class ProjectSyncWorkspaceTests
         };
 
         private sealed record FileMetadata(string id, string name, string mimeType,
-            string? size, DateTimeOffset modifiedTime, Dictionary<string, string>? appProperties)
+            string? size, DateTimeOffset modifiedTime, Dictionary<string, string>? appProperties, string version = "1")
         {
             public bool trashed => false;
         }

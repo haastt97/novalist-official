@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { dismissTour, launchApp, seedBook } from './harness'
@@ -9,7 +10,7 @@ interface McpResponse {
   isError?: boolean
 }
 
-test('the installed MCP extension exposes a fresh read-only session and can edit scenes', async () => {
+test('the installed MCP extension exposes a fresh read-only session and can edit scenes or propose changes for the Inbox', async () => {
   const h = await launchApp('nl-manuscript-mcp-')
   try {
     const book = await seedBook(h, { Chapter: ['Scene'] })
@@ -149,6 +150,30 @@ test('the installed MCP extension exposes a fresh read-only session and can edit
         originalText: 'dimmed', replacementText: 'brightened' }
     })).isError).toBe(true)
 
+    const propose = panel.getByRole('checkbox', { name: 'Propose only', exact: false })
+    await expect(propose).not.toBeChecked()
+    expect(await toolNames()).not.toContain('propose_scene_edits')
+    await propose.check()
+    await expect.poll(toolNames).toContain('propose_scene_edits')
+    expect(await toolNames()).not.toContain('replace_scene_text')
+    const revision = second.structuredContent?.sceneRevision
+    const paint = { ...identifiers, sceneRevision: revision, originalText: 'lighthouse',
+      replacementText: 'bright tower', reason: 'A more specific image' }
+    const motion = { ...paint, originalText: 'dimmed', replacementText: 'flared', reason: 'More contrast' }
+    const snapshots = () => h.rpc<unknown[]>('snapshots/list', [chapter.guid, scene.id])
+    const prior = await snapshots()
+    for (const edits of [[paint, motion], [{ ...paint, replacementText: 'beacon', reason: 'Alternative' }]]) {
+      const receipt = await request('tools/call', { name: 'propose_scene_edits', arguments: { edits } })
+      expect(receipt.isError ?? false).toBe(false)
+    }
+    await expect(editor).toHaveText('The lighthouse dimmed.')
+    expect(await snapshots()).toEqual(prior)
+    const output = resolve(h.workDir, 'before-review.md')
+    await h.rpc('export/run', ['Markdown', output, 'Spec', 'A Writer', true, [chapter.guid]])
+    const prose = readFileSync(output, 'utf8')
+    expect(prose).toContain('The lighthouse dimmed.')
+    expect(prose).not.toMatch(/bright tower|flared|beacon/)
+
     await editorConfig.fill(edited)
     await toggle.click()
     await expect(toggle).not.toBeChecked()
@@ -164,5 +189,32 @@ test('the installed MCP extension exposes a fresh read-only session and can edit
     expect(restarted.customClientPreference).toBeUndefined()
     expect(/^Bearer [0-9a-f]{64}$/.test(resumed.headers.Authorization)).toBe(true)
     expect(resumed.headers.Authorization !== headers.Authorization).toBe(true)
+    await expect(propose).not.toBeChecked()
+    await collaboration.getByRole('button', { name: 'Close', exact: true }).click()
+    await h.page.locator('.inspector-tabs').getByRole('button', { name: 'Inbox' }).click()
+    const inbox = h.page.locator('.manuscript-proposals')
+    await expect(inbox.locator('section')).toHaveCount(2)
+    await expect(inbox).toContainText('Local MCP client')
+    await expect(inbox).toContainText('Pending proposals are cleared')
+    const rows = inbox.getByRole('article')
+    await expect(rows).toHaveCount(3)
+    await h.page.locator('aside.inspector').screenshot({ path: test.info().outputPath('manuscript-proposals.png') })
+    const image = rows.filter({ hasText: 'A more specific image' })
+    await expect(image.locator('.proposal-before')).toHaveText('lighthouse')
+    await expect(image.locator('.proposal-after')).toHaveText('bright tower')
+    await rows.filter({ hasText: 'More contrast' }).getByRole('button', { name: 'Turn it down' }).click()
+    await expect(rows).toHaveCount(2)
+    await image.getByRole('button', { name: 'Edit' }).click()
+    await image.getByRole('textbox', { name: 'After' }).fill('signal light')
+    await expect(editor).toHaveText('The lighthouse dimmed.')
+    await image.getByRole('button', { name: 'Take it' }).click()
+    await expect(editor).toHaveText('The signal light dimmed.')
+    await expect(rows).toHaveCount(1)
+    await rows.getByRole('button', { name: 'Take it' }).click()
+    await expect(rows.getByRole('alert')).toContainText('The scene has changed')
+    await rows.getByRole('button', { name: 'Turn it down' }).click()
+    await expect(inbox).toHaveCount(0)
+    await expect(editor).toHaveText('The signal light dimmed.')
+    expect(await snapshots()).toHaveLength(prior.length + 1)
   } finally { await h.close() }
 })

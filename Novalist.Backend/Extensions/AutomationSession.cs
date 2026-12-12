@@ -20,15 +20,19 @@ internal sealed partial class AutomationSession : IAutomationSession
     private readonly SceneDocumentReader _reader;
     private readonly EntityService _entities;
     private readonly CancellationTokenSource _stop = new();
-    private volatile bool _writeEnabled;
+    private enum SceneAccess { Read, Propose, Write }
+    private volatile SceneAccess _sceneAccess;
     private readonly Action<AutomationSession>? _onDispose;
+    private readonly Rpc.ManuscriptProposalsRpc? _proposals;
     private int _disposed;
 
-    public AutomationSession(Workspace workspace, SemaphoreSlim workspaceGate, Action<AutomationSession>? onDispose = null)
+    public AutomationSession(Workspace workspace, SemaphoreSlim workspaceGate, Action<AutomationSession>? onDispose = null,
+        Rpc.ManuscriptProposalsRpc? proposals = null)
     {
         _workspace = workspace;
         _workspaceGate = workspaceGate;
         _onDispose = onDispose;
+        _proposals = proposals;
         var projects = workspace.Projects;
         _openSession = projects.OpenSession;
         _projectRoot = projects.ProjectRoot ?? throw new InvalidOperationException("Open a project first.");
@@ -47,7 +51,16 @@ internal sealed partial class AutomationSession : IAutomationSession
     }
 
     public CancellationToken Stopped { get; }
-    public bool WriteEnabled { get => _writeEnabled; set => _writeEnabled = value; }
+    public bool WriteEnabled
+    {
+        get => _sceneAccess == SceneAccess.Write;
+        set => _sceneAccess = value ? SceneAccess.Write : SceneAccess.Read;
+    }
+    public bool ProposalsEnabled
+    {
+        get => _sceneAccess == SceneAccess.Propose;
+        set => _sceneAccess = value ? SceneAccess.Propose : SceneAccess.Read;
+    }
     public string BookName => _workspace.Projects.ActiveBook!.Name;
     public string DraftName => _workspace.Projects.ActiveBook!.ActiveDraft!.Name;
 

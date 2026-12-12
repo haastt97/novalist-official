@@ -17,7 +17,7 @@ public sealed class McpExtension : IExtension, IWebViewContributor
     public string Id => ExtensionId;
     public string DisplayName => "Novalist MCP";
     public string Description => "Connect a local MCP client to the manuscript and Timeline.";
-    public string Version => "0.1.0";
+    public string Version => "0.2.0";
     public string Author => "Novalist Fork";
 
     public void Initialize(IHostServices host)
@@ -31,6 +31,8 @@ public sealed class McpExtension : IExtension, IWebViewContributor
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void InitializePanel(IHostServices host)
     {
+        if (typeof(IAutomationSession).GetProperty("ProposalsEnabled") == null)
+            throw new InvalidOperationException("Install a Novalist build with manuscript proposal support.");
         var automation = host.Automation
             ?? throw new InvalidOperationException("Extension automation is unavailable in this edition of Novalist.");
         _panel = new ConnectionPanel(new LocalManuscriptMcp(automation, host.HostVersion),
@@ -80,6 +82,9 @@ internal sealed class ConnectionPanel : IWebViewController, IDisposable
                     break;
                 case "sceneEdits":
                     _server.SetWriteAccess(request.Url ?? "", request.Enabled);
+                    break;
+                case "sceneProposals":
+                    _server.SetWriteAccess(request.Url ?? "", request.Enabled, proposalsOnly: true);
                     break;
                 case "planningAccess":
                     _server.SetPlanningAccess(request.Url ?? "", request.Access ?? "");

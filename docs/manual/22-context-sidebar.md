@@ -88,11 +88,21 @@ Research items could already reference each other, both ways. A scene could refe
 
 ## Inbox tab
 
-The **Inbox** tab is where everything waiting for a decision collects: the suggested edits in the scene you have open, then every open note in the whole book — because a note you cannot find again is a note you did not leave.
+The **Inbox** tab collects pending MCP proposals, suggested edits and open notes for the book.
+
+### MCP proposals
+
+If you use the [Novalist MCP extension](24-extensions.md#local-mcp-client), proposals for the open draft appear first, grouped by batch. Select a chapter and scene to read the passage in context. Each proposal shows the client's reason, the original text and the proposed wording.
+
+- **Take it** saves the replacement and makes a snapshot of the scene as it was.
+- **Edit** lets you change the replacement first. Choose **Take it** to save your wording or **Cancel** to return to the client's version.
+- **Turn it down** removes the proposal without changing the scene.
+
+Save any unsaved changes before deciding. If the saved scene has changed since the proposal arrived, turn down the stale proposal and ask for one based on the latest scene. Review pending proposals before switching drafts or books, closing the project or quitting Novalist. Any of those actions clears the queue.
 
 ### Suggested edits in this scene
 
-At the top of the tab are the edits somebody proposed in the open scene, made in [suggestion mode](05-editor.md#suggesting-edits-instead-of-making-them). Each row shows what the edit does, and:
+This section lists the edits somebody proposed in the open scene, made in [suggestion mode](05-editor.md#suggesting-edits-instead-of-making-them). Each row shows what the edit does, and:
 
 - **Clicking the row's text takes you to that edit in the prose** and marks it for a moment, so you can read it in context rather than guess where it is.
 - **Take it** applies the edit; **Turn it down** discards it. **Take all** and **Turn all down** act on every edit in the scene.

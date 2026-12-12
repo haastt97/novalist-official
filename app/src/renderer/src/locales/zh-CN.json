@@ -4076,6 +4076,21 @@
     "pick": "选择轴",
     "notEnough": "至少在两个场景中填写此字段才能看到趋势。"
   },
+  "proposals": {
+    "title": "MCP 建议（{{count}}）",
+    "lifetime": "只有接受的修改才会更改书稿。切换草稿或书籍、关闭项目或退出 Novalist 时，会清除待处理的建议。",
+    "batch": "本地 MCP 客户端 · 批次 {{id}}",
+    "before": "原文",
+    "after": "修改后",
+    "empty": "空白场景",
+    "delete": "删除此段",
+    "unsaved": "请先保存场景再接受建议。",
+    "stale": "场景已更改。请拒绝此建议并请求新建议。",
+    "unavailable": "无法安全地替换此段。请检查已保存的场景。",
+    "invalid": "请输入不同的单行文本，最多 4,000 个字符。",
+    "failed": "无法更新建议收件箱。",
+    "retry": "重试"
+  },
   "suggestions": {
     "title": "修订建议（{{count}}）",
     "insertion": "新增",

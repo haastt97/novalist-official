@@ -25,6 +25,7 @@ could encounter in a previously released version.
 
 - **Preview move** in Structure shows which promises, continuity warnings and story dates will change when you move one scene. Expand a change to read the affected scenes together.
 - **Collaborate → Connection type → Local MCP client** opens the optional MCP extension’s connection panel. You can still open it from **Plan → MCP Connection**.
+- **Propose only** lets the local MCP client send batches of scene edits to the **Inbox**. Compare the original and proposed text, revise the wording and accept or reject each change. Novalist makes a snapshot before saving each accepted edit.
 
 ### Fixed
 

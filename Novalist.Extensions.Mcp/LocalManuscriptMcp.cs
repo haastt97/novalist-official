@@ -12,7 +12,7 @@ using Novalist.Sdk.Automation;
 
 namespace Novalist.Extensions.Mcp;
 
-internal sealed record ManuscriptMcpStatus(bool Running, string? Url = null, string? Book = null, string? Draft = null, bool WriteEnabled = false, string PlanningAccess = "none");
+internal sealed record ManuscriptMcpStatus(bool Running, string? Url = null, string? Book = null, string? Draft = null, bool WriteEnabled = false, string PlanningAccess = "none", bool ProposalsEnabled = false);
 internal sealed record ManuscriptMcpConnection(string Url, string Token);
 
 internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation, string hostVersion)
@@ -93,7 +93,12 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
                 result.Tools = result.Tools.Where(tool =>
                     tool.Name.StartsWith(PlanningMcpTools.ToolPrefix, StringComparison.Ordinal)
                         ? scope.CanReadPlanning && (scope.CanWritePlanning || tool.Annotations?.ReadOnlyHint == true)
-                        : scope.WriteEnabled || tool.Name != ManuscriptMcpTools.ReplaceSceneTextName).ToArray();
+                        : tool.Name switch
+                        {
+                            ManuscriptMcpTools.ReplaceSceneTextName => scope.WriteEnabled,
+                            ManuscriptMcpTools.ProposeSceneEditsName => scope.ProposalsEnabled,
+                            _ => true
+                        }).ToArray();
                 return result;
             }));
 
@@ -130,16 +135,17 @@ internal sealed class LocalManuscriptMcp(IExtensionAutomationService automation,
         if (_session is not { } session || !session.Scope.Matches)
             return (new(false), null);
         var scope = session.Scope;
-        return (new(true, session.Url, scope.BookName, scope.DraftName, scope.WriteEnabled, scope.PlanningAccess),
+        return (new(true, session.Url, scope.BookName, scope.DraftName, scope.WriteEnabled, scope.PlanningAccess, scope.ProposalsEnabled),
             new(session.Url, session.Token));
     }
 
-    public void SetWriteAccess(string expectedUrl, bool enabled)
+    public void SetWriteAccess(string expectedUrl, bool enabled, bool proposalsOnly = false)
     {
         if (_session is not { } session || session.Url != expectedUrl || !session.Scope.Matches)
             throw new InvalidOperationException("The manuscript MCP connection changed. Start sharing the current draft before changing access.");
 
-        session.Scope.WriteEnabled = enabled;
+        if (proposalsOnly) session.Scope.ProposalsEnabled = enabled;
+        else session.Scope.WriteEnabled = enabled;
         Changed?.Invoke();
     }
 

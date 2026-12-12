@@ -19,7 +19,7 @@ using Xunit;
 namespace Novalist.Backend.Tests;
 
 [Collection("BackendStatics")]
-public sealed class ManuscriptMcpTests : IDisposable
+public sealed partial class ManuscriptMcpTests : IDisposable
 {
     private readonly TempDir _temp = new();
     public void Dispose() => _temp.Dispose();

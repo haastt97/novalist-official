@@ -29,6 +29,7 @@ could encounter in a previously released version.
 
 ### Fixed
 
+- Dictation continues after the last phrase even when a delayed save arrives or the paragraph moves to another page.
 - Switching drafts waits for the previous MCP connection to close before the panel reports it as stopped.
 - MCP edits leave linked Codex names intact so renaming a character later cannot erase the surrounding prose.
 - LaTeX export on Linux and macOS preserves absolute Windows image paths when you open a project from another computer.

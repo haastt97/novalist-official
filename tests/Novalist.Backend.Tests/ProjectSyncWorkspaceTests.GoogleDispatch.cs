@@ -89,6 +89,57 @@ public sealed partial class ProjectSyncWorkspaceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DriveDownloadCannotReplaceTheWorkingCopyAfterAnAccountChange(bool switchAccount)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        using var drive = new DriveWorkspaceTransport();
+        using var paused = new PausingDriveTransport(drive);
+        using var http = new HttpClient(paused);
+        var credentials = new MemoryCredentials();
+        await using var ownerSync = await CreateDriveSyncAsync(owner, credentials, http);
+        await using var guestSync = await CreateDriveSyncAsync(guest, new MemoryCredentials(), http);
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        var original = await ReadAsync(owner, chapter, scene);
+        await ownerSync.EnableAsync(GoogleDriveMode, null, null, Ct, "account-one");
+        var cloud = Assert.Single(await guestSync.ListCloudProjectsAsync(GoogleDriveMode, "account-one", Ct));
+        await guestSync.JoinAsync(GoogleDriveMode, cloud.Id, null, temporary.Combine("Guest copy"), Ct, "account-one");
+        const string remote = "<p>Updated on the other device</p>";
+        await guest.Projects.WriteSceneContentAsync(chapter, scene, remote);
+        Assert.Equal("uploaded", (await guestSync.SyncAsync(Ct)).Status.State);
+
+        // Stop the last media request after authorization, beyond the header reads.
+        var mediaRequests = 0;
+        paused.Match = request => request.RequestUri!.Query.Contains("alt=media", StringComparison.Ordinal) &&
+            Interlocked.Increment(ref mediaRequests) == drive.RevisionCount + 1;
+        using var gate = new SemaphoreSlim(1, 1);
+        var (client, server) = DriveSyncDispatchPair(owner, ownerSync, gate);
+        using var clientLifetime = client;
+        using var serverLifetime = server;
+        var syncing = client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/run");
+        try
+        {
+            await paused.Entered.Task.WaitAsync(TestWait.Deadline, Ct);
+            await client.InvokeAsync("projectSync/disconnectGoogle").WaitAsync(TestWait.Deadline, Ct);
+            if (switchAccount) await PopulateGoogleAsync(credentials, "account-two");
+        }
+        finally { paused.Resume(); }
+
+        var stale = await Assert.ThrowsAsync<RemoteInvocationException>(() => syncing.WaitAsync(TestWait.Deadline, Ct));
+        Assert.Contains("account", stale.Message);
+        Assert.Equal(original, await ReadAsync(owner, chapter, scene));
+        Assert.Equal(remote, await ReadAsync(guest, chapter, scene));
+        await PopulateGoogleAsync(credentials, "account-one");
+        var resumed = await client.InvokeAsync<ProjectSyncWorkspace.SyncResult>("projectSync/run").WaitAsync(TestWait.Deadline, Ct);
+        Assert.Equal("downloaded", resumed.Status.State);
+        Assert.Equal(remote, await ReadAsync(owner, chapter, scene));
+        Assert.Equal(2, drive.RevisionCount);
+    }
+
+    [Theory]
     [InlineData("epoch")]
     [InlineData("link")]
     [InlineData("resolve")]

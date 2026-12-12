@@ -30,6 +30,9 @@ internal sealed partial class ProjectSyncWorkspace
             CurrentRoot() != root || await ReadLinkAsync(root, ct) != link)
             throw new InvalidOperationException("The project or sync setup changed while waiting for Google Drive. Open the current project and retry.");
         workspace.RequireNoSharedSession();
+        // A different window can disconnect or change accounts while Drive is
+        // responding without changing the project's saved sync link.
+        _ = await ConfirmGoogleAccountAsync(link.AccountId, ct);
     }
 
     private static string WorkingCopyPath(string folder, bool? mustBeEmpty)

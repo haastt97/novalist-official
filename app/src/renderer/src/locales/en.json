@@ -2261,6 +2261,7 @@
     "downloaded": "Synced to this device.",
     "conflict": "The copies have different edits. Review the changes before choosing what to keep.",
     "review": "Review scene changes",
+    "sameExcerpt": "The excerpts look identical. Check the full copies for differences in formatting or other content before choosing.",
     "reviewHint": "Compare plain-text excerpts. Each choice keeps the entire scene, including its formatting. Applying the review saves your previous local project separately.",
     "tooLarge": "This review exceeds 200 scenes or 32 MB of changed prose and scene metadata. Compare whole copies instead.",
     "ambiguous": "There is no single shared history to compare. Keep a complete copy of each version before choosing.",

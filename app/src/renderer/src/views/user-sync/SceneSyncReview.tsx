@@ -30,6 +30,8 @@ export function SceneSyncReview({ versions, busy }: { versions: string[]; busy: 
             local: 'userSync.localOnly', remote: 'userSync.remoteOnly',
             same: 'userSync.identical', both: 'userSync.both'
           }[scene.change])}</p>
+          {scene.change === 'both' && scene.local === scene.remote &&
+            <p role="note">{t('userSync.sameExcerpt')}</p>}
           <details>
             <summary>{t('userSync.before')}</summary>
             <p dir="auto">{scene.baseline || t('userSync.empty')}</p>

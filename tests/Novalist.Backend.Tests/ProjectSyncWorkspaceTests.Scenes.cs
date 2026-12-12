@@ -13,6 +13,37 @@ namespace Novalist.Backend.Tests;
 public sealed partial class ProjectSyncWorkspaceTests
 {
     [Theory]
+    [InlineData("{}", false)]
+    [InlineData("{\"author\":\"Writer\"}", true)]
+    public async Task ShowTheDisagreementAfterASharedEdit(string settingsJson, bool blocked)
+    {
+        using var temporary = new TempDir();
+        using var owner = new Workspace(temporary.Combine("Owner settings"));
+        using var guest = new Workspace(temporary.Combine("Guest settings"));
+        await using var host = new ProjectSyncWorkspace(owner, new MemoryCredentials(), () => ["127.0.0.1"]);
+        await using var client = new ProjectSyncWorkspace(guest, new MemoryCredentials());
+        var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
+        File.Delete(Path.Combine(owner.Projects.ProjectRoot!, ".novalist", "settings.json"));
+        await host.EnableAsync("devices", null, "127.0.0.1", Ct);
+        await client.JoinAsync("paired", null, await host.PairingCodeAsync(Ct), temporary.Combine("Guest copy"), Ct);
+        var opening = new string('A', 850) + " ";
+        await owner.WriteSceneAsync(chapter.Guid, scene.Id, "<p>" + opening + "left</p>", opening + "left");
+        await guest.WriteSceneAsync(chapter.Guid, scene.Id, "<p>" + opening + "right</p>", opening + "right");
+        await File.WriteAllTextAsync(Path.Combine(guest.Projects.ProjectRoot!, ".novalist", "settings.json"), settingsJson);
+        Assert.Equal("uploaded", (await client.SyncAsync(Ct)).Status.State);
+        var conflict = (await host.SyncAsync(Ct)).Status;
+        var review = await host.ReviewAsync(conflict.Versions!, Ct);
+        if (blocked) Assert.Equal("structure", review.Blocked);
+        else
+        {
+            var row = Assert.Single(review.Scenes);
+            Assert.EndsWith("left", row.Local);
+            Assert.EndsWith("right", row.Remote);
+            Assert.Equal("Initial text", row.Baseline);
+        }
+    }
+
+    [Theory]
     [InlineData("local")]
     [InlineData("remote")]
     public async Task IndependentProseAndOverlaps(string keep)

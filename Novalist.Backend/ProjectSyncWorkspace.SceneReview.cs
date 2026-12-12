@@ -76,6 +76,17 @@ internal sealed partial class ProjectSyncWorkspace
                     return ScenePlan.Blocked("structure");
         }
 
+        // An absent settings file and a newly materialised empty object are
+        // equivalent. Never ignore an actual value, or a removed settings file.
+        const string settingsPath = ".novalist/settings.json";
+        if (!maps[0].ContainsKey(settingsPath) && changed.Remove(settingsPath))
+        {
+            for (var i = 1; i < archives.Length; i++)
+                if (maps[i].TryGetValue(settingsPath, out var settingsFile) && (settingsFile.Length > 1024 ||
+                    JsonNode.Parse(await ReadVerifiedAsync(archives[i], settingsFile, ct)) is not JsonObject { Count: 0 }))
+                    return ScenePlan.Blocked("structure");
+        }
+
         var scenes = new Dictionary<string, (ChapterData Chapter, SceneData Scene)>(StringComparer.Ordinal);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var chapter in projects.GetChaptersOrdered())
@@ -125,13 +136,21 @@ internal sealed partial class ProjectSyncWorkspace
                 : maps[2][path] == maps[0][path] ? "local" : "both";
             if (change is "remote" or "both")
                 incoming.Add(scene.Id, new(path, bytes[2], entries[1], Workspace.CountWords(text[2])));
+            // Both writers can make the same first edit. Centre their excerpts
+            // on where they diverge, even when the baseline is much shorter.
+            var left = change == "both" && text[1] != text[2] ? text[1] : text[0];
+            var right = change == "local" ? text[1] : text[2];
             var offset = 0;
-            var sharedLength = text.Min(value => value.Length);
-            while (offset < sharedLength && text[0][offset] == text[1][offset] && text[0][offset] == text[2][offset])
-                offset++;
-            var start = Math.Max(0, offset - 120);
-            string Preview(string value) => (start == 0 ? "" : "…") +
-                value[start..Math.Min(value.Length, start + 520)] + (value.Length > start + 520 ? "…" : "");
+            var sharedLength = Math.Min(left.Length, right.Length);
+            while (offset < sharedLength && left[offset] == right[offset]) offset++;
+            string Preview(string value)
+            {
+                var start = Math.Max(0, Math.Min(offset, value.Length) - 120);
+                var end = Math.Min(value.Length, start + 520);
+                if (start > 0 && char.IsLowSurrogate(value[start])) start--;
+                if (end < value.Length && char.IsLowSurrogate(value[end])) end++;
+                return (start == 0 ? "" : "…") + value[start..end] + (end == value.Length ? "" : "…");
+            }
             rows.Add(new(scene.Id, chapter.Title, scene.Title, change, Preview(text[0]), Preview(text[1]), Preview(text[2])));
         }
         if (rows.Count == 0 || !JsonNode.DeepEquals(metadata[0], metadata[1]) || !JsonNode.DeepEquals(metadata[0], metadata[2]))

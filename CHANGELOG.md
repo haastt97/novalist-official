@@ -23,15 +23,14 @@ could encounter in a previously released version.
 
 ### Added
 
-- **Novalist MCP extension** connects local clients to the open manuscript. Install the extension separately, then use **Collaborate → Connection type → Local MCP client** or **Plan → MCP Connection** to start sharing and copy the editable client configuration. Optional planning access adds the book premise, plotlines, and Timeline tools, including CSV import and export.
+- **Collaborate → Connection type → Local MCP client** opens the optional MCP extension’s connection panel. You can still open it from **Plan → MCP Connection**.
 
 ### Fixed
 
-- Desktop project pairing shows the QR code and copyable text. Paste the code when joining or reconnecting from a computer. Scanning is available on phones and tablets.
-
-### Removed
-
-- Project sync uses direct device pairing. If a project used a sync folder, turn off its old link before pairing devices. The working copy and saved revisions are kept.
+- LaTeX export on Linux and macOS preserves absolute Windows image paths when you open a project from another computer.
+- The Codex and Continuity now agree on the scene where a character leaves. Choose **Gone from here on** in the character’s Story tab to check later appearances.
+- A scene set two days after another now appears on the same date in Timeline and Calendar. Continuity uses that date when checking for unexplained jumps backwards.
+- Timeline’s reading order includes undated scenes and keeps the manuscript’s scene numbers when you filter the list. Switching from horizontal view now hides the date groups.
 
 ---
 

@@ -124,13 +124,14 @@ public sealed partial class EntitiesRpc
         var entity = await FindEntityAsync(type, id) ?? throw Unknown(id);
         RefuseIfLocked(entity);
 
+        var scopes = new Core.Services.EntityStateScopes(_workspace.Projects);
         entity.StateOverrides = [.. (overrides ?? [])
             .Select(o => new Core.Models.EntityStateOverride
             {
                 Id = string.IsNullOrWhiteSpace(o.Id) ? Guid.NewGuid().ToString("N") : o.Id,
                 Act = NullIfEmpty(o.Act),
-                Chapter = o.Chapter ?? string.Empty,
-                Scene = NullIfEmpty(o.Scene),
+                Chapter = scopes.Scene(o.Chapter, o.Scene)?.ChapterGuid ?? scopes.Chapter(o.Chapter)?.Guid ?? o.Chapter ?? string.Empty,
+                Scene = scopes.Scene(o.Chapter, o.Scene)?.Id ?? NullIfEmpty(o.Scene),
                 Name = NullIfEmpty(o.Name),
                 Description = StateProse(o, "description", o.Description),
                 Note = StateProse(o, "note", o.Note),
@@ -166,11 +167,13 @@ public sealed partial class EntitiesRpc
     [JsonRpcMethod("entities/resolveState")]
     public async Task<ResolvedStateDto> ResolveStateAsync(
         string type, string id, string? act, string? chapterGuid,
-        string? chapterTitle, string? sceneTitle)
+        string? chapterTitle, string? sceneTitle, string? sceneId = null)
     {
         var entity = await FindEntityAsync(type, id);
+        var overrides = entity?.StateOverrides ?? [];
+        var scopes = overrides.Count > 0 ? new Core.Services.EntityStateScopes(_workspace.Projects) : null;
         var resolved = Core.Services.EntityStateResolver.Resolve(
-            entity?.StateOverrides ?? [], act, chapterGuid, chapterTitle, sceneTitle);
+            overrides, act, chapterGuid, chapterTitle, sceneTitle, scopes, sceneId);
 
         return new ResolvedStateDto(
             resolved.Name, resolved.Description,

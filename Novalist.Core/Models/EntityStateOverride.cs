@@ -29,7 +29,8 @@ public sealed class EntityStateOverride
     [JsonPropertyName("chapter")]
     public string Chapter { get; set; } = string.Empty;
 
-    /// <summary>Scene title this applies to, or null for the whole chapter.</summary>
+    /// <summary>Stable scene ID, a legacy scene title, or null for the whole chapter.
+    /// An ID stays attached to its scene across renames and chapter moves.</summary>
     [JsonPropertyName("scene")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Scene { get; set; }

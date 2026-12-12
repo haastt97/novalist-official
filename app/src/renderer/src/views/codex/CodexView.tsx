@@ -451,10 +451,8 @@ function CodexDetail({ detailTab, isMobile, selectedId, t, record, restoredRevis
                   <MatchSettingsEditor entityType={entityType} entityId={selectedId} />
                 </details>
               )}
-              {/* What this entry is like at points in the story. Characters
-          have their own richer editor below; this is for everything
-          else, which had none at all. */}
-              {selectedId && entityType !== 'character' && (
+              {/* All cast entries can leave the story, including characters. */}
+              {selectedId && (
                 <details className="codex-match" data-entity-tab="story">
                   <summary>{t('stateOverride.title')}</summary>
                   <StateOverridesEditor entityType={entityType} entityId={selectedId} />

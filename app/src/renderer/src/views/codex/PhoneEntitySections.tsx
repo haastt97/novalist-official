@@ -108,7 +108,7 @@ const PHONE_ENTITY_GROUPS: { headerKey: string; rows: PhoneEntityRow[] }[] = [
       {
         id: 'stateOverrides',
         labelKey: 'stateOverride.title',
-        applies: (entityType, entityId) => entityId !== null && entityType !== 'character',
+        applies: (_entityType, entityId) => entityId !== null,
         render: (entityType, entityId) => (
           <StateOverridesEditor entityType={entityType} entityId={entityId} />
         )

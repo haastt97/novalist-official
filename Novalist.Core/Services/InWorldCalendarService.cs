@@ -27,19 +27,20 @@ public sealed partial class InWorldCalendarService : IInWorldCalendarService
 
         // Custom: expect "Y.M.D" or "Y-M-D" or "Y/M/D".
         var m = YmdRegex().Match(raw);
-        if (!m.Success) return null;
-        var year = long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-        var month = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
-        var day = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+        if (!m.Success
+            || !long.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out var year)
+            || !int.TryParse(m.Groups[2].Value, CultureInfo.InvariantCulture, out var month)
+            || !int.TryParse(m.Groups[3].Value, CultureInfo.InvariantCulture, out var day)) return null;
 
         if (cal.DaysPerMonth.Count == 0) return null;
         if (month < 1 || month > cal.DaysPerMonth.Count) return null;
         if (day < 1 || day > cal.DaysPerMonth[month - 1]) return null;
 
-        long ordinal = year * cal.CustomYearLength;
+        // A valid Int64 year can still lie outside the ordinal domain.
+        var ordinal = (Int128)year * cal.CustomYearLength;
         for (int i = 0; i < month - 1; i++) ordinal += cal.DaysPerMonth[i];
         ordinal += day - 1;
-        return ordinal;
+        return ordinal >= long.MinValue && ordinal <= long.MaxValue ? (long)ordinal : null;
     }
 
     /// <summary>
@@ -60,7 +61,8 @@ public sealed partial class InWorldCalendarService : IInWorldCalendarService
         }
 
         var m = YmdRegex().Match(raw);
-        return m.Success ? long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+        return m.Success && long.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out var year)
+            ? year : null;
     }
 
     /// <summary>

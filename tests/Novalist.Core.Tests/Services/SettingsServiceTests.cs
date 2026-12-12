@@ -111,12 +111,20 @@ public class SettingsServiceTests
     }
 
     [Fact]
-    public void RemoveRecentProject_RemovesByPathCaseInsensitive()
+    public void RemoveRecentProject_RespectsVolumeCaseSensitivity()
     {
         using var dir = new TempDir();
         var sut = new SettingsService(dir.Path);
-        sut.AddRecentProject("A", "/a");
-        sut.RemoveRecentProject("/A");
+        var path = dir.Combine("book");
+        var otherCase = dir.Combine("BOOK");
+        Directory.CreateDirectory(path);
+        sut.AddRecentProject("A", path);
+        sut.RemoveRecentProject(otherCase);
+        if (!Directory.Exists(otherCase))
+        {
+            Assert.Equal(path, Assert.Single(sut.Settings.RecentProjects).Path);
+            sut.RemoveRecentProject(path);
+        }
         Assert.Empty(sut.Settings.RecentProjects);
     }
 

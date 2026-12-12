@@ -6,7 +6,7 @@ namespace Novalist.Backend.Tests;
 public sealed class SharedFileReaderTests
 {
     [Fact]
-    public async Task AFileHeldOpenForWritingBreaksPlainReadsButNotTheSharedRead()
+    public async Task SharedReadWorksWhileAWriterHoldsTheFileOpen()
     {
         using var temp = new TempDir();
         var path = temp.Combine("scene.novalist");
@@ -14,7 +14,12 @@ public sealed class SharedFileReaderTests
         await writer.WriteAsync("held text"u8.ToArray(), TestContext.Current.CancellationToken);
         await writer.FlushAsync(TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<IOException>(() => File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        // Windows checks the reader's sharing mode against the existing writer.
+        // On Unix both opens take compatible shared locks.
+        if (OperatingSystem.IsWindows())
+            await Assert.ThrowsAsync<IOException>(() => File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        else
+            Assert.Equal("held text", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal("held text", SharedFileReader.TryReadText(path));
     }
 

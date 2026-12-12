@@ -97,6 +97,33 @@ public sealed partial class SharedProjectWriteGuardTests
     }
 
     [Fact]
+    public async Task SharedSceneSelectionRoundTripsTheIdAndResolvesAHumanReadableScope()
+    {
+        await using var fixture = await SharedProjectFixture.StartAsync();
+        var projects = fixture.Host.Workspace.Projects;
+        var chapter = Assert.Single(projects.GetChaptersOrdered());
+        var scene = Assert.Single(projects.GetScenesForChapter(chapter.Guid));
+        var rows = await fixture.Desktop.InvokeAsync<StateOverrideDto[]>("entities/setStateOverrides", "character", fixture.CharacterId,
+            new[] { new StateOverrideDto(null, chapter.Guid, null, "Captain", null, null, null) });
+        var state = Assert.Single(rows);
+        var entry = await fixture.Desktop.InvokeAsync<JsonElement>("entities/get", "character", fixture.CharacterId);
+        var item = entry.GetProperty("sharedFields").GetProperty("metadata").GetProperty($"state:{state.Id}:scene").GetGuid();
+        var focus = Guid.NewGuid();
+        await fixture.Desktop.InvokeAsync("collaboration/acquireField", fixture.SessionId, item, focus);
+        await fixture.Desktop.InvokeAsync("collaboration/writeField", fixture.SessionId, item, focus, JsonSerializer.Serialize(scene.Id));
+        await fixture.Desktop.InvokeAsync("collaboration/releaseField", fixture.SessionId, item, focus);
+        rows = await fixture.Desktop.InvokeAsync<StateOverrideDto[]>("entities/getStateOverrides", "character", fixture.CharacterId);
+        Assert.Equal(scene.Id, Assert.Single(rows).Scene);
+        var peek = await fixture.Desktop.InvokeAsync<ResolvedStateDto>("entities/resolveState", "character",
+            fixture.CharacterId, null, chapter.Guid, chapter.Title, scene.Title, scene.Id);
+        Assert.Equal("Captain", peek.Name);
+        Assert.Equal("Ch: Chapter - Sc: Scene", peek.ScopeLabel);
+        var legacyPeek = await fixture.Desktop.InvokeAsync<ResolvedStateDto>("entities/resolveState", "character",
+            fixture.CharacterId, null, chapter.Guid, chapter.Title, scene.Title);
+        Assert.Equal(peek.Name, legacyPeek.Name);
+    }
+
+    [Fact]
     public async Task StateOverridesKeepStableProseAndMetadataBindingsAcrossScopeChanges()
     {
         await using var fixture = await SharedProjectFixture.StartAsync();

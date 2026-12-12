@@ -3678,6 +3678,10 @@
     }
   },
   "stateOverride": {
+    "keepNote": "Löschen Sie zuerst die Notiz, bevor Sie das Häkchen entfernen, oder entfernen Sie die gesamte Neufassung.",
+    "character": "Markieren Sie die Stelle, an der diese Figur die Geschichte verlässt. Das Profil ändern Sie in den Kapitelüberschreibungen.",
+    "clearFirst": "Wählen Sie in einer gemeinsamen Sitzung zuerst das ganze Kapitel aus, bevor Sie das Kapitel wechseln.",
+    "unresolved": "Erneut auswählen —",
     "title": "Wie sich das im Lauf der Geschichte ändert",
     "intro": "Diesen Eintrag an einem Punkt der Geschichte neu fassen — eine im zweiten Akt zerstörte Stadt, ein Artefakt, das den Besitzer wechselt, eine Fraktion, die fällt. Leer Gelassenes wird weiter aus dem Eintrag selbst gelesen. Codex und Kurzinfo zeigen die neue Fassung, während Sie diesen Teil des Buches lesen.",
     "wholeChapter": "Das ganze Kapitel",

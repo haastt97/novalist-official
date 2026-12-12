@@ -13,6 +13,7 @@ import {
   matchesTimelineFilters,
   parseGroupKey,
   parseSortableDate,
+  timelineDisplayEvents,
   type TimelineFilterOption
 } from './timelineHelpers'
 
@@ -68,6 +69,7 @@ export interface TimelineDto {
   viewMode: string
   zoomLevel: string
   groups: { key: string; label: string; events: TimelineEventDto[] }[]
+  undatedScenes?: TimelineEventDto[]
   entityLinks: TimelineEntityLink[]
   /** The project's named timelines. Always at least one. */
   timelines: TimelineTrack[]
@@ -150,9 +152,7 @@ function timelineMutations({ setData }: TimelineReadyState) {
   return { chooseTimeline, setView, save, manualId }
 }
 
-function timelineEventSpans({ data }: TimelineReadyState) {
-  const allEvents = data.groups.flatMap((g) => g.events)
-
+function timelineEventSpans({ data }: TimelineReadyState, allEvents: TimelineEventDto[]) {
   /**
    * The earliest and latest readable dates in the book, which every span bar is
    * measured against. Two bars only mean something next to each other if they
@@ -225,7 +225,7 @@ function timelineEntityChips({ data, t }: TimelineReadyState) {
   return { renderChip }
 }
 
-function timelineLanes({ data, sourceFilter, shared, entityNames, laneBy, plotlineNames, t }: TimelineReadyState) {
+function timelineLanes({ data, sourceFilter, shared, entityNames, laneBy, plotlineNames, t }: TimelineReadyState, displayEvents: TimelineEventDto[]) {
   const matchesFilters = (event: TimelineEventDto): boolean =>
     matchesTimelineFilters(event, sourceFilter, shared, data.entityLinks, entityNames)
 
@@ -245,7 +245,7 @@ function timelineLanes({ data, sourceFilter, shared, entityNames, laneBy, plotli
 
   const lanes = ((): { key: string; label: string; events: TimelineEventDto[] }[] => {
     if (laneBy === 'none') return []
-    const ordered = data.groups.flatMap((g) => g.events).filter(matchesFilters)
+    const ordered = displayEvents.filter(matchesFilters)
     const byKey = new Map<string, TimelineEventDto[]>()
     const ungrouped: TimelineEventDto[] = []
     for (const event of ordered) {
@@ -318,12 +318,14 @@ function timelineNavigation({ data, setAnchorDate, groupRefs, setHighlightedKey,
 }
 
 export function timelinePresentation(state: TimelineReadyState) {
+  const displayEvents = timelineDisplayEvents(state.data, state.readingOrder)
   return {
+    displayEvents,
     ...state,
     ...timelineMutations(state),
-    ...timelineEventSpans(state),
+    ...timelineEventSpans(state, displayEvents),
     ...timelineEntityChips(state),
-    ...timelineLanes(state),
+    ...timelineLanes(state, displayEvents),
     ...timelineNavigation(state)
   }
 }

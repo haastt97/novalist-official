@@ -81,10 +81,46 @@ public sealed class ExportAssetStagingTests
         var staging = new ExportAssetStaging(files, 3, 1);
         var staged = await staging.MaterializeAsync(source);
 
-        using (new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (var holder = new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
             staging.Dispose();
+            Assert.Equal(1, holder.ReadByte());
+        }
 
-        Assert.True(File.Exists(staged));
+        // Unix permits unlinking a file while its open handle remains readable.
+        if (OperatingSystem.IsWindows())
+            Assert.True(File.Exists(staged));
+        else
+            Assert.False(File.Exists(staged));
+    }
+
+    [Fact]
+    public async Task AReadOnlyStagingDirectoryDoesNotFailUnixExports()
+    {
+        // On Unix, holding a handle open does not prevent directory cleanup.
+        // Exercise the retry and give-up path with a private read-only directory.
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
+        using var temp = new TempDir();
+        var files = Substitute.For<IFileService>();
+        var source = temp.Combine("read-only.png");
+        files.ExistsAsync(source).Returns(true);
+        files.ReadBytesAsync(source).Returns([1]);
+        using var staging = new ExportAssetStaging(files, 2, 1);
+        var staged = await staging.MaterializeAsync(source);
+        var directory = Path.GetDirectoryName(staged)!;
+        var mode = File.GetUnixFileMode(directory);
+        try
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            staging.Dispose();
+            Assert.True(File.Exists(staged));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) File.SetUnixFileMode(directory, mode);
+        }
+        staging.Dispose();
+        Assert.False(File.Exists(staged));
     }
 
     [Fact]

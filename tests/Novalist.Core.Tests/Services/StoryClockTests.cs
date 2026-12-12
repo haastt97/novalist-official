@@ -25,6 +25,103 @@ public class StoryClockTests
             });
 
     [Fact]
+    public void MidnightIsDifferentFromAnUnspecifiedTime()
+    {
+        var times = StoryClock.Resolve([
+            At("s1", "2040-01-01 00:00"),
+            After("s2", 1, StoryTimeUnit.Hours),
+            After("s3", -1, StoryTimeUnit.Hours),
+            At("s4", "2040-01-01")
+        ]);
+        Assert.Equal("2040-01-01 00:00", times[0].Iso);
+        Assert.Equal("2040-01-01 00:00", times[2].StartLabel);
+        Assert.Equal("2040-01-01", times[3].StartLabel);
+        Assert.True(times[2].Start!.Value.IsBefore(times[1].Start!.Value));
+        Assert.False(times[3].Start!.Value.IsBefore(times[1].Start!.Value));
+    }
+
+    [Fact]
+    public void CustomOffsetsFollowManuscriptOrderAndPreserveTheScenesOwnRange()
+    {
+        var opener = new ChapterData { Guid = "first", Order = 1, Act = "Voyage" };
+        var next = new ChapterData { Guid = "next", Order = 2 };
+        var book = new BookData
+        {
+            Calendar = new InWorldCalendar { Type = InWorldCalendarType.Custom, DaysPerMonth = [30, 40] },
+            Chapters = [next, opener],
+            Acts = [new ActData { Name = "Voyage", DateRange = new() { Start = "0.1.1", StartTime = "00:20" } }]
+        };
+        var anchor = new SceneData { Id = "anchor" };
+        var earlier = new SceneData
+        {
+            Id = "before", Order = 1, RelativeTime = new() { Amount = -1, Unit = StoryTimeUnit.Hours },
+            DateRange = new() { Note = "Dusk", End = "0.1.2" }
+        };
+        var later = new SceneData { Id = "after", Order = 3, RelativeTime = new() { Amount = 2 } };
+        var archived = new SceneData { Id = "archived", Order = 2, Date = "100.1.1", ArchivedAt = DateTime.UtcNow };
+        var manifest = new ScenesManifest
+        {
+            Chapters = { ["first"] = [anchor], ["next"] = [later, archived, earlier] }
+        };
+
+        var times = StoryClock.InReadingOrder(book, manifest).Select(row => row.Time).ToList();
+        Assert.Equal(["anchor", "before", "after"], times.Select(t => t.SceneId));
+        Assert.Equal("-1.2.40 23:20 - 0.1.2", times[1].Display);
+        Assert.Null(times[1].Iso);
+        Assert.Equal("0.1.1 01:20", times[2].Display);
+        Assert.Equal("Dusk", StoryClock.RangeFor(book, manifest, next, earlier)!.Note);
+        Assert.Equal("0.1.1", StoryClock.RangeFor(book, manifest, opener, anchor)!.Start);
+        Assert.Equal("", earlier.DateRange.Start);
+    }
+
+    [Theory]
+    [InlineData("1.2.1")]
+    [InlineData("9223372036854775808.1.1")]
+    public void InvalidCustomDatesDoNotInventGregorianAnchors(string date)
+    {
+        var book = new BookData { Calendar = new() { Type = InWorldCalendarType.Custom, DaysPerMonth = [30] } };
+        var clock = new StoryClock(book);
+        var time = clock.ResolveNext(new ChapterData(), new SceneData { Date = date });
+        Assert.Null(time.Start);
+        Assert.Equal(date, time.Display);
+    }
+
+    [Theory]
+    [InlineData("0001-01-01", -1)]
+    [InlineData("9999-12-31", 1)]
+    [InlineData("2040-01-01", int.MaxValue)]
+    public void OffsetsOutsideGregorianBoundsStayUnplaced(string anchor, int weeks)
+    {
+        var times = StoryClock.Resolve([At("anchor", anchor), After("out", weeks, StoryTimeUnit.Weeks)]);
+        Assert.Null(times[1].Start);
+        Assert.False(times[1].Derived);
+    }
+
+    [Fact]
+    public void RangeStartRollsForwardThroughMidnightAndAnchorChangesRecomputeWithoutWritingDates()
+    {
+        var range = new StoryDateRange { Start = "2040-02-28", StartTime = "23:30", End = "2040-03-02" };
+        var anchor = new SceneData { DateRange = range };
+        var relative = After("relative", 1, StoryTimeUnit.Hours);
+        var scenes = new[] { (new ChapterData(), anchor), relative };
+        Assert.Equal("2040-02-29 00:30", StoryClock.Resolve(scenes)[1].Iso);
+        range.Start = "2040-03-01";
+        Assert.Equal("2040-03-02 00:30", StoryClock.Resolve(scenes)[1].Iso);
+        Assert.Null(relative.Item2.DateRange);
+    }
+
+    [Fact]
+    public void ExplicitUnparseableDateIsNeverReplacedByAnOffset()
+    {
+        var relative = After("s2", 1, StoryTimeUnit.Days);
+        relative.Item2.Date = "After the storms";
+        var scene = StoryClock.Resolve([At("s1", "2040-01-01"), relative])[1];
+        Assert.Equal("After the storms", scene.Display);
+        Assert.Null(scene.Iso);
+        Assert.False(scene.Derived);
+    }
+
+    [Fact]
     public void ARelativeSceneIsPlacedAfterTheOneBeforeIt()
     {
         var resolved = StoryClock.Resolve([

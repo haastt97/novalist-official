@@ -113,7 +113,7 @@ export function TimelineEventGroups({ data, laneBy, readingOrder, highlightedKey
   </>
 }
 
-export function TimelineComparison({ laneBy, lanes, setPending, openLinkedChapter, readingOrder, data, matchesFilters, t }: { laneBy: TimelineViewState['laneBy']; lanes: TimelineViewState['lanes']; setPending: TimelineViewState['setPending']; openLinkedChapter: TimelineViewState['openLinkedChapter']; readingOrder: TimelineViewState['readingOrder']; data: TimelineViewState['data']; matchesFilters: TimelineViewState['matchesFilters']; t: TimelineViewState['t'] }): React.JSX.Element {
+export function TimelineComparison({ laneBy, lanes, setPending, openLinkedChapter, readingOrder, displayEvents, matchesFilters, t }: { laneBy: TimelineViewState['laneBy']; lanes: TimelineViewState['lanes']; setPending: TimelineViewState['setPending']; openLinkedChapter: TimelineViewState['openLinkedChapter']; readingOrder: TimelineViewState['readingOrder']; displayEvents: TimelineViewState['displayEvents']; matchesFilters: TimelineViewState['matchesFilters']; t: TimelineViewState['t'] }): React.JSX.Element {
   return <>
       {laneBy !== 'none' && (
         <div className="timeline-lanes">
@@ -146,11 +146,7 @@ export function TimelineComparison({ laneBy, lanes, setPending, openLinkedChapte
       )}
       {readingOrder && laneBy === 'none' && (
         <div className="timeline-reading">
-          {data.groups
-            .flatMap((g) => g.events)
-            .filter(matchesFilters)
-            .filter((event) => event.readingIndex > 0)
-            .sort((a, b) => a.readingIndex - b.readingIndex)
+          {displayEvents.filter(matchesFilters)
             .map((event) => (
               <button
                 key={event.id}

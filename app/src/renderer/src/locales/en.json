@@ -3670,6 +3670,10 @@
     }
   },
   "stateOverride": {
+    "keepNote": "Clear the note before unchecking this box, or remove the entire restatement.",
+    "character": "Mark the point where this character leaves the story. Use chapter overrides to change their profile.",
+    "clearFirst": "Select the whole chapter before switching chapters in a shared session.",
+    "unresolved": "Choose again —",
     "title": "How this changes through the story",
     "intro": "Restate this entry at a point in the story - a city razed in act two, an artefact that changes hands, a faction that falls. Anything you leave blank keeps reading from the entry itself. The Codex and the hover card show the restated version when you are reading that part of the book.",
     "wholeChapter": "The whole chapter",

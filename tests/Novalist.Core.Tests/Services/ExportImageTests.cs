@@ -88,6 +88,17 @@ public class ExportImageTests : IDisposable
         Assert.Contains("https://example.invalid/a.png", compiled[0].Scenes[0].HtmlContent);
     }
 
+    [Theory]
+    [InlineData(@"\\server\share\map.png")]
+    [InlineData(@"C:\art\map.png")]
+    [InlineData("C:/art/map.png")]
+    public async Task WindowsImagePathsStayAbsoluteOnOtherHosts(string path)
+    {
+        var compiled = await new ExportService(_project).CompileChaptersAsync(
+            Setup(ExportFormat.LaTeX, $"<p><img src=\"{path}\" alt=\"\"></p>"));
+        Assert.Contains($"src=\"{path}\"", compiled[0].Scenes[0].HtmlContent);
+    }
+
     [Fact]
     public void TheParserSeesAnImageAsItsOwnBlock()
     {

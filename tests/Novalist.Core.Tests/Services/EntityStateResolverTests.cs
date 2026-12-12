@@ -1,3 +1,4 @@
+using NSubstitute;
 using Novalist.Core.Models;
 using Novalist.Core.Services;
 using Xunit;
@@ -18,6 +19,54 @@ public class EntityStateResolverTests
         string? act = null, string? chapterGuid = null,
         string? chapterTitle = null, string? sceneTitle = null)
         => EntityStateResolver.Resolve(overrides, act, chapterGuid, chapterTitle, sceneTitle);
+
+    [Fact]
+    public void StableReferencesAreBookWideButLegacyTitlesAreUniqueOnlyWithinOneChapter()
+    {
+        var projects = Substitute.For<IProjectService>();
+        var opening = new ChapterData { Title = "Opening" };
+        var later = new ChapterData { Title = "Later" };
+        var repeated = new ChapterData { Title = "LATER" };
+        projects.ActiveBook.Returns(new BookData { Chapters = [opening, later, repeated] });
+        var target = new SceneData { ChapterGuid = later.Guid, Title = "Leave" };
+        var deletedId = Guid.NewGuid().ToString();
+        var archived = new SceneData { Title = "Old", ArchivedAt = DateTime.UtcNow };
+        var duplicateId = Guid.NewGuid().ToString();
+        projects.ScenesManifest.Returns(new ScenesManifest { Chapters = new()
+        {
+            [opening.Guid] = [new() { Title = "Leave" }, new() { Title = "LEAVE" }, new() { Title = "Unique" }, archived],
+            [later.Guid] = [target, new() { Title = deletedId }],
+            [repeated.Guid] = [new() { Id = duplicateId }, new() { Id = duplicateId }]
+        } });
+        var scopes = new EntityStateScopes(projects);
+
+        Assert.Null(scopes.Chapter(null));
+        Assert.Null(scopes.Chapter("Later"));
+        Assert.Equal(opening, scopes.Chapter("opening"));
+        Assert.Null(scopes.Scene(opening.Guid, null));
+        Assert.Null(scopes.Scene(opening.Guid, "Leave"));
+        Assert.Null(scopes.Scene(opening.Guid, archived.Id));
+        Assert.Null(scopes.Scene(repeated.Guid, duplicateId));
+        Assert.Null(scopes.Scene(later.Guid, deletedId));
+        Assert.Equal(target, scopes.Scene(later.Guid, "leave"));
+        Assert.Equal(target, scopes.Scene(opening.Guid, target.Id));
+
+        var states = new EntityStateOverride[]
+        {
+            new() { Chapter = "Later", Name = "Ambiguous" },
+            new() { Chapter = opening.Guid, Scene = target.Id, Name = "Moved" },
+            new() { Chapter = later.Guid, Name = "Chapter" }
+        };
+        var resolved = EntityStateResolver.Resolve(states, null, later.Guid, later.Title, target.Title, scopes);
+        Assert.Equal("Moved", resolved.Name);
+        Assert.Equal("Ch: Later - Sc: Leave", resolved.ScopeLabel);
+        Assert.False(EntityStateResolver.Resolve(states, null, null, "Later", null, scopes).IsOverridden);
+        Assert.Equal("Legacy", EntityStateResolver.Resolve(
+            [new() { Chapter = opening.Guid, Scene = "Unique", Name = "Legacy" }], null,
+            "", "Opening", "Unique", scopes).Name);
+        Assert.Equal("Chapter", EntityStateResolver.Resolve(states, null, later.Guid, later.Title, null, scopes).Name);
+        Assert.False(EntityStateResolver.Resolve(states, null, repeated.Guid, repeated.Title, null, scopes).IsOverridden);
+    }
 
     [Fact]
     public void AnEntryWithNoOverridesReadsAsItself()

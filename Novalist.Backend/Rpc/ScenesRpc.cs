@@ -63,13 +63,16 @@ public sealed partial class ScenesRpc
     public SceneMetaDto GetMeta(string chapterGuid, string sceneId)
     {
         var (chapter, scene) = _workspace.ResolveScene(chapterGuid, sceneId);
-        var storyDate = SceneStoryDate.Resolve(chapter, scene);
+        var projects = _workspace.Projects;
+        var range = StoryClock.RangeFor(projects.ActiveBook!, projects.ScenesManifest, chapter, scene);
+        var storyDate = StoryDateFormatter.Format(null, range);
         var result = new SceneMetaDto(
             scene.Id,
             scene.Synopsis,
             scene.Notes,
             storyDate,
-            StoryDateFormatter.ExtractLeadingDate(storyDate),
+            projects.ActiveBook!.Calendar?.Type == InWorldCalendarType.Custom
+                ? null : StoryDateFormatter.ExtractLeadingDate(storyDate),
             scene.Cast?.ToArray() ?? [],
             scene.FocusEntityId,
             scene.NarrativeMode,

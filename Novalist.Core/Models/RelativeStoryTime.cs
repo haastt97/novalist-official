@@ -38,13 +38,13 @@ public sealed class RelativeStoryTime
 
     /// <summary>How long this converts to, in minutes.</summary>
     [JsonIgnore]
-    public int TotalMinutes => Unit switch
+    public long TotalMinutes => Unit switch
     {
         StoryTimeUnit.Minutes => Amount,
-        StoryTimeUnit.Hours => Amount * 60,
-        StoryTimeUnit.Days => Amount * 60 * 24,
+        StoryTimeUnit.Hours => Amount * 60L,
+        StoryTimeUnit.Days => Amount * 60L * 24,
         // Weeks is the last arm rather than a case with an unreachable default
         // after it: the enum is exhaustive and a dead branch cannot be tested.
-        _ => Amount * 60 * 24 * 7
+        _ => Amount * 60L * 24 * 7
     };
 }

@@ -14,7 +14,25 @@ public sealed record ResolvedSceneTime(
     /// <summary>True when this came from a relative offset rather than a date
     /// the writer typed. The UI shows the two differently: one is a statement,
     /// the other is arithmetic.</summary>
-    bool Derived);
+    bool Derived)
+{
+    public StoryDateRange? Range { get; init; }
+    public StoryMoment? Start { get; init; }
+
+    /// <summary>The start only, including an explicit or derived time even at midnight.</summary>
+    public string StartLabel => Start?.Time is { } time && !string.IsNullOrWhiteSpace(Range?.StartTime)
+        ? FormattableString.Invariant($"{Range.Start} {time:HH:mm}") : Range?.Start ?? string.Empty;
+}
+
+/// <summary>A day in this book's calendar. Unspecified time does not imply midnight.</summary>
+public readonly record struct StoryMoment(long Day, TimeOnly? Time)
+{
+    public static StoryMoment FromGregorian(DateTime date, bool explicitTime = false) =>
+        new(DateOnly.FromDateTime(date).DayNumber,
+            explicitTime || date.TimeOfDay != TimeSpan.Zero ? TimeOnly.FromDateTime(date) : null);
+
+    public bool IsBefore(StoryMoment other) => Day < other.Day || Day == other.Day && Time < other.Time;
+}
 
 /// <summary>
 /// Turns "the next morning" into a date.
@@ -31,61 +49,106 @@ public sealed record ResolvedSceneTime(
 /// first date arrives in chapter nine has eight chapters with no answer and
 /// pretending otherwise would put them all on the wrong day.
 /// </summary>
-public static class StoryClock
+public sealed class StoryClock(BookData? book = null)
 {
-    /// <summary>
-    /// Resolves every scene in reading order.
-    /// </summary>
-    /// <param name="scenes">
-    /// The scenes in reading order, each with the chapter it belongs to so a
-    /// chapter-level date can anchor the ones inside it.
-    /// </param>
+    private readonly InWorldCalendar? custom = book?.Calendar is { Type: InWorldCalendarType.Custom } calendar
+        ? calendar : null;
+    private readonly InWorldCalendarService calendars = new();
+    private StoryMoment? anchor;
+    private string anchorDate = string.Empty;
+
     public static IReadOnlyList<ResolvedSceneTime> Resolve(
         IEnumerable<(ChapterData Chapter, SceneData Scene)> scenes)
     {
-        var results = new List<ResolvedSceneTime>();
-        DateTime? clock = null;
+        var clock = new StoryClock();
+        return [.. scenes.Select(s => clock.ResolveNext(s.Chapter, s.Scene))];
+    }
 
-        foreach (var (chapter, scene) in scenes)
+    /// <summary>Read live scenes in manuscript order, including those without a date.</summary>
+    public static IEnumerable<(ChapterData Chapter, SceneData Scene, ResolvedSceneTime Time)> InReadingOrder(
+        BookData book, ScenesManifest? manifest)
+    {
+        var clock = new StoryClock(book);
+        foreach (var chapter in book.Chapters.OrderBy(c => c.Order))
         {
-            var written = SceneStoryDate.Resolve(chapter, scene);
+            var scenes = manifest?.Chapters.GetValueOrDefault(chapter.Guid) ?? [];
+            foreach (var scene in scenes.Where(s => s.ArchivedAt == null).OrderBy(s => s.Order))
+                yield return (chapter, scene, clock.ResolveNext(chapter, scene));
+        }
+    }
 
-            // A date on the scene itself always wins and re-anchors the clock -
-            // relative time is for the gaps, never an override.
-            var own = FirstParsable(scene.DateRange?.Start, scene.Date);
-            if (own != null)
-            {
-                clock = own;
-                results.Add(new ResolvedSceneTime(scene.Id, written, Iso(own.Value), false));
-                continue;
-            }
+    /// <summary>Only relative scenes need to walk the preceding manuscript.</summary>
+    public static StoryDateRange? RangeFor(BookData book, ScenesManifest? manifest, ChapterData chapter, SceneData scene)
+    {
+        if (scene.RelativeTime is { Amount: not 0 } && scene.ArchivedAt == null)
+            return InReadingOrder(book, manifest).First(row => row.Scene == scene).Time.Range;
+        return StoryDateResolver.Resolve(scene, chapter, book.Acts);
+    }
 
-            // Then the scene's own offset, which beats a date inherited from the
-            // chapter: the chapter date says when the chapter starts, and a
-            // scene saying "one day later" is the more specific statement.
-            if (scene.RelativeTime is { } offset && clock != null)
-            {
-                clock = clock.Value.AddMinutes(offset.TotalMinutes);
-                results.Add(new ResolvedSceneTime(scene.Id, Iso(clock.Value), Iso(clock.Value), true));
-                continue;
-            }
-
-            // Failing both, the chapter's date - which is what a scene with
-            // nothing of its own has always shown.
-            var inherited = FirstParsable(chapter.DateRange?.Start, chapter.Date);
-            if (inherited != null)
-            {
-                clock = inherited;
-                results.Add(new ResolvedSceneTime(scene.Id, written, Iso(inherited.Value), false));
-                continue;
-            }
-
-            // Either no statement at all, or a relative one with nothing to be
-            // relative to yet. Whatever was written stands, unanchored.
-            results.Add(new ResolvedSceneTime(scene.Id, written, null, false));
+    /// <summary>Call once per non-archived scene, in reading order, with a fresh clock per pass.</summary>
+    public ResolvedSceneTime ResolveNext(ChapterData chapter, SceneData scene)
+    {
+        var range = StoryDateResolver.Resolve(scene, chapter, book?.Acts);
+        var derived = false;
+        if (anchor is { } previous && scene.RelativeTime is { Amount: not 0 } offset
+            && string.IsNullOrWhiteSpace(scene.DateRange?.Start) && string.IsNullOrWhiteSpace(scene.Date))
+        {
+            // Relative timing takes precedence over an inherited range. Only the
+            // scene's own notes/end may follow it. Never edit a stored range.
+            range = Shift(previous, offset, scene.DateRange);
+            derived = range != null;
         }
 
-        return results;
+        var start = ParseStart(range);
+        if (start is { } moment)
+        {
+            anchor = moment;
+            anchorDate = range!.Start;
+        }
+        var display = range == null ? string.Empty : StoryDateFormatter.FormatRange(range);
+        string? iso = custom == null && start is { } point
+            ? Iso(point)
+            : null;
+        return new ResolvedSceneTime(scene.Id, display, iso, derived) { Range = range, Start = start };
+    }
+
+    private StoryMoment? ParseStart(StoryDateRange? range)
+    {
+        if (string.IsNullOrWhiteSpace(range?.Start)) return null;
+        StoryMoment start;
+        if (custom != null)
+        {
+            if (calendars.Parse(range.Start, custom) is not { } day) return null;
+            start = new StoryMoment(day, null);
+        }
+        else
+        {
+            if (TimelineDependencies.Parse(range.Start) is not { } date) return null;
+            start = StoryMoment.FromGregorian(date, range.Start.Contains(':'));
+        }
+        return TimeOnly.TryParse(range.StartTime, CultureInfo.InvariantCulture, out var time)
+            ? start with { Time = time } : start;
+    }
+
+    private StoryDateRange? Shift(StoryMoment previous, RelativeStoryTime offset, StoryDateRange? own)
+    {
+        const int minutesPerDay = 24 * 60;
+        var minutes = (previous.Time?.Ticks ?? 0) / TimeSpan.TicksPerMinute + offset.TotalMinutes;
+        var (days, minute) = Math.DivRem(minutes, minutesPerDay);
+        if (minute < 0) { days--; minute += minutesPerDay; }
+        var target = (Int128)previous.Day + days;
+        if (target < long.MinValue || target > long.MaxValue) return null;
+        var range = own?.Clone() ?? new StoryDateRange();
+        if (custom != null)
+            range.Start = calendars.AddDays(anchorDate, days, custom);
+        else
+        {
+            if (target < 0 || target > DateOnly.MaxValue.DayNumber) return null;
+            range.Start = DateOnly.FromDayNumber((int)target).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        var timed = previous.Time != null || minute != 0 || offset.Unit is StoryTimeUnit.Minutes or StoryTimeUnit.Hours;
+        range.StartTime = timed ? FormattableString.Invariant($"{minute / 60:00}:{minute % 60:00}") : string.Empty;
+        return range;
     }
 
     /// <summary>
@@ -97,7 +160,7 @@ public static class StoryClock
     {
         if (offset == null || offset.Amount == 0) return string.Empty;
 
-        var amount = Math.Abs(offset.Amount);
+        var amount = Math.Abs((long)offset.Amount);
         var unit = offset.Unit switch
         {
             StoryTimeUnit.Minutes => amount == 1 ? "minute" : "minutes",
@@ -110,23 +173,9 @@ public static class StoryClock
             : $"{amount} {unit} earlier";
     }
 
-    /// <summary>The first of these that parses as a date, or null.</summary>
-    private static DateTime? FirstParsable(params string?[] candidates)
+    private static string Iso(StoryMoment point)
     {
-        foreach (var candidate in candidates)
-        {
-            if (string.IsNullOrWhiteSpace(candidate)) continue;
-            if (DateTime.TryParse(
-                    candidate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-                return parsed;
-        }
-        return null;
+        var date = DateOnly.FromDayNumber((int)point.Day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return point.Time is { } time ? FormattableString.Invariant($"{date} {time:HH:mm}") : date;
     }
-
-    private static string Iso(DateTime value)
-        // Time only where there is one: a scene two hours after another has a
-        // time, a scene two days after one does not need to claim midnight.
-        => value.TimeOfDay == TimeSpan.Zero
-            ? value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 }

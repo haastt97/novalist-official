@@ -108,7 +108,7 @@ Every rule is deterministic and offline. No model is asked, and nothing is guess
 
 Each rule has a tick beside it. Turning one off is remembered **with the project**, because a rule that is noise in a time-travel novel is exactly what somebody else needs. Click a finding to open the scene it is about.
 
-Dates Novalist cannot read are skipped rather than guessed at: an in-world calendar date is not a contradiction.
+Continuity uses the resolved story date, including relative time. If a scene follows 10 May by two days and the next scene takes place on 11 May, the report flags the jump from 12 May to 11 May. Mark a deliberate jump with a narrative mode. Novalist skips dates it cannot compare.
 
 ## Where to go next
 

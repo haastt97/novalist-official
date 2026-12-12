@@ -18,6 +18,8 @@
     <Compile Remove="LoopbackSignIn.cs" Condition="'$(EnableLoopbackSignIn)' != 'true'" />
     <PackageReference Include="Duende.IdentityModel.OidcClient" Version="7.1.1" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />
+    <!-- IdentityModel.Tokens otherwise resolves the affected 10.0.2 package (GHSA-jhxf-6qff-p2jg). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.13" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="10.0.13" />
     <PackageReference Include="NSec.Cryptography" Version="26.4.0" />

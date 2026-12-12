@@ -39,28 +39,37 @@ public static class EntityStateResolver
         string? act,
         string? chapterGuid,
         string? chapterTitle,
-        string? sceneTitle)
+        string? sceneTitle,
+        EntityStateScopes? scopes = null,
+        string? sceneId = null)
     {
         var applicable = overrides.Where(o => o.HasValues).ToList();
         if (applicable.Count == 0) return None();
 
-        bool ChapterMatches(EntityStateOverride o) =>
-            (!string.IsNullOrWhiteSpace(chapterGuid)
+        var chapterKey = string.IsNullOrWhiteSpace(chapterGuid) ? chapterTitle : chapterGuid;
+        var chapter = scopes?.Chapter(chapterKey);
+        bool ChapterMatches(EntityStateOverride o) => chapter != null
+            ? scopes!.Chapter(o.Chapter)?.Guid == chapter.Guid
+            : (!string.IsNullOrWhiteSpace(chapterGuid)
              && string.Equals(o.Chapter, chapterGuid, StringComparison.OrdinalIgnoreCase))
-            || (!string.IsNullOrWhiteSpace(chapterTitle)
+            || (scopes == null && !string.IsNullOrWhiteSpace(chapterTitle)
                 && string.Equals(o.Chapter, chapterTitle, StringComparison.OrdinalIgnoreCase));
 
         // Scene first: the narrowest thing the writer can say.
-        var match = applicable.FirstOrDefault(o =>
-            ChapterMatches(o)
-            && !string.IsNullOrWhiteSpace(o.Scene)
-            && string.Equals(o.Scene, sceneTitle, StringComparison.OrdinalIgnoreCase));
+        // Older callers supply only a title. A repeated title cannot identify
+        // the current scene, even when the saved reference is an ID.
+        var current = string.IsNullOrWhiteSpace(sceneId) ? scopes?.ByTitle(chapterKey, sceneTitle)?.Id : sceneId;
+        var match = applicable.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o.Scene)
+            && (scopes == null
+                ? ChapterMatches(o) && string.Equals(o.Scene, sceneTitle, StringComparison.OrdinalIgnoreCase)
+                : current != null && scopes.Scene(o.Chapter, o.Scene)?.Id == current));
 
         match ??= applicable.FirstOrDefault(o =>
             ChapterMatches(o) && string.IsNullOrWhiteSpace(o.Scene));
 
         match ??= applicable.FirstOrDefault(o =>
             !string.IsNullOrWhiteSpace(o.Act)
+            && string.IsNullOrWhiteSpace(o.Scene)
             && string.IsNullOrWhiteSpace(o.Chapter)
             && string.Equals(o.Act, act, StringComparison.OrdinalIgnoreCase));
 
@@ -71,7 +80,7 @@ public static class EntityStateResolver
             match.Description,
             match.Fields ?? new Dictionary<string, string>(),
             match.Note,
-            ScopeLabelFor(match, chapterTitle));
+            ScopeLabelFor(match, chapter?.Title ?? chapterTitle, scopes?.Scene(match.Chapter, match.Scene)?.Title));
     }
 
     private static ResolvedEntityState None()
@@ -82,7 +91,7 @@ public static class EntityStateResolver
     /// preferring the chapter title the caller passed over the (often GUID)
     /// key stored on the override.
     /// </summary>
-    internal static string ScopeLabelFor(EntityStateOverride match, string? chapterTitle)
+    internal static string ScopeLabelFor(EntityStateOverride match, string? chapterTitle, string? sceneTitle = null)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(match.Act) && string.IsNullOrWhiteSpace(match.Chapter))
@@ -94,7 +103,7 @@ public static class EntityStateResolver
             parts.Add($"Ch: {chapter}");
         }
 
-        if (!string.IsNullOrWhiteSpace(match.Scene)) parts.Add($"Sc: {match.Scene}");
+        if (!string.IsNullOrWhiteSpace(match.Scene)) parts.Add($"Sc: {sceneTitle ?? match.Scene}");
 
         // Every override is scoped to something, so an empty label would make
         // IsOverridden lie.

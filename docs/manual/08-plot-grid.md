@@ -11,15 +11,15 @@ The **Plot Grid** is a spreadsheet-like view that shows every scene as a row and
 Open it from:
 
 - The **Plan** mode — click **Plot Grid**, under **Shape** in the mode panel.
-- The command palette (`Ctrl+Shift+P` â†’ "Plot Grid").
+- The command palette (`Ctrl+Shift+P` → "Plot Grid").
 - The hotkey `Ctrl+8` (macOS uses Cmd; see [Hotkeys](26-hotkeys.md)).
 
 The grid fills the main area.
 
 ## Anatomy of the grid
 
-- **Rows** — one per plotline in the active book. Each row header shows the plotline's **color swatch** and **name**.
-- **Columns** — one per scene, in story order. The column header shows the scene title; hover it to see the full `Chapter - Scene` label, and click it to open that scene in the editor.
+- **Rows** — one per scene, in manuscript order. Each row shows the scene title and its chapter. Click the scene title to open it in the editor.
+- **Columns** — one per plotline. Each column header shows the plotline’s colour and name.
 - **Cells** — click a cell to toggle whether that scene belongs to that plotline. Assigned cells have a colored edge and show their note or linked resolution steps. **Right-click an assigned cell** to attach a short **note** — what this scene actually does for that thread ("sets up the betrayal", "pays off the ring"). The note is readable directly in the cell. Submit an empty note to clear it.
 
 Because assigned cells carry the plotline color, it is visually obvious which threads are dense and which are sparse.

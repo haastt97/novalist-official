@@ -18,7 +18,7 @@
   font-size: var(--nl-font-ui);
   line-height: 1.5;
   overflow-wrap: anywhere;
-  box-shadow: 0 6px 24px #0002;
+  box-shadow: var(--nl-elevation-md);
 }
 
 .world-history-toggle, .world-history .wh-row, .world-history .wh-confirm {

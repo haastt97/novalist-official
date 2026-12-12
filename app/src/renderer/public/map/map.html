@@ -403,6 +403,22 @@ body.mode-view .nv-image { pointer-events: none; }
     100% { filter: drop-shadow(0 0 0 var(--accent)); }
 }
 .nv-pin-host.nv-pin-flash .nv-pin-marker { animation: nv-pin-flash 1.4s ease-out 2; }
+.nv-pin-history {
+    position: absolute;
+    left: 50%; top: 100%;
+    transform: translateX(-50%);
+    margin-top: var(--nl-space-tighter);
+    padding: var(--nl-space-tightest) var(--nl-space-sm);
+    max-width: var(--nl-field-width-sm);
+    width: max-content;
+    overflow-wrap: anywhere;
+    font-size: var(--nl-font-caption);
+    font-weight: 600;
+    background: var(--nl-accent);
+    color: var(--nl-accent-ink);
+    border-radius: var(--nl-radius-sm);
+    pointer-events: none;
+}
 .nv-pin-label {
     position: absolute;
     left: 50%; bottom: 100%;

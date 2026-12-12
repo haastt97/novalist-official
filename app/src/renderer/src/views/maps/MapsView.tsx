@@ -8,6 +8,7 @@ import './map.css'
 import { useMapViewModel, type MapsViewState } from './mapViewModel'
 import { type MapScope } from './mapViewTypes'
 import { MapCanvas } from './MapCanvas'
+import { WorldHistoryTool } from '../timeline/WorldHistoryPanel'
 import { useProjectStore } from '../../stores/projectStore'
 import { dismissOnAndroidBack } from '../../mobile/backEvents'
 
@@ -28,6 +29,7 @@ function MapsViewInner({ scope }: { scope: MapScope }): React.JSX.Element {
   const { setCreating, t, activeId, generating, generateTerrain, exporting, exportImage, exportScale, setExportScale, maps, setActiveId, editMode, hasMap, is3D, setEditMode, getWin, toggle3D, selectTool, selection, setRenaming, setConfirmingDelete, activeTool, buildingScale, mapModel, onAddImage, onSplinePreset, onTerrain, onBuilding, onBuildingScale, setMeasured, setScaleOpen, measured, iframeRef, loading3D, peek, setPeek, selectedNodeId, expanded, isolated, onSelectNode, onToggleExpand, onAddLayer, onAddChild, onDeleteNode, onRenameNode, onToggleHidden, onToggleLocked, onMoveNode, onMoveToRoot, onSetOpacity, onSetNodeZoom, onSetFloorMode, onSetActiveFloor, onSetElementZoom, onToggleIsolate, creating, onCreateMap, renaming, onRenameMap, confirmingDelete, activeMap, onDeleteMap, imagePicker, setImagePicker, placeImage, scaleOpen } = useMapViewModel(scope)
   return (
     <div className="mapsview">
+      <WorldHistoryTool map={mapModel} getWin={getWin} />
       <MapToolbar setCreating={setCreating} t={t} activeId={activeId} generating={generating} generateTerrain={generateTerrain} exporting={exporting} exportImage={exportImage} exportScale={exportScale} setExportScale={setExportScale} maps={maps} setActiveId={setActiveId} editMode={editMode} hasMap={hasMap} is3D={is3D} loading3D={loading3D} setEditMode={setEditMode} getWin={getWin} toggle3D={toggle3D} selectTool={selectTool} selection={selection} setRenaming={setRenaming} setConfirmingDelete={setConfirmingDelete} />
 
       {maps.length === 0 ? (

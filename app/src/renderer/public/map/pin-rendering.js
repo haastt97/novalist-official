@@ -1,8 +1,22 @@
+import { filterHistoryLayers } from './map-layers.js';
 import { mapState } from './map-state.js';
 import { handleMapPlacement } from './map-placement.js';
 import { sendMessage } from './map-messages.js';
 import { selectPin } from './label-editing.js';
 import { showSimpleContextMenu } from './map-context-menu.js';
+
+// History belongs to the preview only. Keep it outside the serialized map,
+// including during pan, redraw, layer changes and automatic map saves.
+let historyLabels = new Map();
+function updateHistory(host) {
+    host.querySelector('.nv-pin-history')?.remove();
+    const text = historyLabels.get(host.dataset.pinId);
+    if (!text) return;
+    const badge = document.createElement('div');
+    badge.className = 'nv-pin-history';
+    badge.textContent = text;
+    host.appendChild(badge);
+}
 
 /**
  * The marker element for a pin: a shape when one was chosen, the dot otherwise.
@@ -54,6 +68,7 @@ export function renderPin(pin) {
         host.appendChild(lbl);
     }
     host.appendChild(buildPinMarker(pin));
+    updateHistory(host);
 
     host.addEventListener('mousedown', (e) => {
         if (handleMapPlacement(e)) return;
@@ -105,6 +120,11 @@ export function startPinDrag(ev, pin, host) {
 }
 
 export function initializePinRendering() {
+    window.setWorldHistory = (labels, hidden = []) => {
+        filterHistoryLayers(hidden);
+        historyLabels = new Map(labels);
+        mapState.pinOverlay.querySelectorAll('.nv-pin-host').forEach(updateHistory);
+    };
     mapState.PIN_ICONS = {
         city: 'M3 21V9l5-3 5 3v12M13 21V13l4-2 4 2v8M6 13h2M6 17h2M16 16h2',
         town: 'M4 21V11l6-4 6 4v10M9 21v-5h4v5',

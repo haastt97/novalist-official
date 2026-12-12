@@ -18,7 +18,8 @@ export function useUnsavedGuard(
   id: string,
   label: string,
   dirty: boolean,
-  save: () => Promise<void>
+  save: () => Promise<void>,
+  requireDecision?: string
 ): void {
   const latest = useRef({ dirty, save })
   latest.current = { dirty, save }
@@ -32,11 +33,14 @@ export function useUnsavedGuard(
       save: () => latest.current.save()
     })
     const unregisterWrite = registerPendingWrite(async () => {
-      if (latest.current.dirty) await latest.current.save()
+      if (!latest.current.dirty) return
+      // A background flush must never make an explicit editorial decision.
+      if (requireDecision) throw new Error(requireDecision)
+      await latest.current.save()
     })
     return () => {
       unregisterWrite()
       clearUnsavedGuard(id)
     }
-  }, [id, label])
+  }, [id, label, requireDecision])
 }

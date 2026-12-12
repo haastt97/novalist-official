@@ -1,6 +1,7 @@
 import { mapState } from './map-state.js';
 import { findSpline, findSplineOwner } from './spline-geometry.js';
-import { findPinById, findLabelById, findBuilding, findBuildingOwner } from './building-editing.js';
+import { findPinById, findLabelById, findBuilding, findBuildingOwner, renderFloorAnnotations } from './building-editing.js';
+import { renderFloorSelectors } from './floor-plan-view.js';
 import { findShape, findShapeOwner } from './terrain-editing.js';
 import { render } from './map-document.js';
 import { sendMessage } from './map-messages.js';
@@ -27,13 +28,29 @@ export function findImageNode(imageId) {
     return found;
 }
 
+// A temporary scene filter is never part of the serialized map or undo history.
+let historyHidden = new Set();
+export function filterHistoryLayers(ids) {
+    const next = new Set(ids);
+    const changed = next.size !== historyHidden.size || ids.some(id => !historyHidden.has(id));
+    historyHidden = next;
+    if (!mapState.mapData || !mapState.world) return;
+    updateLayerVisibility();
+    // Floor annotations and controls live outside the layer cascade. Refresh them
+    // only when the filter changes, leaving ongoing label edits intact.
+    if (changed) {
+        renderFloorAnnotations();
+        renderFloorSelectors();
+    }
+}
+
 // Effective per-node state: visibility + opacity, cascaded from ancestors.
 // Returns Map<nodeId, { visible:bool, opacity:number, locked:bool }>.
 export function computeNodeState() {
     const state = new Map();
     function recurse(nodes, parentVisible, parentOpacity, parentLocked) {
         for (const n of nodes || []) {
-            let visible = parentVisible && !n.hidden;
+            let visible = parentVisible && !n.hidden && !historyHidden.has(n.id);
             if (n.minZoom != null && mapState.zoom < n.minZoom) visible = false;
             if (n.maxZoom != null && mapState.zoom > n.maxZoom) visible = false;
             const opacity = parentOpacity * (n.opacity ?? 1);

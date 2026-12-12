@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { cpSync } from 'node:fs'
+import { join } from 'node:path'
+import { mobileHost } from './mobileHarness'
 import { copiedText, dismissTour, launchApp, seedBook, type Harness } from './harness'
 
 async function chooseFolder(app: Harness, path: string): Promise<void> {
@@ -127,6 +130,74 @@ test('Backups connects Google Drive and opens a synced project by its cloud ID',
   } finally {
     await guest.close()
     await owner.close()
+  }
+})
+
+test('iPad opens the selected iCloud Drive project in a local working folder', async ({ page }) => {
+  const guest = await mobileHost(page, 'tablet', 'darwin')
+  try {
+    // Stage the downloaded copy in the tablet's private test root. The cloud
+    // contract is simulated, but the real backend must open the chosen folder.
+    await page.evaluate(async root => {
+      await window.novalistRpc.request('project/create', [root, 'Island novel', 'Book'])
+      await window.novalistRpc.request('project/createChapter', ['Harbour'])
+      await window.novalistStores.project.getState().closeProject()
+    }, guest.root)
+    const destination = join(guest.root, 'Island copy')
+    cpSync(join(guest.root, 'Island novel'), destination, { recursive: true })
+    await page.evaluate(() => {
+      const folder = 'Island novel (ad123456 Novalist Sync)'
+      const request = window.novalistRpc.request.bind(window.novalistRpc)
+      let joined = false
+      window.novalistRpc.request = async <T,>(
+        method: string, params?: unknown, options?: { signal?: AbortSignal }
+      ): Promise<T> => {
+        const args = Array.isArray(params) ? params : []
+        if (method === 'projectSync/cloudProviders')
+          return { googleAvailable: false, appleAvailable: true } as T
+        if (method === 'projectSync/cloudProjects') {
+          if (args[0] !== 'icloud-account' || args[1] !== null) throw new Error('Expected the device Apple Account')
+          return [{ id: folder, name: 'Island novel' }] as T
+        }
+        if (method === 'projectSync/join') {
+          if (args[0] !== 'icloud-account' || args[1] !== folder || args[2] !== null || args[4] !== null)
+            throw new Error('Expected the selected iCloud folder without pairing or Google credentials')
+          const project = await request('project/open', [args[3]], options)
+          joined = true
+          return { project, status: { mode: 'icloud-account', state: 'downloaded', folder: 'Island novel' } } as T
+        }
+        if (method === 'projectSync/status' && joined)
+          return { mode: 'icloud-account', state: 'ready', folder: 'Island novel' } as T
+        return request<T>(method, params, options)
+      }
+    })
+    await dismissTour(page)
+    await page.getByRole('button', { name: 'Project sync', exact: true }).click()
+    const panel = page.getByRole('dialog', { name: 'Project sync', exact: true })
+    await panel.getByLabel('Sync storage').selectOption({ label: 'iCloud Drive' })
+    await expect(panel.getByText('Novalist uses the Apple Account', { exact: false })).toBeVisible()
+    await panel.getByRole('button', { name: 'Find synced projects' }).click()
+    const open = panel.getByRole('button', { name: 'Open synced project' })
+    await expect(panel.getByLabel('Cloud project')).toBeVisible()
+    await expect(open).toBeDisabled()
+    await panel.getByLabel('Cloud project').selectOption({ label: 'Island novel' })
+    await panel.getByLabel('Local project folder name').fill('Island copy')
+    await open.click()
+    await expect(panel.getByRole('status')).toHaveText('Synced to this device.')
+    await expect(panel.getByText('Island novel', { exact: true })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.novalistStores.project.getState().projectPath))
+      .toBe(destination)
+    expect(await page.evaluate(() => window.novalistStores.project.getState().chapters[0]?.title)).toBe('Harbour')
+
+    await dismissTour(page)
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.evaluate(() => window.novalistStores.shell.getState().openSettings('backups'))
+    await page.getByRole('button', { name: 'iCloud Drive', exact: true }).click()
+    const settings = page.getByRole('group', { name: 'Project sync', exact: true })
+    await expect(settings.getByText('Island novel', { exact: true })).toBeVisible()
+    await expect(settings.getByRole('button', { name: 'Sync now' })).toBeVisible()
+  } finally {
+    await guest.close()
   }
 })
 

@@ -28,7 +28,7 @@ function editor() {
     range.collapse(true)
     return true
   }
-  for (const file of ['writing-selection', 'writing-document', 'writing-transactions', 'inline-actions', 'inline-action-state', 'dictation-bridge', 'suggestion-events']) {
+  for (const file of ['writing-selection', 'writing-document', 'writing-transactions', 'inline-actions', 'inline-action-state', 'dictation', 'dictation-bridge', 'suggestion-events']) {
     w.eval(readFileSync(new URL(`../src/renderer/public/editor/${file}.js`, import.meta.url), 'utf8'))
   }
   w.setWritingContext({ workspaceId: 'w', workspaceEpoch: 1, bookId: 'b', draftId: 'd' }, 'pane')
@@ -91,7 +91,7 @@ test('dictation remains anchored to its source after the visible caret moves to 
 test('trusted proofing restores the dictation endpoint but cannot revive a replaced source block', () => {
   const w = editor()
   try {
-    for (const file of ['grammar-highlights', 'dictation']) w.eval(readFileSync(new URL(`../src/renderer/public/editor/${file}.js`, import.meta.url), 'utf8'))
+    w.eval(readFileSync(new URL('../src/renderer/public/editor/grammar-highlights.js', import.meta.url), 'utf8'))
     w.getContainingBlock = node => (node.nodeType === 3 ? node.parentElement : node).closest('p')
     w.restoreWritingSelection({ anchor: point('a', 2), focus: point('a', 2) })
     w.captureDictationAnchor('voice')
@@ -388,5 +388,24 @@ test('external drops are handled once and cannot fall through to the legacy docu
     assert.equal(destination.querySelector('[onerror],script'), null)
     assert.equal(destination.querySelector('[data-writing-scene]'), null)
     assert.equal(destination.textContent, 'SecondDroppedItem')
+  } finally { w.close() }
+})
+
+test('dictation follows the source paragraph onto a different page in the same scene', () => {
+  const w = editor()
+  try {
+    const root = w.getWritingSceneRoot('a')
+    const paragraph = root.querySelector('p')
+    const first = w.document.createElement('div')
+    first.className = 'nv-page'
+    const second = first.cloneNode()
+    root.replaceChildren(first, second)
+    first.append(paragraph)
+    w.getSelection().setPosition(paragraph.firstChild, 5)
+    assert.equal(w.captureDictationAnchor('voice'), true)
+    second.append(paragraph)
+    assert.equal(w.insertDictationText('voice', 'spoken', false, '', ''), true)
+    assert.equal(paragraph.textContent, 'First spoken')
+    assert.equal(first.textContent, '')
   } finally { w.close() }
 })

@@ -6,34 +6,69 @@ using System.Text.Json;
 namespace Novalist.Sync.Client.UserSync;
 
 /// <summary>
-/// Stores each revision's metadata and checkpoint as one immutable file.
+/// Stores a revision's metadata and checkpoint as one immutable file. A provider
+/// can still deliver child files first, so ancestry is validated before choosing an update.
 /// </summary>
-public sealed class FolderUserSyncStore(string root) : IUserSyncStore
+public sealed class FolderUserSyncStore(string root, IUserSyncFolder? folder = null) : IUserSyncStore
 {
     private const string RevisionExtension = ".nvsync";
     private const int MaxHeaderBytes = 16 * 1024;
+    private const int MaxCachedHeaders = 4096;
     private readonly string root = Path.GetFullPath(root);
+    private readonly IUserSyncFolder folder = folder ?? new PhysicalUserSyncFolder();
+    private readonly Dictionary<Guid, CachedHeader> cachedHeaders = [];
 
     public async Task<IReadOnlyList<UserSyncRevision>> ListAsync(CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
         var revisions = new List<UserSyncRevision>();
-        foreach (var file in Directory.GetFiles(root))
+        foreach (var file in await folder.GetFilesAsync(root, ct))
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(file);
             if (!name.EndsWith(RevisionExtension, StringComparison.Ordinal) ||
                 !Guid.TryParseExact(name[..^RevisionExtension.Length], "N", out var id))
                 continue;
-            await using var input = OpenRead(RevisionPath(id), ct);
-            revisions.Add(await ReadHeaderAsync(input, id, ct));
+            revisions.Add(await ListHeaderAsync(id, ct));
+        }
+        lock (cachedHeaders)
+        {
+            if (cachedHeaders.Count != 0)
+            {
+                var ids = revisions.Select(revision => revision.Id).ToHashSet();
+                foreach (var id in cachedHeaders.Keys.Where(id => !ids.Contains(id)).ToArray()) cachedHeaders.Remove(id);
+            }
         }
         return revisions;
     }
 
+    private async Task<UserSyncRevision> ListHeaderAsync(Guid id, CancellationToken ct)
+    {
+        var path = RevisionPath(id);
+        var stamp = await folder.GetFileStampAsync(path, ct);
+        if (stamp is not { Length: > 0 } || stamp.Value.LastWriteTimeUtc <= DateTime.UnixEpoch)
+            stamp = null;
+        lock (cachedHeaders)
+        {
+            if (stamp is UserSyncFileStamp current &&
+                cachedHeaders.TryGetValue(id, out var cached) && cached.Stamp == current)
+                return cached.Revision;
+            cachedHeaders.Remove(id);
+        }
+        await using var input = await folder.OpenReadAsync(path, ct);
+        var revision = await ReadHeaderAsync(input, id, ct, stamp?.Length);
+        if (stamp is UserSyncFileStamp before && await folder.GetFileStampAsync(path, ct) == before)
+        {
+            lock (cachedHeaders)
+            {
+                if (cachedHeaders.Count < MaxCachedHeaders) cachedHeaders[id] = new(before, revision);
+            }
+        }
+        return revision;
+    }
+
     public async Task<Stream> OpenAsync(Guid id, CancellationToken ct)
     {
-        await using var input = OpenRead(RevisionPath(id), ct);
+        await using var input = await folder.OpenReadAsync(RevisionPath(id), ct);
         var revision = await ReadHeaderAsync(input, id, ct);
         return await StageVerifiedAsync(input, revision, ct);
     }
@@ -57,22 +92,16 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
         var temporary = Path.Combine(root, $".sync-{Guid.NewGuid():N}.stage");
         try
         {
-            await using (var output = CreatePrivateFile(temporary, FileAccess.Write, FileOptions.Asynchronous))
+            await folder.StageAsync(temporary, async (output, token) =>
             {
                 var header = JsonSerializer.SerializeToUtf8Bytes(revision);
                 var size = new byte[sizeof(int)];
                 BinaryPrimitives.WriteInt32LittleEndian(size, header.Length);
-                await output.WriteAsync(size, ct);
-                await output.WriteAsync(header, ct);
-                await staged.CopyToAsync(output, ct);
-                await output.FlushAsync(ct);
-                output.Flush(flushToDisk: true);
-            }
-            try
-            {
-                ct.ThrowIfCancellationRequested();
-                File.Move(temporary, RevisionPath(revision.Id), overwrite: false);
-            }
+                await output.WriteAsync(size, token);
+                await output.WriteAsync(header, token);
+                await staged.CopyToAsync(output, token);
+            }, ct);
+            try { await folder.MoveAsync(temporary, RevisionPath(revision.Id), ct); }
             catch (IOException)
             {
                 var published = (await ListAsync(ct)).FirstOrDefault(item => item.Id == revision.Id);
@@ -82,7 +111,7 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
         }
         finally
         {
-            try { File.Delete(temporary); }
+            try { await folder.DeleteAsync(temporary, CancellationToken.None); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 // Interrupted staging is invisible to readers and must not mask a publication result.
@@ -98,7 +127,8 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
         UserSyncCheckpoint.SameHash(left.ArchiveHash, right.ArchiveHash) &&
         (left.ResolvedParents ?? []).Order().SequenceEqual((right.ResolvedParents ?? []).Order());
 
-    private static async Task<UserSyncRevision> ReadHeaderAsync(Stream input, Guid expectedId, CancellationToken ct)
+    private static async Task<UserSyncRevision> ReadHeaderAsync(Stream input, Guid expectedId, CancellationToken ct,
+        long? stampedLength = null)
     {
         try
         {
@@ -112,7 +142,8 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
             if (revision is null || revision.Id != expectedId)
                 throw new InvalidDataException("The sync revision metadata does not match the file name.");
             UserSyncCheckpoint.ValidateRevision(revision);
-            if (input.CanSeek && input.Length - input.Position != revision.Length)
+            if ((input.CanSeek && input.Length - input.Position != revision.Length) ||
+                (stampedLength.HasValue && stampedLength != sizeof(int) + length + revision.Length))
                 throw IncompleteRevision();
             return revision;
         }
@@ -164,6 +195,8 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
     private static InvalidDataException IncompleteRevision() =>
         new("The revision's project data is incomplete or changed. Let the storage provider finish syncing and retry.");
 
+    private sealed record CachedHeader(UserSyncFileStamp Stamp, UserSyncRevision Revision);
+
     private static FileStream CreatePrivateFile(string path, FileAccess access, FileOptions options)
     {
         var settings = new FileStreamOptions
@@ -178,11 +211,42 @@ public sealed class FolderUserSyncStore(string root) : IUserSyncStore
         return new FileStream(path, settings);
     }
 
-    private static FileStream OpenRead(string path, CancellationToken ct)
+    private sealed class PhysicalUserSyncFolder : IUserSyncFolder
     {
-        ct.ThrowIfCancellationRequested();
-        if (new FileInfo(path).LinkTarget is not null) throw new IOException("A sync revision must be stored as a regular file.");
-        return new FileStream(path, FileMode.Open, FileAccess.Read,
-            FileShare.Read | FileShare.Delete, bufferSize: 64 * 1024, FileOptions.Asynchronous);
+        public Task<IReadOnlyList<string>> GetFilesAsync(string directory, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<string>>(Directory.GetFiles(directory));
+        }
+
+        public Task<Stream> OpenReadAsync(string path, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (new FileInfo(path).LinkTarget is not null) throw new IOException("A sync revision must be stored as a regular file.");
+            return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, bufferSize: 64 * 1024, FileOptions.Asynchronous));
+        }
+
+        public async Task StageAsync(string path, Func<Stream, CancellationToken, Task> write, CancellationToken ct)
+        {
+            await using var file = CreatePrivateFile(path, FileAccess.Write, FileOptions.Asynchronous);
+            await write(file, ct);
+            await file.FlushAsync(ct);
+            file.Flush(flushToDisk: true);
+        }
+
+        public Task MoveAsync(string source, string destination, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            File.Move(source, destination, overwrite: false);
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(string path, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            File.Delete(path);
+            return Task.CompletedTask;
+        }
     }
 }

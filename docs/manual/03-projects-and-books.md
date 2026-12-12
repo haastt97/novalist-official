@@ -254,22 +254,78 @@ Because everything is a regular folder of regular files, your options for safeke
 
 Each scene also has its own version history. You can take snapshots manually, and Novalist takes them automatically before manuscript cleanup and bulk replacement of notes and synopses. See [Snapshots](17-snapshots.md).
 
-### Sync with paired devices
+### Sync with your own devices or storage
 
-Open **Project sync** in the top bar of your local working copy. Choose **Set up
-sync**, then **Add a device** to show the one-time pairing code as text and a QR
-code. On the second device, open **Project sync → Open synced project**, paste
-the code, and choose where to save the local working copy. On a phone or
-tablet, you can scan the QR code. Both devices need the same local network, and
-the first device needs Novalist open to exchange edits. If its network address
-changes, use **Repair device connection** and use a new pairing code on each
-paired device.
+Open **Project sync** in the top bar of your local working copy. Select one sync
+location for this project. **Settings → Backups → Cloud project storage** also
+opens the Google Drive and iCloud Drive setup controls.
+
+Google Drive requires a desktop build configured for Google sign-in. iCloud Drive
+requires an Apple build signed for the Novalist iCloud container. The setup
+screen alone cannot confirm that these services are connected. Verify a
+revision on a second device before relying on a new connection.
+
+- **My devices** keeps revisions on the device that sets up sync. Choose **Add a
+  device** to show a one-time QR code. On the second device, open **Project sync
+  → Open synced project**, scan or paste the code, and choose a local working copy.
+  Both devices need the same local network and the first device needs Novalist
+  open to exchange edits. If its network address changes, use **Repair device
+  connection** on the first device and scan its new code on each paired device.
+- **Google Drive** opens Google sign-in in your browser from the desktop app.
+  When you set up sync, Novalist creates a project folder in My Drive. On another
+  desktop, connect the same account, choose **Find synced projects**, and open
+  the project into a local working copy.
+- **iCloud Drive** appears on Apple devices. Novalist uses the Apple Account
+  signed into the device and creates the Novalist folder in iCloud Drive when
+  you set up sync. On another Apple device, enable iCloud Drive for the same
+  account, choose **Find synced projects**, and select the project.
 
 Keep writing in the local copy while offline. Novalist checks for changes while
-the project is open and idle. **Sync now** checks immediately. If changes
-diverge, Novalist asks which version to use and keeps the other revisions.
-Choosing the remote version also saves the previous local working copy as a
-separate project.
+the project is open, visible and idle. **Sync now** checks immediately.
+**Saved for paired devices** means the host has stored a revision. To check
+that it reached another device, open **Project sync** there and choose
+**Sync now**. Each device reports its own progress.
+
+For iCloud Drive, wait for uploads and downloads to finish before switching devices.
+
+#### Review edits made offline
+
+New revisions show the publishing time and a short device code. The code is random for this sync setup and changes if you disconnect and set up sync again. Older revisions can lack this information. Device clocks can differ, so compare the actual edits before choosing a version.
+
+If both copies changed, select **Review scene changes**. The comparison uses
+the last revision this device shared with your sync storage. You can close the panel
+without applying anything.
+
+1. Read the excerpts under each chapter and scene title. Expand **Before these
+   edits** to see the starting text. Excerpts show plain text near the first
+   change, so differences in formatting or later passages can be invisible.
+2. Edits made on only one device come along automatically. When both devices
+   changed the same scene, select **Use this device** or **Use paired copy**.
+   Each choice keeps that entire scene, including formatting.
+3. Select **Apply reviewed scenes**. Novalist saves the previous local project
+   separately and shows its recovery path. The paired revision remains in
+   sync history. Use **Sync now** on the other device to receive the result.
+
+Review works on prose in the active draft. Changes to chapter structure,
+notes, other drafts or assets require comparing the complete copies. So do
+multiple competing revisions, missing scene identities, more than 200 changed
+scenes or over 32 MiB of changed scene files and scene manifests across the
+three versions. If either copy changes after review, sync and review again.
+
+With one incoming version and a shared revision, review lists up to 20 missing
+entries per copy. Other histories may have no list. Novalist checks for missing
+files across the project and for missing scenes in the active draft when the
+three scene lists total at most 32 MiB. A moved file can appear under its old
+path. Check both projects before deciding, especially if you edited a scene
+that the other device deleted.
+
+After reviewing, expand **Choose one whole project** to keep a single copy.
+Save separate backups first if you need material from both. Tick the box to
+confirm that you want that copy’s deletions and structural changes, then choose
+the version to keep. If the project or sync setup changed since your review,
+Novalist stops before publishing either choice. Review again and confirm the
+updated choice. Choosing the paired copy also saves the previous local working
+copy as a separate project.
 
 If you previously used a sync folder, open the working copy from the bookshelf
 and choose **Project sync → Turn off sync**. Your working copy and the saved

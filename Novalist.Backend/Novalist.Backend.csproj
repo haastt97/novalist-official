@@ -42,5 +42,9 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(NovalistGoogleDriveClientId)' != ''">
+    <RuntimeHostConfigurationOption Include="Novalist.GoogleDriveClientId" Value="$(NovalistGoogleDriveClientId)" />
+  </ItemGroup>
+
   <Import Project="../native/AppleSpeech/AppleSpeech.Mac.targets" />
 </Project>

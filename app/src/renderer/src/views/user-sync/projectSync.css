@@ -31,3 +31,51 @@
 .project-sync-path {
   overflow-wrap: anywhere;
 }
+
+.scene-sync-review,
+.scene-sync-change {
+  display: grid;
+  min-width: 0;
+  gap: var(--nl-space-sm);
+  overflow-wrap: anywhere;
+}
+
+.scene-sync-change {
+  margin: 0;
+  border: var(--nl-rule-width) solid var(--nl-border);
+  border-radius: var(--nl-radius-md);
+  padding: var(--nl-space-sm);
+}
+
+.scene-sync-change legend,
+.scene-sync-version label {
+  font-weight: 600;
+  white-space: normal;
+}
+
+.scene-sync-version label {
+  display: flex;
+  align-items: center;
+  gap: var(--nl-space-sm);
+  cursor: pointer;
+}
+
+.scene-sync-change p[dir] {
+  white-space: pre-wrap;
+  line-height: var(--nl-leading-body);
+  margin-block: var(--nl-space-tightest);
+  user-select: text;
+}
+
+.project-sync-settings {
+  display: grid;
+  gap: var(--nl-space-sm);
+}
+
+.project-sync-settings h3 {
+  margin: 0;
+}
+
+.project-sync-panel-inline {
+  max-width: none;
+}

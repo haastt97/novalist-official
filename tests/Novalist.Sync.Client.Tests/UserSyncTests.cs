@@ -171,6 +171,61 @@ public sealed class UserSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task ProviderHeaderCacheReusesOnlyMatchingStampsAndDoesNotSkipPayloadVerification()
+    {
+        var folder = NewFolder("known-stamps");
+        var provider = new StampedFolder();
+        var store = new FolderUserSyncStore(folder, provider);
+        using var archive = await CaptureAsync(await NewProjectAsync("project"));
+        var revision = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
+        await store.PublishAsync(revision, archive, Ct);
+        var path = Assert.Single(Directory.GetFiles(folder));
+        var stamp = File.GetLastWriteTimeUtc(path);
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(1, provider.Opens);
+
+        var bytes = await File.ReadAllBytesAsync(path, Ct);
+        bytes[^1] ^= 1;
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+        File.SetLastWriteTimeUtc(path, stamp);
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(1, provider.Opens);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.OpenAsync(revision.Id, Ct));
+        Assert.Equal(2, provider.Opens);
+
+        File.SetLastWriteTimeUtc(path, stamp.AddSeconds(10));
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(3, provider.Opens);
+    }
+
+    [Fact]
+    public async Task HeaderCacheEvictsMissingRevisionsAndSkipsUnknownStamps()
+    {
+        var folder = NewFolder("changing-stamps");
+        var provider = new StampedFolder { ReliableStamp = false };
+        var store = new FolderUserSyncStore(folder, provider);
+        using var archive = await CaptureAsync(await NewProjectAsync("project"));
+        var revision = await UserSyncCheckpoint.DescribeAsync(archive, null, Ct);
+        await store.PublishAsync(revision, archive, Ct);
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        Assert.Equal(2, provider.Opens);
+
+        provider.ReliableStamp = true;
+        Assert.Equal(revision, Assert.Single(await store.ListAsync(Ct)));
+        var path = Assert.Single(Directory.GetFiles(folder));
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var length = checked((int)new FileInfo(path).Length);
+        File.Delete(path);
+        Assert.Empty(await store.ListAsync(Ct));
+        await File.WriteAllBytesAsync(path, new byte[length], Ct);
+        File.SetLastWriteTimeUtc(path, stamp);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ListAsync(Ct));
+        Assert.Equal(4, provider.Opens);
+    }
+
+    [Fact]
     public async Task LocalPreferencesDoNotChangeTheCheckpointFingerprintAfterInstallation()
     {
         var source = await NewProjectAsync("origin");
@@ -220,6 +275,44 @@ public sealed class UserSyncTests : IDisposable
         await ProjectCheckpoint.CreateAsync(project, stream, () => ProjectContentSelection.Read(project), Ct);
         stream.Position = 0;
         return stream;
+    }
+
+    private sealed class StampedFolder : IUserSyncFolder
+    {
+        public bool ReliableStamp { get; set; } = true;
+        public int Opens { get; private set; }
+        public Task<IReadOnlyList<string>> GetFilesAsync(string directory, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<string>>(Directory.GetFiles(directory));
+
+        public Task<UserSyncFileStamp?> GetFileStampAsync(string path, CancellationToken ct)
+        {
+            var file = new FileInfo(path);
+            return Task.FromResult<UserSyncFileStamp?>(new(file.Length, ReliableStamp ? file.LastWriteTimeUtc : DateTime.UnixEpoch));
+        }
+
+        public Task<Stream> OpenReadAsync(string path, CancellationToken ct)
+        {
+            Opens++;
+            return Task.FromResult<Stream>(File.OpenRead(path));
+        }
+
+        public async Task StageAsync(string path, Func<Stream, CancellationToken, Task> write, CancellationToken ct)
+        {
+            await using var file = File.Create(path);
+            await write(file, ct);
+        }
+
+        public Task MoveAsync(string source, string destination, CancellationToken ct)
+        {
+            File.Move(source, destination);
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(string path, CancellationToken ct)
+        {
+            File.Delete(path);
+            return Task.CompletedTask;
+        }
     }
 
     public void Dispose()

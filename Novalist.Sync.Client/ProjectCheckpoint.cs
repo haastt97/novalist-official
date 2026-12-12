@@ -166,7 +166,7 @@ public static partial class ProjectCheckpoint
         }
     }
 
-    internal static async Task<CheckpointManifest> ReadManifestAsync(ZipArchive archive, long maxTotalBytes, CancellationToken cancellationToken)
+    public static async Task<CheckpointManifest> ReadManifestAsync(ZipArchive archive, long maxTotalBytes, CancellationToken cancellationToken)
     {
         var entry = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("Missing checkpoint manifest.");
         if (entry.Length > 8 * 1024 * 1024) throw new InvalidDataException("The checkpoint manifest is too large.");

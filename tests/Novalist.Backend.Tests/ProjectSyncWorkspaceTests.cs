@@ -26,14 +26,14 @@ public sealed partial class ProjectSyncWorkspaceTests
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
         Assert.Equal("disabled", (await ownerRpc.StatusAsync(Ct)).State);
         Assert.Equal("disabled", (await guestRpc.StatusAsync(Ct)).State);
-        var enabled = await ownerRpc.EnableAsync("devices", null, "127.0.0.1", Ct);
+        var enabled = await ownerRpc.EnableAsync("devices", null, "127.0.0.1", null, Ct);
         var storage = HostRevisionFolder(owner);
         Assert.Equal("uploaded", enabled.State);
         Assert.Equal("devices", (await ownerRpc.StatusAsync(Ct)).Mode);
         Assert.Single(Directory.GetFiles(storage, "*.nvsync"));
 
         var code = await ownerRpc.PairingCodeAsync(Ct);
-        var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Guest working copy"), Ct);
+        var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Guest working copy"), null, Ct);
         Assert.Equal("downloaded", joined.Status.State);
         Assert.Equal(guest.Projects.ProjectRoot, joined.Project?.ProjectPath);
         Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
@@ -50,10 +50,11 @@ public sealed partial class ProjectSyncWorkspaceTests
         var conflict = (await ownerRpc.RunAsync(Ct)).Status;
         Assert.Equal("conflict", conflict.State);
         Assert.Equal("<p>Owner offline text</p>", await ReadAsync(owner, chapter, scene));
-        await Assert.ThrowsAsync<IOException>(() => ownerRpc.ResolveAsync(null, [Guid.NewGuid()], Ct));
+        var review = await ownerRpc.ReviewAsync(conflict.Versions!, Ct);
+        await Assert.ThrowsAsync<IOException>(() => ownerRpc.ResolveAsync(null, [Guid.NewGuid()], review.WholeCopyToken, Ct));
 
         var use = Assert.Single(conflict.Versions!);
-        var resolved = await ownerRpc.ResolveAsync(use, conflict.Versions!, Ct);
+        var resolved = await ownerRpc.ResolveAsync(use, conflict.Versions!, review.WholeCopyToken, Ct);
         Assert.Equal("downloaded", resolved.Status.State);
         Assert.Equal("<p>Guest additional text</p>", await ReadAsync(owner, chapter, scene));
         using var restored = new Workspace(temporary.Combine("Recovery settings"));
@@ -81,11 +82,11 @@ public sealed partial class ProjectSyncWorkspaceTests
         {
             var rpc = new ProjectSyncRpc(hostSync);
             _ = rpc.Addresses();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync("devices", null, "192.0.2.5", Ct));
-            Assert.Equal("uploaded", (await rpc.EnableAsync("devices", null, "127.0.0.1", Ct)).State);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.EnableAsync("devices", null, "192.0.2.5", null, Ct));
+            Assert.Equal("uploaded", (await rpc.EnableAsync("devices", null, "127.0.0.1", null, Ct)).State);
             var code = await rpc.PairingCodeAsync(Ct);
             Assert.StartsWith("novalist-sync:", code);
-            var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), Ct);
+            var joined = await guestRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), null, Ct);
             Assert.Equal("downloaded", joined.Status.State);
             Assert.Equal("<p>Initial text</p>", await ReadAsync(guest, chapter, scene));
         }
@@ -112,9 +113,9 @@ public sealed partial class ProjectSyncWorkspaceTests
         var hostRpc = new ProjectSyncRpc(host);
         var clientRpc = new ProjectSyncRpc(client);
         var (chapter, scene) = await CreateNovelAsync(owner, temporary.Path);
-        await hostRpc.EnableAsync("devices", null, addresses[0], Ct);
+        await hostRpc.EnableAsync("devices", null, addresses[0], null, Ct);
         var code = await hostRpc.PairingCodeAsync(Ct);
-        await clientRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), Ct);
+        await clientRpc.JoinAsync("paired", null, code, temporary.Combine("Paired copy"), null, Ct);
         await guest.Projects.WriteSceneContentAsync(chapter, scene, "<p>New after the network changed</p>");
 
         addresses = ["127.0.0.2"];

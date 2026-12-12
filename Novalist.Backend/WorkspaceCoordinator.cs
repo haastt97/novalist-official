@@ -24,7 +24,7 @@ internal sealed class WorkspaceCoordinator(Workspace workspace, SemaphoreSlim ga
         "project/open" or "project/create" or "project/close" or "project/switchBook"
         or "project/switchDraft" or "project/deleteDraft" or "project/createDraft"
         or "backup/restore" or "backup/restoreAsNewProject" or "manuscriptImport/run"
-        or "projectSync/enable" or "projectSync/join" or "projectSync/resolve"
+        or "projectSync/enable" or "projectSync/join" or "projectSync/resolve" or "projectSync/reconcile"
         or "drafts/transfer" or "drafts/duplicate" or "sceneBulk/archive" or "sceneBulk/delete"
         or "sceneBulk/moveToChapter" or "project/deleteScene" or "project/deleteChapter"
         or "project/moveScenes" or "sceneSplit/split" or "sceneSplit/merge"

@@ -103,11 +103,15 @@ public class LinuxDependencyServiceTests : IDisposable
     [Fact]
     public void Detect_DefaultOsReleaseReader_MissingFile_Unknown()
     {
-        // Leave ReadOsRelease at its default (reads /etc/os-release). On the
-        // Windows test runner that file is absent -> null -> Unknown. Exercises
-        // the default seam + ReadOsReleaseFrom's catch path.
         LinuxDependencyService.ProcessRunner = NoLdconfig();
         LinuxDependencyService.FileExists = _ => false;
+        var release = LinuxDependencyService.ReadOsReleaseFrom("/etc/os-release");
+        Assert.Equal(release, LinuxDependencyService.ReadOsRelease());
+        if (release != null)
+            Assert.Equal(LinuxDependencyService.ParseOsRelease(release).distro, LinuxDependencyService.Detect().Distro);
+
+        using var dir = new TempDir();
+        LinuxDependencyService.ReadOsRelease = () => LinuxDependencyService.ReadOsReleaseFrom(dir.Combine("missing-release"));
         Assert.Equal(LinuxDistro.Unknown, LinuxDependencyService.Detect().Distro);
     }
 

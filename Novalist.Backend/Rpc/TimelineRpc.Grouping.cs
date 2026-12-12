@@ -7,7 +7,7 @@ namespace Novalist.Backend.Rpc;
 
 public sealed partial class TimelineRpc
 {
-    private static string? Iso(DateTime? date) => date?.ToString("yyyy-MM-dd");
+    private static string? Iso(DateTime? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // Ported verbatim from TimelineViewModel so grouping matches the Avalonia app.
     /// <summary>
@@ -20,32 +20,18 @@ public sealed partial class TimelineRpc
     {
         var service = new InWorldCalendarService();
         return [.. events
-            .OrderBy(e => service.Parse(e.DateStr ?? string.Empty, calendar) == null ? 1 : 0)
-            .ThenBy(e => service.Parse(e.DateStr ?? string.Empty, calendar) ?? 0)
+            .OrderBy(e => service.Parse(e.GroupDate, calendar) == null ? 1 : 0)
+            .ThenBy(e => service.Parse(e.GroupDate, calendar) ?? 0)
+            .ThenBy(e => e.StartTime)
             .ThenBy(e => e.ChapterOrder)
-            .GroupBy(e => service.YearOf(e.DateStr ?? string.Empty, calendar))
+            .GroupBy(e => service.YearOf(e.GroupDate, calendar))
             .Select(g => new TimelineGroupDto(
                 g.Key?.ToString(CultureInfo.InvariantCulture) ?? "?",
                 g.Key == null ? "?" : service.FormatYear(g.Key.Value, calendar),
                 [.. g]))];
     }
 
-    internal static DateTime? ParseDate(string? dateStr)
-    {
-        if (string.IsNullOrWhiteSpace(dateStr)) return null;
-        var s = dateStr.Trim();
-        if (DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var iso))
-            return iso;
-        if (DateTime.TryParseExact(s, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ym))
-            return ym;
-        if (DateTime.TryParseExact(s, "yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var y))
-            return y;
-        if (DateTime.TryParseExact(s, "d.M.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var eu))
-            return eu;
-        if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fallback))
-            return fallback;
-        return null;
-    }
+    internal static DateTime? ParseDate(string? dateStr) => TimelineDependencies.Parse(dateStr);
 
     internal static string GroupKey(DateTime? date, string zoom)
     {

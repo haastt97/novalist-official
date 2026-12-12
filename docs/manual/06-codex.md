@@ -228,6 +228,8 @@ A city razed in act two, an artefact that changes hands, a faction that falls: t
 
 **How this changes through the story** in the detail pane restates an entry at a point in the book. Pick a chapter (and optionally a single scene inside it), then give the name, the description, or any field as it stands from there. Anything left blank keeps reading from the entry itself — a restatement is a patch, not a replacement.
 
+To check a departure, open **Story → How this changes through the story**, choose **Restate at a point**, select the chapter and scene, and tick **Gone from here on**. [Continuity](36-style-report.md#continuity) flags appearances after the selected scene. If an older project uses a title shared by several scenes, choose the intended scene again to resolve it.
+
 Restating in a narrower scope wins: a scene override beats a chapter one, which beats an act one. That is how you say "and by this scene, it is worse."
 
 While you are reading that part of the book, the entry's hover card shows the restated version with the scope it came from, and your note about why. Everywhere else it reads as itself.

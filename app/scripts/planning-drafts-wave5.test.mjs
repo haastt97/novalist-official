@@ -6,7 +6,8 @@ import {
   computeSpanBar,
   matchesTimelineFilters,
   parseGroupKey,
-  parseSortableDate
+  parseSortableDate,
+  timelineDisplayEvents
 } from '../src/renderer/src/views/timeline/timelineHelpers.ts'
 import {
   isInteractiveDragTarget,
@@ -17,6 +18,22 @@ import {
   nextUniqueEraStartYear
 } from '../src/renderer/src/views/calendar/calendarEraHelpers.ts'
 import { createUniqueStepId } from '../src/renderer/src/views/plotgrid/plotlineStepHelpers.ts'
+
+test('reading order includes undated scenes, preserves positions under filtering and leaves date groups alone', () => {
+  const arrive = { id: 'arrive', readingIndex: 1, characters: ['Rae'], characterIds: ['rae'] }
+  const talk = { id: 'talk', readingIndex: 2, characters: [] }
+  const leave = { id: 'leave', readingIndex: 3, characters: [] }
+  const back = { id: 'return', readingIndex: 4, characters: [] }
+  const event = { id: 'manual', readingIndex: 0 }
+  const data = { groups: [{ events: [talk, event] }, { events: [back, leave] }], undatedScenes: [arrive] }
+  const reading = timelineDisplayEvents(data, true)
+  assert.deepEqual(reading, [arrive, talk, leave, back])
+  assert.deepEqual(reading.filter(scene => scene.id === 'return').map(scene => scene.readingIndex), [4])
+  assert.deepEqual(buildTimelineFilterOptions(reading, [], 'character'), [{ value: 'rae', label: 'Rae' }])
+  assert.deepEqual(timelineDisplayEvents(data, false), [talk, event, back, leave])
+  assert.deepEqual(timelineDisplayEvents({ groups: [], undatedScenes: [arrive] }, true), [arrive])
+  assert.deepEqual(timelineDisplayEvents({ groups: data.groups }, true), [talk, leave, back])
+})
 
 // ── Bug 3: Timeline entity ID filtering + plotline/stage/status ──
 

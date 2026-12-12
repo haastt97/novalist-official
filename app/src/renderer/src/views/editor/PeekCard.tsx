@@ -67,9 +67,9 @@ export function PeekCard({
   const [imageIndex, setImageIndex] = useState(0)
   const [sectionIndex, setSectionIndex] = useState(0)
   useContentTransition(cardRef, `${data?.id ?? ''}:${imageIndex}:${sectionIndex}`)
-  // What the entry is like at this point in the story, for the types that are
-  // not characters - characters resolve their own richer overrides server-side.
+  // What the entry is like at this point in the story.
   const [state, setState] = useState<{
+    name: string | null
     description: string | null
     note: string | null
     scopeLabel: string
@@ -100,6 +100,7 @@ export function PeekCard({
     if (!present) return
     let alive = true
     setData(null)
+    setState(null)
     setImageIndex(0)
     setSectionIndex(0)
     void rpc
@@ -118,6 +119,7 @@ export function PeekCard({
       })
     void rpc
       .request<{
+        name: string | null
         description: string | null
         note: string | null
         scopeLabel: string
@@ -128,7 +130,8 @@ export function PeekCard({
         null,
         scope.chapterGuid,
         scope.chapterTitle,
-        scope.sceneTitle
+        scope.sceneTitle,
+        scope.sceneId
       ])
       .then((resolved) => {
         if (alive) setState(resolved.isOverridden ? resolved : null)
@@ -143,7 +146,7 @@ export function PeekCard({
     // Depend on the scope primitives (not the object identity, which changes each
     // render) so the peek refetches only when the entity or the open scope changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav, scope.chapterGuid, scope.chapterTitle, scope.sceneTitle, present])
+  }, [nav, scope.chapterGuid, scope.chapterTitle, scope.sceneTitle, scope.sceneId, present])
 
   if (!data) return null
 
@@ -189,8 +192,8 @@ export function PeekCard({
   return (
     <div ref={cardRef} className="peek-card" onClick={(e) => e.stopPropagation()}>
       <div className="peek-header">
-        <span className="peek-title" title={data.title}>
-          {data.title}
+        <span className="peek-title" title={state?.name ?? data.title}>
+          {state?.name ?? data.title}
         </span>
         <span className="peek-badge" style={{ background: data.badgeColor }}>
           {typeLabel}
@@ -337,7 +340,7 @@ export function PeekCard({
               </div>
             )}
 
-            {data.description && (
+            {data.description && !state?.description && (
               <div className="peek-section">
                 <div className="peek-description">{data.description}</div>
               </div>

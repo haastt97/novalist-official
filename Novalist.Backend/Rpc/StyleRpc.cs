@@ -31,30 +31,35 @@ public sealed class StyleRpc
 
         // Reading order is the spine of two of the three rules, so it is built
         // once and everything else is looked up against it.
+        var clock = new StoryClock(projects.ActiveBook);
         var scenes = new List<Core.Services.GateScene>();
-        var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        var scopes = new EntityStateScopes(projects);
+        var sceneIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+        var chapterStarts = new Dictionary<string, int>(StringComparer.Ordinal);
         var index = 0;
         foreach (var chapter in projects.GetChaptersOrdered())
         {
             foreach (var scene in projects.GetScenesForChapter(chapter.Guid))
             {
                 if (scene.ArchivedAt != null) continue;
-                var rangeStart = scene.DateRange?.Start;
-                var date = string.IsNullOrEmpty(rangeStart)
-                    ? (string.IsNullOrEmpty(scene.Date) ? chapter.Date : scene.Date)
-                    : rangeStart;
+                var time = clock.ResolveNext(chapter, scene);
+                var date = time.Start == null ? null : time.StartLabel;
                 scenes.Add(new Core.Services.GateScene(
-                    chapter.Guid, scene.Id, index, [.. scene.Cast ?? []], date, scene.NarrativeMode));
-                indexOf[$"{chapter.Guid}/{scene.Id}"] = index;
-                indexOf[chapter.Guid] = indexOf.TryGetValue(chapter.Guid, out var first) ? first : index;
+                    chapter.Guid, scene.Id, index, [.. scene.Cast ?? []], date, scene.NarrativeMode, time.Start));
+                sceneIndices[scene.Id] = index;
+                chapterStarts.TryAdd(chapter.Guid, index);
                 index++;
             }
         }
 
-        int? ReadingIndexOf(string chapterGuid, string? sceneId)
-            => sceneId != null && indexOf.TryGetValue($"{chapterGuid}/{sceneId}", out var exact)
-                ? exact
-                : indexOf.TryGetValue(chapterGuid, out var chapterStart) ? chapterStart : null;
+        int? ReadingIndexOf(string chapter, string? scene)
+        {
+            if (!string.IsNullOrWhiteSpace(scene))
+                return scopes.Scene(chapter, scene) is { } target && sceneIndices.TryGetValue(target.Id, out var exact)
+                    ? exact : null;
+            return scopes.Chapter(chapter) is { } owner && chapterStarts.TryGetValue(owner.Guid, out var start)
+                ? start : null;
+        }
 
         var all = new List<Core.Models.IEntityData>();
         all.AddRange(await entities.LoadCharactersAsync());

@@ -82,7 +82,7 @@ Synopses save automatically from Properties, the Outliner, and the Corkboard. Pe
 
 A scene can say **how long after the previous scene** it happens instead of naming a date: an amount and a unit (minutes, hours, days, weeks) in **Inspector → Properties**.
 
-Novalist stored absolute dates and nothing else, so a writer who knows a scene is two hours after the last one — and neither knows nor cares which day that is — had to invent a date or leave it blank. Blank meant the scene fell out of the Calendar and the Timeline entirely, which is how a whole book ends up looking undated.
+Timeline, Calendar and Continuity use the same story time. If you move a scene or change an earlier date, Novalist recalculates relative times. The original interval stays in your project.
 
 - A **date you typed** always wins and re-anchors the clock. Relative time is for the gaps, never an override.
 - A scene's own offset **beats a date inherited from its chapter**: the chapter date says when the chapter starts, and "one day later" is the more specific statement.

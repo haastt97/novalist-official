@@ -65,7 +65,7 @@ Use **Add** in the Timeline action group to create another one. Then choose it i
 
 The timeline sorts by date, which is right for a chronology and wrong for the question "what does the reader meet next" — a flashback dated 1999 is still the second scene of the book.
 
-The **By date / In reading order** button switches between them. In reading order the timeline becomes one flat run in manuscript order, each row showing `R:n` (where the reader meets it), the date it happens on, and its [narrative mode](04-chapters-and-scenes.md#how-a-scene-sits-in-time) if it has one. Click a row to open that scene.
+The **By date / In reading order** button switches between them. In reading order the timeline becomes one flat list in manuscript order, each row showing `R:n` (where the reader meets it), the date it happens on, and its [narrative mode](04-chapters-and-scenes.md#how-a-scene-sits-in-time) if it has one. An undated scene keeps its place and shows **no date**. For example, if your opening scene has no date, the second scene still shows `R:2`. Filtering does not renumber the remaining scenes. Click a row to open that scene.
 
 ## Lanes
 

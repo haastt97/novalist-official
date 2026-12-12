@@ -46,6 +46,10 @@ public class InWorldCalendarServiceTests
     [InlineData("1.4.1")]   // month > count
     [InlineData("1.1.0")]   // day < 1
     [InlineData("1.1.99")]  // day > days in month
+    [InlineData("9223372036854775808.1.1")]
+    [InlineData("9223372036854775807.1.1")]
+    [InlineData("1.2147483648.1")]
+    [InlineData("1.1.2147483648")]
     [InlineData("garbage")] // regex miss
     public void Parse_Custom_OutOfRange_ReturnsNull(string raw)
         => Assert.Null(_sut.Parse(raw, Custom()));
@@ -193,6 +197,7 @@ public class InWorldCalendarServiceTests
         Assert.Equal(2024, sut.YearOf("2024-05-01", new InWorldCalendar()));
         Assert.Equal(-12, sut.YearOf("-12.2.3", WithEras()));
         Assert.Null(sut.YearOf("not a date", WithEras()));
+        Assert.Null(sut.YearOf("9223372036854775808.1.1", WithEras()));
         Assert.Null(sut.YearOf("   ", WithEras()));
         Assert.Null(sut.YearOf("rhubarb", new InWorldCalendar()));
     }

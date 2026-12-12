@@ -25,7 +25,8 @@ public sealed record GateScene(
     int ReadingIndex,
     IReadOnlyList<string> Cast,
     string? Date,
-    string? NarrativeMode);
+    string? NarrativeMode,
+    StoryMoment? Start = null);
 
 /// <param name="GoneFromReadingIndex">
 /// Where the entry leaves the story, or null when it never does.
@@ -124,13 +125,15 @@ public static class ContinuityGates
 
     private static IEnumerable<ContinuityFinding> Backwards(IReadOnlyList<GateScene> ordered)
     {
-        DateTime? previous = null;
+        StoryMoment? previous = null;
         string previousDate = string.Empty;
 
         foreach (var scene in ordered)
         {
-            var date = TimelineDependencies.Parse(scene.Date);
-            if (date == null) continue;
+            var start = scene.Start;
+            if (start == null && TimelineDependencies.Parse(scene.Date) is { } gregorian)
+                start = StoryMoment.FromGregorian(gregorian);
+            if (start == null) continue;
 
             // A scene that says it is out of order is not a contradiction. That
             // is exactly what narrative mode is for.
@@ -140,7 +143,7 @@ public static class ContinuityGates
             // flashback is not where the chronology resumes.
             if (explained) continue;
 
-            if (previous != null && date < previous)
+            if (previous != null && start.Value.IsBefore(previous.Value))
             {
                 yield return new ContinuityFinding(
                     TimeRunsBackwards, scene.ChapterGuid, scene.SceneId, string.Empty,
@@ -153,7 +156,7 @@ public static class ContinuityGates
             // the highest date seen would turn one out-of-order scene into a
             // finding on every scene after it - a report that cries wolf is one
             // the writer stops reading, and then it may as well not run.
-            previous = date;
+            previous = start;
             previousDate = scene.Date ?? string.Empty;
         }
     }

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Novalist.Core.Utilities;
 using Novalist.Core.Services;
 using Novalist.Core.Models;
 using StreamJsonRpc;
@@ -112,38 +111,34 @@ public sealed class CalendarRpc
             : ParseIso(toIso).Ticks / TimeSpan.TicksPerDay;
 
         var events = new List<CalendarEventDto>();
-        foreach (var chapter in book.Chapters.OrderBy(c => c.Order))
+        foreach (var (chapter, scene, time) in StoryClock.InReadingOrder(book, manifest))
         {
-            var scenes = (manifest?.Chapters.GetValueOrDefault(chapter.Guid) ?? [])
-                .Where(s => s.ArchivedAt == null)
-                .OrderBy(s => s.Order);
-            foreach (var scene in scenes)
-            {
-                var range = StoryDateResolver.Resolve(scene, chapter, book.Acts);
-                if (range?.Start == null) continue;
-                if (ParseScene(range.Start) is not { } start) continue;
-                var end = ParseScene(range.End) ?? start;
-                var startTime = ParseTime(range.StartTime);
-                var endTime = ParseTime(range.EndTime);
+            if (time.Start is not { } point || time.Range is not { } range) continue;
+            var start = point.Day;
+            // A relative start can move past a fixed end when the anchor changes.
+            // Still show the start and leave the author's end untouched.
+            var end = Math.Max(start, ParseScene(range.End) ?? start);
+            var startTime = point.Time?.ToTimeSpan() ?? ParseTime(range.StartTime);
+            var endTime = ParseTime(range.EndTime);
 
-                for (var day = Math.Max(start, from); day <= Math.Min(end, to); day++)
-                {
-                    events.Add(new CalendarEventDto(
-                        custom
-                            ? calendar.AddDays(range.Start, day - start, book.Calendar)
-                            : new DateTime(day * TimeSpan.TicksPerDay).ToString("yyyy-MM-dd"),
-                        chapter.Guid,
-                        scene.Id,
-                        scene.Title,
-                        chapter.Title,
-                        scene.Synopsis,
-                        string.IsNullOrWhiteSpace(range.Note) ? null : range.Note,
-                        startTime == null,
-                        startTime?.Hours ?? 0,
-                        startTime?.Minutes ?? 0,
-                        endTime?.Hours ?? 0,
-                        endTime?.Minutes ?? 0));
-                }
+            for (var day = Math.Max(start, from); day <= Math.Min(end, to); day++)
+            {
+                events.Add(new CalendarEventDto(
+                    custom
+                        ? calendar.AddDays(range.Start, day - start, book.Calendar)
+                        : DateOnly.FromDayNumber((int)day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    chapter.Guid,
+                    scene.Id,
+                    scene.Title,
+                    chapter.Title,
+                    scene.Synopsis,
+                    string.IsNullOrWhiteSpace(range.Note) ? null : range.Note,
+                    startTime == null,
+                    startTime?.Hours ?? 0,
+                    startTime?.Minutes ?? 0,
+                    endTime?.Hours ?? 0,
+                    endTime?.Minutes ?? 0));
+                if (day == long.MaxValue) break;
             }
         }
         return events.ToArray();
@@ -155,7 +150,8 @@ public sealed class CalendarRpc
         var (chapter, scene) = _workspace.ResolveScene(chapterGuid, sceneId);
         var book = _workspace.Projects.ActiveBook ?? throw new InvalidOperationException("No active book.");
         var calendar = new InWorldCalendarService();
-        var range = StoryDateResolver.Resolve(scene, chapter, book.Acts)?.Clone() ?? new StoryDateRange();
+        var range = StoryClock.RangeFor(book, _workspace.Projects.ScenesManifest, chapter, scene)?.Clone()
+            ?? new StoryDateRange();
         if (book.Calendar?.Type == InWorldCalendarType.Custom)
         {
             var shift = calendar.DiffDays(range.Start, dateIso, book.Calendar);
@@ -188,36 +184,16 @@ public sealed class CalendarRpc
     {
         var book = _workspace.Projects.ActiveBook;
         if (book == null) return null;
-        var custom = book.Calendar?.Type == InWorldCalendarType.Custom;
-        var calendar = new InWorldCalendarService();
         long? earliest = null;
         string? result = null;
-        foreach (var chapter in book.Chapters)
-            foreach (var scene in (_workspace.Projects.ScenesManifest?.Chapters.GetValueOrDefault(chapter.Guid) ?? [])
-                         .Where(s => s.ArchivedAt == null))
-            {
-                var raw = StoryDateResolver.Resolve(scene, chapter, book.Acts)?.Start;
-                long? ordinal;
-                string? date;
-                if (custom)
-                {
-                    // Ignore malformed imported dates just as undated scenes are ignored.
-                    try { ordinal = calendar.Parse(raw, book.Calendar); }
-                    catch (OverflowException) { continue; }
-                    date = raw?.Trim();
-                }
-                else
-                {
-                    if (!TryParseDate(raw, out var parsed)) continue;
-                    ordinal = parsed.Date.Ticks / TimeSpan.TicksPerDay;
-                    date = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                }
-                if (ordinal is { } day && (earliest == null || day < earliest))
-                {
-                    earliest = day;
-                    result = date;
-                }
-            }
+        foreach (var (_, _, time) in StoryClock.InReadingOrder(book, _workspace.Projects.ScenesManifest))
+        {
+            if (time.Start is not { } point || earliest <= point.Day) continue;
+            earliest = point.Day;
+            result = book.Calendar?.Type == InWorldCalendarType.Custom
+                ? time.Range!.Start.Trim()
+                : DateOnly.FromDayNumber((int)point.Day).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
         return result;
     }
 
@@ -233,9 +209,9 @@ public sealed class CalendarRpc
 
     internal static bool TryParseDate(string? value, out DateTime date)
     {
-        date = default;
-        return !string.IsNullOrWhiteSpace(value)
-            && DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        var parsed = TimelineDependencies.Parse(value);
+        date = parsed.GetValueOrDefault();
+        return parsed.HasValue;
     }
 
     internal static TimeSpan? ParseTime(string? value)

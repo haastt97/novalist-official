@@ -27,6 +27,26 @@ public sealed class TimelineRpcTests : IDisposable
     }
 
     [Fact]
+    public async Task UndatedScenesKeepTheirReadingPositionsOutsideChronologicalGroups()
+    {
+        var chapter = await _workspace.Projects.CreateChapterAsync("Station");
+        var undated = await _workspace.Projects.CreateSceneAsync(chapter.Guid, "Arrive");
+        undated.RelativeTime = new() { Amount = 2 };
+        var archived = await _workspace.Projects.CreateSceneAsync(chapter.Guid, "Discarded");
+        archived.ArchivedAt = DateTime.UtcNow;
+        var timeline = await _rpc.Get();
+        Assert.Empty(timeline.Groups);
+        var reading = Assert.Single(timeline.UndatedScenes);
+        Assert.Equal(undated.Id, reading.SceneId);
+        Assert.Equal(1, reading.ReadingIndex);
+        Assert.Equal("", reading.DateStr);
+        Assert.Null(reading.SortDate);
+
+        var backstory = (await _rpc.AddTimelineAsync("Backstory")).Timelines.Last();
+        Assert.Empty((await _rpc.SetActiveTimelineAsync(backstory.Id)).UndatedScenes);
+    }
+
+    [Fact]
     public async Task Get_PlacesAnUndatedActAtItsFirstChapterInReadingOrder()
     {
         var first = await _workspace.Projects.CreateChapterAsync("First", "2042-03-04");

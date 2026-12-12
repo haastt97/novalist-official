@@ -1,6 +1,13 @@
 # Novalist Fork
 
-An independent fork of [Novalist](https://github.com/Novalist-Project/novalist-official) with CSV import and export for manual Timeline events and controls to add, rename, and remove timelines. The fork installs separately and does not use the upstream desktop updater.
+An independent fork of [Novalist](https://github.com/Novalist-Project/novalist-official) for writing and revising novels offline. It installs separately and does not use the upstream desktop updater.
+
+- [Follow your story](docs/manual/12-timeline.md) in manuscript order, including undated scenes, or by story date. Import and export manual events as CSV and manage multiple timelines.
+- [Check continuity](docs/manual/36-style-report.md#continuity) against character departures and story dates, including dates set relative to earlier scenes.
+- [Pair your devices](docs/manual/03-projects-and-books.md#sync-with-paired-devices) on a local network with a QR code or pairing text. Each device keeps its own working copy.
+- [Connect a local MCP client](Novalist.Extensions.Mcp/README.md) through an optional desktop extension. You choose whether the client can edit scenes or access planning data.
+
+These instructions describe the development branch. Check the release notes for features in each download.
 
 [Download the latest Novalist Fork release](https://github.com/haastt97/novalist-official/releases/latest) · [Download the latest official Novalist release](https://github.com/Novalist-Project/novalist-official/releases/latest)
 

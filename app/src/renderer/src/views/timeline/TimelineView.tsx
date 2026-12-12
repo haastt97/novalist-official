@@ -121,7 +121,7 @@ export function TimelineView(): React.JSX.Element {
       {/* A sub-view of the Timeline rather than its own place: structure is
           what the timeline is about, and it has no meaning without one. */}
       <MotionPresence collapse>{structureOpen && <StructurePanel onTemplatesChanged={setStructures} />}</MotionPresence>
-          <TimelineComparison laneBy={laneBy} lanes={lanes} setPending={setPending} openLinkedChapter={openLinkedChapter} readingOrder={readingOrder} data={data} matchesFilters={matchesFilters} t={t} />
+          <TimelineComparison laneBy={laneBy} lanes={lanes} setPending={setPending} openLinkedChapter={openLinkedChapter} readingOrder={readingOrder} displayEvents={state.displayEvents} matchesFilters={matchesFilters} t={t} />
 
           <TimelineEventGroups data={data} laneBy={laneBy} readingOrder={readingOrder} highlightedKey={highlightedKey} groupRefs={groupRefs} matchesFilters={matchesFilters} setPending={setPending} openLinkedChapter={openLinkedChapter} t={t} spanOf={spanOf} renderChip={renderChip} />
 

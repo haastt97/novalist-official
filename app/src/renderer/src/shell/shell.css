@@ -2870,7 +2870,7 @@
   padding: 0 var(--nl-space-xl) var(--nl-space-xl);
 }
 
-.timeline-body.horizontal {
+.timeline-body.horizontal:not([hidden]) {
   display: flex;
   gap: var(--nl-space-xl);
 }

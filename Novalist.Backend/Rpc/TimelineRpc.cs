@@ -42,27 +42,14 @@ public sealed partial class TimelineRpc
         var locationNames = (await _entities.LoadLocationsAsync())
             .ToDictionary(l => l.Id, l => l.Name, StringComparer.Ordinal);
 
-        // Relative offsets resolved in one pass, so "the next morning" has a
-        // date to be shown at rather than being dropped for having none.
-        var resolved = StoryClock
-            .Resolve(book.Chapters
-                .OrderBy(c => c.Order)
-                .SelectMany(c => (manifest?.Chapters.GetValueOrDefault(c.Guid) ?? [])
-                    .Where(s => s.ArchivedAt == null)
-                    .OrderBy(s => s.Order)
-                    .Select(s => (c, s))))
-            .SelectMany(r => r.Derived && r.Iso is { } iso
-                ? new[] { KeyValuePair.Create(r.SceneId, iso) }
-                : [])
-            .ToDictionary(StringComparer.Ordinal);
-
+        var undatedScenes = new List<TimelineEventDto>();
         var custom = book.Calendar is { Type: InWorldCalendarType.Custom } ? book.Calendar : null;
         var calendarService = new InWorldCalendarService();
         var chapterStatuses = book.Chapters.ToDictionary(
             c => c.Guid, c => c.Status.ToString(), StringComparer.Ordinal);
 
         if (manuscriptShown)
-            events.AddRange(ManuscriptEvents(book, manifest, (characterNames, locationNames), resolved, custom, calendarService));
+            events.AddRange(ManuscriptEvents(book, manifest, (characterNames, locationNames), undatedScenes, custom, calendarService));
 
         var active = timeline.ActiveTimelineId;
         foreach (var manual in timeline.ManualEvents)
@@ -88,17 +75,18 @@ public sealed partial class TimelineRpc
 
         var groups = custom == null
             ? [.. events
-                .OrderBy(e => Iso(ParseDate(e.DateStr)) == null ? 1 : 0)
+                .OrderBy(e => e.SortDate == null ? 1 : 0)
                 .ThenBy(e => e.SortDate, StringComparer.Ordinal)
+                .ThenBy(e => e.StartTime)
                 .ThenBy(e => e.ChapterOrder)
-                .GroupBy(e => GroupKey(ParseDate(e.DateStr), zoom))
+                .GroupBy(e => GroupKey(ParseDate(e.GroupDate), zoom))
                 .Select(g => new TimelineGroupDto(g.Key, GroupLabel(g.Key, zoom), g.ToArray()))]
             : GroupByInWorldYear(events, custom);
 
         return new TimelineDto(
             timeline.ViewMode, zoom, groups, entityLinks,
             [.. timeline.Timelines.Select(l => new TimelineTrackDto(l.Id, l.Name))],
-            timeline.ActiveTimelineId);
+            timeline.ActiveTimelineId, undatedScenes);
     }
 
     private static string? SortableDate(
@@ -122,12 +110,13 @@ public sealed partial class TimelineRpc
 
     private static List<TimelineEventDto> ManuscriptEvents(BookData book, ScenesManifest? manifest,
         (IReadOnlyDictionary<string, string> Characters, IReadOnlyDictionary<string, string> Locations) names,
-        IReadOnlyDictionary<string, string> resolved,
+        List<TimelineEventDto> undatedScenes,
         InWorldCalendar? customCalendar, InWorldCalendarService calendarService)
     {
         var events = new List<TimelineEventDto>();
         var seenActs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var readingIndex = 0;
+        var clock = new StoryClock(book);
         foreach (var chapter in book.Chapters.OrderBy(c => c.Order))
         {
             var chapterStatus = chapter.Status.ToString();
@@ -161,16 +150,17 @@ public sealed partial class TimelineRpc
                 .OrderBy(s => s.Order);
             foreach (var scene in scenes)
             {
-                var range = StoryDateResolver.Resolve(scene, chapter, book.Acts);
-                var derived = resolved.GetValueOrDefault(scene.Id);
-                var date = derived ?? range?.Start ?? string.Empty;
-                var end = (derived == null ? range?.End : scene.DateRange?.End) ?? string.Empty;
-                if (string.IsNullOrEmpty(date)) continue;
+                var time = clock.ResolveNext(chapter, scene);
+                var date = time.Range?.Start ?? string.Empty;
+                var end = time.Range?.End ?? string.Empty;
+                // An undated scene still has a reading position, but never a
+                // synthetic place among chronological events.
+                var destination = string.IsNullOrWhiteSpace(date) ? undatedScenes : events;
                 var cast = scene.Cast ?? [];
                 var charIds = cast.Where(names.Characters.ContainsKey).ToArray();
                 var locIds = cast.Where(names.Locations.ContainsKey).ToArray();
-                events.Add(new TimelineEventDto(
-                    $"sc-{chapter.Guid}-{scene.Id}", $"{chapter.Title}: {scene.Title}", date,
+                destination.Add(new TimelineEventDto(
+                    $"sc-{chapter.Guid}-{scene.Id}", $"{chapter.Title}: {scene.Title}", time.StartLabel,
                     SortableDate(date, customCalendar, calendarService), scene.Synopsis ?? "", "scene",
                     null, chapter.Guid, scene.Id, chapter.Order,
                     [.. charIds.Select(id => names.Characters[id])],
@@ -186,7 +176,10 @@ public sealed partial class TimelineRpc
                     CharacterIds: charIds,
                     LocationIds: locIds,
                     Stage: scene.Stage ?? string.Empty,
-                    ChapterStatus: chapterStatus));
+                    ChapterStatus: chapterStatus)
+                {
+                    GroupDate = date, StartTime = time.Start?.Time
+                });
             }
         }
 
@@ -260,7 +253,8 @@ public sealed record TimelineDto(
     IReadOnlyList<TimelineGroupDto> Groups,
     IReadOnlyList<TimelineEntityLinkDto> EntityLinks,
     IReadOnlyList<TimelineTrackDto> Timelines,
-    string ActiveTimelineId);
+    string ActiveTimelineId,
+    IReadOnlyList<TimelineEventDto> UndatedScenes);
 
 /// <summary>One named timeline of the project.</summary>
 public sealed record TimelineTrackDto(string Id, string Name);
@@ -330,4 +324,10 @@ public sealed record TimelineEventDto(
     /// <summary>Scene stage key, or empty for non-scene events.</summary>
     string Stage = "",
     /// <summary>Chapter status name for chapter/scene/chapter-linked events.</summary>
-    string ChapterStatus = "");
+    string ChapterStatus = "")
+{
+    // Keep the raw date separate from the clock label. Custom calendars parse
+    // only a day, and the renderer uses SortDate for day-based spans.
+    internal string GroupDate { get; init; } = DateStr;
+    internal TimeOnly? StartTime { get; init; }
+}

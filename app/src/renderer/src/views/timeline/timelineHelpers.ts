@@ -25,6 +25,19 @@ export interface TimelineFilterOption {
   label: string
 }
 
+export function timelineDisplayEvents<T extends { readingIndex: number }>(
+  data: { groups: { events: T[] }[]; undatedScenes?: T[] },
+  readingOrder: boolean
+): T[] {
+  const events = data.groups.flatMap(group => group.events)
+  if (!readingOrder) return events
+  // Collect unanchored scenes only for manuscript order. Preserve the book's
+  // positions when filtering and never sort the cached date groups in place.
+  return events.concat(data.undatedScenes ?? [])
+    .filter(event => event.readingIndex > 0)
+    .sort((a, b) => a.readingIndex - b.readingIndex)
+}
+
 // Group key back to a comparable timestamp; null for the undated buckets.
 export const parseGroupKey = (key: string): number | null => {
   if (key === 'no-date' || key === '?') return null

@@ -133,7 +133,7 @@ export interface MapWindow extends Window {
   zoomToFit(): void
   resetView(): void
   focusOnPin(pinId: string): void
-  setWorldHistory(labels: [string, string][]): void
+  setWorldHistory(labels: [string, string][], hidden?: string[]): void
   // Tool modes + drafts.
   setToolMode(mode: ToolMode): void
   /** Declares the map's scale, or clears it with null. */

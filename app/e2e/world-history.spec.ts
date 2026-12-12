@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { dismissTour, launchApp, resizeWindow, seedBook } from './harness'
 
@@ -10,7 +13,16 @@ test('world history follows a flashback without spoiling character knowledge or 
     await resizeWindow(h, 1580, 970)
     const [closure, news, memory, undated] = chapter.scenes
     const harbour = await h.rpc<{ id: string }>('entities/create', ['location', 'Harbour'])
-    await h.rpc('entities/create', ['character', 'Rae'])
+    const rae = await h.rpc<{ id: string }>('entities/create', ['character', 'Rae'])
+    const text = '<p>Rae reads the closure notice.</p>'
+    await h.rpc('scenes/write', [chapter.guid, news.id, text, 'Rae reads the closure notice.'])
+    const { html } = await h.rpc<{ html: string }>('scenes/read', [chapter.guid, news.id])
+    const folder = join(h.workDir, 'Spec', '.novalist', 'analysis')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, news.id + '.json'), JSON.stringify({
+      schemaVersion: 1, sceneId: news.id, sceneContentHash: createHash('sha256').update(html).digest('hex').toUpperCase(),
+      characters: [{ characterId: rae.id, presence: 'present', learned: ['Harbour closed'] }]
+    }))
     await h.rpc('project/setSceneDateRange', [chapter.guid, closure.id, '2040-05-12', '', ''])
     await h.rpc('scenes/setRelativeTime', [chapter.guid, news.id, 2, 'Days'])
     await h.rpc('project/setSceneDateRange', [chapter.guid, memory.id, '2040-05-10', '', ''])
@@ -21,6 +33,16 @@ test('world history follows a flashback without spoiling character knowledge or 
     const toggle = page.getByRole('button', { name: 'World history', exact: true })
     await toggle.click()
     const panel = page.locator('.world-history')
+    const at = panel.getByLabel('As of scene')
+    await at.selectOption(news.id)
+    await panel.getByRole('button', { name: 'Saved Knowledge suggestions' }).click()
+    await panel.getByRole('button', { name: 'Use as proposal' }).click()
+    await expect(panel.getByLabel('After', { exact: true })).toHaveValue('Harbour closed')
+    await expect(panel.getByLabel('Change takes effect')).toHaveValue('')
+    await expect(panel.getByLabel('Learns in scene')).toHaveValue(news.id)
+    await expect(panel.getByLabel('Confirm as canon')).not.toBeChecked()
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(panel.locator('.wh-fact')).toHaveCount(0)
     await panel.getByRole('button', { name: 'Add fact' }).click()
     await panel.getByLabel('Codex entry').selectOption(harbour.id)
     await panel.getByLabel('Property').fill('Access')
@@ -37,7 +59,6 @@ test('world history follows a flashback without spoiling character knowledge or 
     await panel.getByLabel('Confirm as canon').check()
     await panel.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(panel.locator('.wh-status')).toHaveText('Canon')
-    const at = panel.getByLabel('As of scene')
     await at.selectOption(news.id)
     await expect(panel.locator('.wh-value strong')).toHaveText('Closed')
     await expect(panel.locator('.wh-fact')).toContainText('Rae · Known')
@@ -59,6 +80,11 @@ test('world history follows a flashback without spoiling character knowledge or 
       const engine = window as unknown as { getMapData?(): string; addPinAtCenter?: unknown }
       return engine.getMapData && engine.addPinAtCenter && JSON.parse(engine.getMapData()).id === id
     }, map.id)
+    await page.locator('.map-panel-add').click()
+    await frame.waitForFunction(() => {
+      const engine = window as unknown as { getMapData(): string }
+      return JSON.parse(engine.getMapData()).layers.length > 0
+    })
     await frame.evaluate(id => {
       const engine = window as unknown as { addPinAtCenter(label: string, type: string, id: string, colour: string): void }
       engine.addPinAtCenter('Port', 'location', id, '#ffffff')
@@ -70,10 +96,22 @@ test('world history follows a flashback without spoiling character knowledge or 
     await expect(badge).toHaveText('Access · Open')
     await expect(badge).toBeVisible()
     await page.screenshot({ path: info.outputPath('map-history.png') })
+    const layer = await frame.locator('.nv-pin-host').getAttribute('data-layer-id')
+    if (!layer) throw new Error('Expected pin on a map layer')
+    await panel.getByRole('button', { name: 'Edit', exact: true }).click()
+    await panel.getByLabel('Layer before').selectOption(layer)
+    await panel.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(badge).toBeVisible()
     await at.selectOption(news.id)
     await expect(badge).toHaveText('Access · Closed')
+    await expect(badge).toBeHidden()
+    await at.selectOption(undated.id)
+    await expect(badge).toBeVisible()
+    await at.selectOption(news.id)
+    await expect(badge).toBeHidden()
     await toggle.click()
     await expect(badge).toHaveCount(0)
+    await expect(frame.locator('.nv-pin-label')).toBeVisible()
     await expect(frame.locator('.nv-pin-label')).toHaveText('Port')
     const saved = await frame.evaluate(() => (window as unknown as { getMapData(): string }).getMapData())
     expect(saved).not.toContain('Access')

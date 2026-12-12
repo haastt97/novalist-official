@@ -1,3 +1,4 @@
+import { filterHistoryLayers } from './map-layers.js';
 import { mapState } from './map-state.js';
 import { handleMapPlacement } from './map-placement.js';
 import { sendMessage } from './map-messages.js';
@@ -119,7 +120,8 @@ export function startPinDrag(ev, pin, host) {
 }
 
 export function initializePinRendering() {
-    window.setWorldHistory = labels => {
+    window.setWorldHistory = (labels, hidden = []) => {
+        filterHistoryLayers(hidden);
         historyLabels = new Map(labels);
         mapState.pinOverlay.querySelectorAll('.nv-pin-host').forEach(updateHistory);
     };

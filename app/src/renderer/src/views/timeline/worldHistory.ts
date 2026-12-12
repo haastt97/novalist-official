@@ -10,7 +10,14 @@ export interface WorldScene {
   narrativeMode: string | null
 }
 
+export interface WorldLayer {
+  mapId: string
+  beforeLayerId: string | null
+  afterLayerId: string | null
+}
+
 export interface WorldFact {
+  layers?: WorldLayer[] | null
   id: string
   entityId: string
   property: string
@@ -82,4 +89,19 @@ export function valuesAt(facts: WorldFact[], at: WorldScene | undefined, scenes:
     const previous = evidence.findLast(f => knowledgeAt(event(f), at) === 'known')
     return { entityId, property, value: (previous?.after ?? evidence[0].before) || null, conflict, evidence }
   })
+}
+
+// Filter the displayed layers only. Missing evidence leaves manual visibility in control.
+export function hiddenLayersAt(values: WorldValue[], mapId: string): string[] {
+  const hidden = new Set<string>()
+  for (const { value, evidence, conflict } of values) {
+    if (value === null || conflict) continue
+    for (const fact of evidence) {
+      const rule = fact.layers?.find(l => l.mapId === mapId)
+      if (!rule) continue
+      if (rule.beforeLayerId && fact.before !== value) hidden.add(rule.beforeLayerId)
+      if (rule.afterLayerId && fact.after !== value) hidden.add(rule.afterLayerId)
+    }
+  }
+  return [...hidden]
 }

@@ -6,9 +6,15 @@ import { DesktopViewActions } from '../../shell/DesktopViewFrame'
 import { useUnsavedGuard } from '../../shell/useUnsavedGuard'
 import { useProjectStore } from '../../stores/projectStore'
 import { useShellStore } from '../../stores/shellStore'
-import type { MapDataT, MapWindow } from '../maps/mapModel'
-import { knowledgeAt, revealAt, valuesAt, type WorldFact, type WorldHistory, type WorldScene } from './worldHistory'
+import { walkNodes, type MapDataT, type MapWindow } from '../maps/mapModel'
+import { hiddenLayersAt, knowledgeAt, revealAt, valuesAt, type WorldFact, type WorldHistory, type WorldScene } from './worldHistory'
 import './world-history.css'
+
+interface KnowledgeSuggestion {
+  characterId: string
+  observed: boolean
+  text: string
+}
 
 interface MapContext {
   map?: MapDataT | null
@@ -77,7 +83,7 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
       const properties = values.filter(v => v.entityId === pin.entityId)
       if (properties.length) labels.push([pin.id, properties.map(v => v.property + ' · ' + (v.value ?? unknown)).join(' / ')])
     }
-    win.setWorldHistory(labels)
+    win.setWorldHistory(labels, map ? hiddenLayersAt(values, map.id) : [])
     return () => win.setWorldHistory?.([])
   }, [getWin, map, entities, values, unknown])
 
@@ -98,7 +104,7 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
   // Keep proposals and confirmations explicit, including on navigation.
   useUnsavedGuard(guardId, t('worldHistory.title'), !!editing, async () => {
     if (editing) await change(editing)
-  })
+  }, t('worldHistory.finishEdit'))
   const open = (id: string | null): React.JSX.Element | string => {
     if (!id) return unknown
     const s = scenes.get(id)
@@ -107,12 +113,14 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
     </button> : missing
   }
   const available = data?.entities.filter(e => !e.locked) ?? []
-  const add = (): void => {
+  const add = (suggestion?: KnowledgeSuggestion): void => {
     if (!at || !available.length) return
     setRemoving(undefined)
     setEditing({
-      id: '', entityId: available.find(e => e.id === filter)?.id ?? available[0].id,
-      property: '', before: '', after: '', confirmed: false, eventSceneId: at.id, revealSceneId: null, learners: []
+      id: '', entityId: available.find(e => e.id === (filter || suggestion?.characterId))?.id ?? available[0].id,
+      property: '', before: '', after: suggestion?.text ?? '', confirmed: false,
+      eventSceneId: suggestion ? '' : at.id, revealSceneId: null,
+      learners: suggestion ? [{ characterId: suggestion.characterId, sceneId: at.id }] : []
     })
   }
   const visible = (f: { entityId: string }): boolean => !filter || f.entityId === filter
@@ -120,7 +128,7 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}>
     <header className="wh-row">
       <h2 tabIndex={-1} ref={heading}>{t('worldHistory.title')}</h2>
-      {!editing && <button className="dialog-button" disabled={busy} onClick={() => setRefresh(n => n + 1)}>
+      {!editing && <button className="dialog-button" disabled={busy} onClick={() => { setData(undefined); setRemoving(undefined); setRefresh(n => n + 1) }}>
         {t('worldHistory.reload')}
       </button>}
       <button className="dialog-button" aria-label={t('dialog.close')} disabled={busy} onClick={close}><X size={16} /></button>
@@ -140,7 +148,7 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
             <option value="">{t('worldHistory.filter')}</option>
             {data.entities.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
-          <button className="dialog-button primary" disabled={!available.length || busy || data.readOnly} onClick={add}>
+          <button className="dialog-button primary" disabled={!available.length || busy || data.readOnly} onClick={() => add()}>
             {t('worldHistory.add')}
           </button>
         </div>
@@ -158,6 +166,8 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
           </div>
         })}
         {getWin && <p>{t('worldHistory.mapHint')}</p>}
+        {!data.readOnly && !!available.length && <KnowledgeSuggestions
+          key={JSON.stringify([data.revision, at.id])} data={data} sceneId={at.id} disabled={busy} add={add} />}
         <h3>{t('worldHistory.changes')}</h3>
         <p>{t('worldHistory.hint')}</p>
         {data.facts.filter(visible).map(f => {
@@ -191,20 +201,51 @@ function HistoryPanel({ map, getWin, close }: MapContext & { close(): void }): R
         })}
       </>}
     </>}
-    {data && editing && <FactEditor data={data} fact={editing} update={setEditing} busy={busy}
+    {data && editing && <FactEditor map={map} data={data} fact={editing} update={setEditing} busy={busy}
       cancel={() => { setError(''); setEditing(undefined) }}
       save={() => void change(editing).catch(() => {})} />}
   </aside>
 }
 
-function FactEditor({ data, fact, update, cancel, save, busy }: {
+function KnowledgeSuggestions({ data, sceneId, disabled, add }: {
+  data: WorldHistory; sceneId: string; disabled: boolean; add(s: KnowledgeSuggestion): void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const [results, setResults] = useState<KnowledgeSuggestion[]>()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const load = async (): Promise<void> => {
+    setError('')
+    setLoading(true)
+    try {
+      setResults(await rpc.request<KnowledgeSuggestion[]>('timeline/worldSuggestions', [data.revision, sceneId]))
+    } catch (e) { setError(String(e)) }
+    finally { setLoading(false) }
+  }
+  return <section>
+    <button type="button" className="dialog-button" disabled={loading || disabled}
+      onClick={() => results ? setResults(undefined) : void load()} aria-expanded={!!results}>
+      {t('worldHistory.suggestions')}
+    </button>
+    {error && <p className="wh-warning" role="alert">{error}</p>}
+    {results && <p>{t(results.length ? 'worldHistory.suggestionHint' : 'worldHistory.noSuggestions')}</p>}
+    {results?.map((item, i) => <div className="wh-value" key={i}>
+      <strong>{data.entities.find(e => e.id === item.characterId)?.name} · {t(item.observed ? 'worldHistory.observed' : 'worldHistory.heard')}</strong>
+      <p>{item.text}</p>
+      <button className="dialog-button" disabled={disabled} onClick={() => add(item)}>{t('worldHistory.use')}</button>
+    </div>)}
+  </section>
+}
+
+function FactEditor({ map, data, fact, update, cancel, save, busy }: {
+  map?: MapDataT | null
   data: WorldHistory; fact: WorldFact; update(f: WorldFact): void; cancel(): void; save(): void; busy: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   const characters = data.entities.filter(e => e.type === 'character')
   const scenePicker = (value: string | null, onChange: (id: string) => void, optional = false) =>
     <select required={!optional} className="dialog-input" value={value ?? ''} onChange={e => onChange(e.target.value)}>
-      {optional && <option value="">{t('worldHistory.unknown')}</option>}
+      {(optional || !value) && <option value="">{t(optional ? 'worldHistory.unknown' : 'worldHistory.chooseEvent')}</option>}
       {value && !data.scenes.some(s => s.id === value) && <option disabled value={value}>{t('worldHistory.missing')}</option>}
       {data.scenes.map(s => <option key={s.id} value={s.id}>{sceneLabel(s)}</option>)}
     </select>
@@ -251,6 +292,7 @@ function FactEditor({ data, fact, update, cancel, save, busy }: {
       {next && <button className="dialog-button" type="button" onClick={() => patch({
         learners: [...fact.learners, { characterId: next.id, sceneId: fact.eventSceneId }]
       })}>{t('worldHistory.addCharacter')}</button>}
+      {map && <LayerPickers map={map} fact={fact} change={layers => patch({ layers })} />}
       <label className="wh-confirm"><input type="checkbox" checked={fact.confirmed} onChange={e => patch({ confirmed: e.target.checked })} />
         {t('worldHistory.canon')}</label>
       <div className="wh-row">
@@ -259,4 +301,33 @@ function FactEditor({ data, fact, update, cancel, save, busy }: {
       </div>
     </fieldset>
   </form>
+}
+
+function LayerPickers({ map, fact, change }: {
+  map: MapDataT; fact: WorldFact; change(layers: WorldFact['layers']): void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const choices: { id: string; name: string }[] = []
+  walkNodes(map.layers, (layer, depth) => choices.push({ id: layer.id, name: '› '.repeat(depth) + layer.name }))
+  const rule = fact.layers?.find(l => l.mapId === map.id) ?? {
+    mapId: map.id, beforeLayerId: null, afterLayerId: null
+  }
+  const picker = (key: 'beforeLayerId' | 'afterLayerId', other: string | null) =>
+    <select className="dialog-input" value={rule[key] ?? ''} onChange={event => {
+      const updated = { ...rule, [key]: event.target.value || null }
+      const layers = fact.layers?.filter(l => l.mapId !== map.id) ?? []
+      if (updated.beforeLayerId || updated.afterLayerId) layers.push(updated)
+      change(layers)
+    }}>
+      <option value="">{t('worldHistory.noLayer')}</option>
+      {rule[key] && !choices.some(l => l.id === rule[key]) &&
+        <option disabled value={rule[key]}>{t('worldHistory.missing')}</option>}
+      {choices.map(l => <option key={l.id} disabled={l.id === other} value={l.id}>{l.name}</option>)}
+    </select>
+  return <>
+    <h3>{map.name}</h3>
+    <p>{t('worldHistory.layerHint')}</p>
+    <label>{t('worldHistory.beforeLayer')}{picker('beforeLayerId', rule.afterLayerId)}</label>
+    <label>{t('worldHistory.afterLayer')}{picker('afterLayerId', rule.beforeLayerId)}</label>
+  </>
 }

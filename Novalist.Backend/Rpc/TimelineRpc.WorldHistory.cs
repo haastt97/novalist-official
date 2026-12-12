@@ -12,8 +12,10 @@ public sealed record WorldSceneDto(string Id, string ChapterGuid, string Chapter
     int Position, string Date, long? Day, int? Minute, string? NarrativeMode);
 public sealed record WorldEntityDto(string Id, string Name, string Type, bool Locked);
 public sealed record WorldKnowledgeDto(string CharacterId, string SceneId);
+public sealed record WorldLayerDto(string MapId, string? BeforeLayerId, string? AfterLayerId);
 public sealed record WorldFactDto(string Id, string EntityId, string Property, string Before, string After,
-    string EventSceneId, string? RevealSceneId, WorldKnowledgeDto[] Learners, bool Confirmed);
+    string EventSceneId, string? RevealSceneId, WorldKnowledgeDto[] Learners, bool Confirmed,
+    WorldLayerDto[]? Layers = null);
 public sealed record WorldHistoryDto(string Revision, WorldSceneDto[] Scenes, WorldEntityDto[] Entities,
     WorldFactDto[] Facts, bool ReadOnly);
 
@@ -58,7 +60,7 @@ public sealed partial class TimelineRpc
         var raw = await _workspace.FileService.ExistsAsync(path) ? await _workspace.FileService.ReadTextAsync(path) : null;
         var file = raw == null ? new WorldHistoryFile(1, []) : JsonSerializer.Deserialize<WorldHistoryFile>(raw, HistoryJson);
         if (file is not { Version: 1 } || file.Facts.Any(f => f == null || string.IsNullOrWhiteSpace(f.Id)
-                || f.Learners.Any(k => k == null)) || file.Facts.DistinctBy(f => f.Id).Count() != file.Facts.Length)
+                || f.Layers?.Any(l => l == null) == true || f.Learners.Any(k => k == null)) || file.Facts.DistinctBy(f => f.Id).Count() != file.Facts.Length)
             throw new InvalidDataException("WorldHistory.json is invalid or newer than this version. It has not been changed.");
 
         var readOnly = false;
@@ -105,6 +107,10 @@ public sealed partial class TimelineRpc
     private static void ValidateFact(WorldHistoryDto history, WorldFactDto fact)
     {
         bool HasScene(string id) => history.Scenes.Count(s => s.Id == id) == 1;
+        if (fact.Layers is { } layers && (layers.Any(l => l == null || string.IsNullOrWhiteSpace(l.MapId)
+                || l.BeforeLayerId == l.AfterLayerId || l.BeforeLayerId == "" || l.AfterLayerId == "")
+                || layers.DistinctBy(l => l.MapId).Count() != layers.Length))
+            throw new InvalidOperationException("Choose distinct layers for the two states of each map.");
         if (string.IsNullOrWhiteSpace(fact.Property) || fact.Property.Length > 100 ||
             string.IsNullOrWhiteSpace(fact.After) || fact.After.Length > 500 || fact.Before is not { Length: <= 500 } ||
             history.Entities.Count(e => e.Id == fact.EntityId && !e.Locked) != 1 ||

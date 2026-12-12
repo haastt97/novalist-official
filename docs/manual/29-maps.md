@@ -17,6 +17,8 @@ The Maps view is a full authoring surface, laid out as:
 
 Link a pin to a Codex entry, then open **World history** at the top of Maps. Record and confirm a change as described in [World history](12-timeline.md#world-history). Choose **As of scene** to see that entry’s historical values below its 2D pins. **Find pin** centres the first matching pin on the current map. Layer visibility and zoom limits still apply.
 
+To change the drawing with the story, edit a fact in Maps. Select **Layer before** for artwork that matches its earlier value and **Layer after** for the later one. Either is optional. For example, put a barricade on its own layer and choose it under **Layer after** for a harbour closure. Leave the layer enabled in the map. The preview can hide it, but cannot override a hidden parent, zoom limits or an isolated element. Unknown or conflicting values leave the ordinary visibility settings in control. Each map can have its own choices.
+
 The preview follows the selected scene, including flashbacks. Close the panel to hide the values. The underlying pin label and the saved map stay unchanged. The 3D view does not display history badges.
 
 ## Managing maps

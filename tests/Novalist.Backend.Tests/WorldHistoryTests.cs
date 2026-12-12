@@ -56,6 +56,7 @@ public sealed class WorldHistoryTests : IDisposable
         Assert.True(before.Scenes[2].Day < before.Scenes[0].Day);
         var manifest = Path.Combine(_workspace.Projects.ActiveDraftRoot!, "scenes.json");
         var original = await File.ReadAllTextAsync(manifest);
+        fact = fact with { Layers = [new("coast", "summer", "winter")] };
         var created = await _timeline.ChangeWorldFactAsync(before.Revision, fact);
         var saved = Assert.Single(created.Facts);
         Assert.NotEmpty(saved.Id);
@@ -66,6 +67,7 @@ public sealed class WorldHistoryTests : IDisposable
         await _workspace.OpenProjectAsync(projects.ProjectRoot!);
         var reopened = await _timeline.WorldHistoryAsync();
         Assert.Equal(fact.EventSceneId, Assert.Single(reopened.Facts).EventSceneId);
+        Assert.Equal(fact.Layers, reopened.Facts[0].Layers);
         Assert.Equal("Quarantine", reopened.Scenes[0].Title);
         var source = projects.ActiveBook!.ActiveDraftId;
         var copy = await projects.CreateDraftAsync("Copy", source);
@@ -91,6 +93,8 @@ public sealed class WorldHistoryTests : IDisposable
             fact with { RevealSceneId = "missing" }, fact with { EntityId = "missing" },
             fact with { Learners = [new(_port.Id, fact.EventSceneId)] },
             fact with { Learners = [fact.Learners[0], fact.Learners[0]] },
+            fact with { Layers = [new("coast", "port", "port")] },
+            fact with { Layers = [new("coast", "port", null), new("coast", null, "other")] },
             fact with { Id = "missing" }
         })
             await Assert.ThrowsAsync<InvalidOperationException>(() => _timeline.ChangeWorldFactAsync(revision, invalid));

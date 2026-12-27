@@ -121,6 +121,21 @@ async function ensureJournalDirectory(path: string) {
   await syncDirectory(dirname(path))
 }
 
+async function checkJournalDirectories(root: string, directory: string) {
+  try {
+    if (!(await lstat(dirname(root))).isDirectory()) throw new Error('Invalid private profile directory.')
+    for (const path of [root, directory]) {
+      const entry = await lstat(path).catch(error => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        return undefined
+      })
+      if (entry && !entry.isDirectory()) throw new Error('Invalid writing task directory.')
+    }
+  } catch {
+    throw new Error('Cannot prepare the local writing task journal.')
+  }
+}
+
 async function prepareJournal(root: string, directory: string) {
   try {
     if (!(await lstat(dirname(root))).isDirectory()) throw new Error('Invalid private profile directory.')
@@ -207,6 +222,7 @@ async function applyGoal(api: GoalTasks, options: SyncOptions, journalDirectory:
   const supplied = link?.marker === marker && link.listId === listId ? link : undefined
   if (supplied && !validTaskId(supplied.taskId))
     throw new Error('Invalid linked writing task ID.')
+  await checkJournalDirectories(journalDirectory, directory)
   const storedId = await readLinkedId(directory)
   if (storedId && supplied && storedId !== supplied.taskId)
     throw new Error('Writing task links disagree. Review the selected list.')

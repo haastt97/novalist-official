@@ -414,11 +414,14 @@ test('damaged or conflicting links fail closed without recording private content
   assert.deepEqual(calls, [])
 })
 
-test('an unavailable local journal cannot authorize an insert', async () => {
-  const { api, options, tasks } = fixture()
+test('an unavailable local journal fails before any remote request', async () => {
+  const { api, options, calls, tasks } = fixture()
   const path = join(mkdtempSync(join(scratch, 'blocked-profile-')), 'writing-task-links')
   writeFileSync(path, 'private')
-  await assert.rejects(syncWritingGoal(api, { ...options, journalDirectory: path }), /local writing task link/)
+  await assert.rejects(syncWritingGoal(api, { ...options, journalDirectory: path }), {
+    message: 'Cannot prepare the local writing task journal.',
+  })
   await assert.rejects(syncWritingGoal(api, { ...options, journalDirectory: 'relative' }), /private writing task directory/)
+  assert.deepEqual(calls, [])
   assert.equal(tasks.length, 0)
 })

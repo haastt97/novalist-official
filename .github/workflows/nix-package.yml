@@ -30,7 +30,7 @@ jobs:
     steps:
       # On pull_request this is the proposed merge result, not the bare head.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -52,7 +52,13 @@ jobs:
           gc-max-store-size-linux: 8G
 
       - name: Install devenv
-        run: nix profile add nixpkgs#devenv
+        # Bootstrap from the same nixpkgs source as the locked devenv inputs.
+        # A moving registry can break the CLI before the package is evaluated.
+        run: |
+          revision=$(jq -er '.nodes["nixpkgs-src"].locked
+            | select(.type == "github" and .owner == "NixOS" and .repo == "nixpkgs")
+            | .rev | select(test("^[0-9a-f]{40}$"))' devenv.lock)
+          nix profile add "github:NixOS/nixpkgs/${revision}#devenv"
 
       - name: Build the package
         run: devenv --no-tui build outputs.novalist

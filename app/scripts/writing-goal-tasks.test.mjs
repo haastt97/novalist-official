@@ -1,11 +1,25 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { googleGoalTasks, syncWritingGoal } from '../src/main/writing-goal-tasks.ts'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createWritingGoalWriter, googleGoalTasks } from '../src/main/writing-goal-tasks.ts'
+
+const scratch = mkdtempSync(join(tmpdir(), 'novalist-goal-test-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+async function syncWritingGoal(api, { journalDirectory, ...options }) {
+  return createWritingGoalWriter(dirname(journalDirectory), () => true)(api, options)
+}
 
 function fixture() {
   const tasks = []
   const calls = []
+  const journalDirectory = join(mkdtempSync(join(scratch, 'profile-')), 'writing-task-links')
+  mkdirSync(journalDirectory)
   const options = {
+    journalDirectory,
     accountId: 'private-account', bookId: 'private-book', listId: 'selected', period: 'daily', today: '2028-02-27', selected: true,
     totals: {
       dailyGoalTarget: 500, dailyGoalCurrent: 32, week: { current: 1000, goal: 2000 },
@@ -45,7 +59,8 @@ test('same task ID survives a changed target, another device, and completion', a
   assert.deepEqual(await syncWritingGoal(api, { ...options, link }), link)
   assert.equal(tasks[0].title,'Daily writing goal · 800 words')
   options.totals.dailyGoalCurrent = 800
-  assert.deepEqual(await syncWritingGoal(api, options), link)
+  const anotherDevice = fixture().options.journalDirectory
+  assert.deepEqual(await syncWritingGoal(api, { ...options, journalDirectory: anotherDevice }), link)
   assert.equal(tasks[0].status, 'completed')
   assert.equal(tasks[0].notes, link.marker + '\nKeep my notes')
   assert.equal(tasks.length, 1)
@@ -200,6 +215,7 @@ test('malformed JSON cannot echo private task text in a sync error', async () =>
 
 test('one account cannot clear an uncertain write in a second account', async () => {
   const a = fixture(), b = fixture()
+  b.options.journalDirectory = a.options.journalDirectory
   b.options.accountId = 'another-private-account'
   const late = { ...a.api, async insert() { throw new Error('timeout') } }
   await assert.rejects(syncWritingGoal(late, a.options), /timeout/)
@@ -223,4 +239,186 @@ test('confirmed authorization rejection allows a fresh attempt', async () => {
   await assert.rejects(syncWritingGoal(api, options), /403/)
   assert.equal((await syncWritingGoal(api, options)).taskId, 'granted')
   assert.equal(posts, 2)
+})
+
+function syncInNewProcessWithEmptyList(options, holdsProfile = true) {
+  const script = `
+    const { dirname } = await import('node:path')
+    const { createWritingGoalWriter } = await import(process.argv[1])
+    const { journalDirectory, ...options } = JSON.parse(process.argv[2])
+    const writer = createWritingGoalWriter(dirname(journalDirectory), () => process.argv[3] === 'true')
+    let posts = 0
+    let gets = 0
+    let message = ''
+    const api = {
+      async listPage() { gets++; return {} },
+      async insert() { posts++; throw new Error('second POST') }
+    }
+    try { await writer(api, options) }
+    catch (error) { message = error.message }
+    process.stdout.write(JSON.stringify({posts, gets, message}))`
+  const output = execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script,
+    import.meta.resolve('../src/main/writing-goal-tasks.ts'), JSON.stringify(options), String(holdsProfile)],
+    { encoding: 'utf8', timeout: 10000 })
+  const result = JSON.parse(output)
+  assert.equal(result.posts, 0)
+  if (!holdsProfile) assert.equal(result.gets, 0)
+  return result.message
+}
+
+test('a fresh desktop process cannot reinsert a pending or missing linked task', async () => {
+  const { api, options, tasks } = fixture()
+  let finish
+  const delayed = { ...api, async insert(...args) {
+    finish = () => api.insert(...args)
+    throw new Error('timeout')
+  } }
+  await assert.rejects(syncWritingGoal(delayed, options), /timeout/)
+  assert.match(syncInNewProcessWithEmptyList(options), /unconfirmed/)
+  await finish()
+  const link = await syncWritingGoal(api, options)
+  assert.equal(link.taskId, tasks[0].id)
+  assert.match(syncInNewProcessWithEmptyList(options), /missing/)
+  assert.equal(tasks.length, 1)
+})
+
+test('a supplied link survives missing remote state and restart', async () => {
+  const { api, options } = fixture()
+  const link = await syncWritingGoal(api, options)
+  const fresh = fixture()
+  await assert.rejects(syncWritingGoal(fresh.api, { ...fresh.options, link }), /missing/)
+  assert.match(syncInNewProcessWithEmptyList(fresh.options), /missing/)
+  assert.equal(fresh.tasks.length, 0)
+})
+
+test('invalid supplied task IDs fail before lookup or creation', async () => {
+  const { api, options } = fixture()
+  const link = await syncWritingGoal(api, options)
+  const fresh = fixture()
+  for (const taskId of ['', ' ', '.', '..', '\ud800']) {
+    await assert.rejects(syncWritingGoal(fresh.api, {
+      ...fresh.options, link: { ...link, taskId }
+    }), /Invalid linked writing task ID/)
+  }
+  assert.deepEqual(fresh.calls, [])
+  assert.deepEqual(readdirSync(fresh.options.journalDirectory), [])
+})
+
+test('a second desktop process cannot adopt a link during a POST', async () => {
+  const { api, options } = fixture()
+  const attached = await syncWritingGoal(api, options)
+  const fresh = fixture()
+  const delayed = googleGoalTasks(async (_, init) => {
+    if (init.method === 'GET') return Response.json({})
+    assert.match(syncInNewProcessWithEmptyList({ ...fresh.options, link: attached }, false), /cannot update/)
+    return Response.json({}, { status: 403 })
+  })
+  await assert.rejects(syncWritingGoal(delayed, fresh.options), /403/)
+  assert.match(syncInNewProcessWithEmptyList({ ...fresh.options, link: attached }), /missing/)
+  assert.match(syncInNewProcessWithEmptyList(fresh.options), /missing/)
+})
+
+test('a new process cannot create again after a crash during a POST', () => {
+  const { options } = fixture()
+  const script = `
+    const { dirname } = await import('node:path')
+    const { createWritingGoalWriter } = await import(process.argv[1])
+    const { journalDirectory, ...options } = JSON.parse(process.argv[2])
+    const writer = createWritingGoalWriter(dirname(journalDirectory), () => true)
+    await writer({ async listPage() { return {} }, async insert() { process.exit(73) } }, options)`
+  assert.throws(() => execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script,
+    import.meta.resolve('../src/main/writing-goal-tasks.ts'), JSON.stringify(options)],
+  { encoding: 'utf8', timeout: 10000 }), error => error.status === 73)
+  assert.match(syncInNewProcessWithEmptyList(options), /unconfirmed/)
+})
+
+test('a queued update uses a snapshot of its target', async () => {
+  const { api, options, tasks, calls } = fixture()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const delayed = { ...api, async listPage(...args) {
+    await gate
+    return api.listPage(...args)
+  } }
+  const first = syncWritingGoal(delayed, options)
+  options.totals.dailyGoalTarget = 700
+  const second = syncWritingGoal(api, options)
+  options.totals.dailyGoalTarget = 900
+  release()
+  await Promise.all([first, second])
+  assert.deepEqual(calls.filter(call => call.body).map(call => call.body.title),
+    ['Daily writing goal · 500 words', 'Daily writing goal · 700 words'])
+  assert.equal(tasks.length, 1)
+})
+
+test('cancelling after lookup and before dispatch leaves retries available', async () => {
+  const { api, options, tasks } = fixture()
+  const controller = new AbortController()
+  const cancelled = {
+    ...api,
+    async listPage(...args) {
+      const response = await api.listPage(...args)
+      if (!response.nextPageToken) controller.abort()
+      return response
+    },
+  }
+  await assert.rejects(syncWritingGoal(cancelled, { ...options, signal: controller.signal }), /cancelled/)
+  assert.deepEqual(readdirSync(options.journalDirectory), [])
+  assert.equal(tasks.length, 0)
+  assert.equal((await syncWritingGoal(api, options)).taskId, tasks[0].id)
+})
+
+test('cancelling after durable reservation clears it before any POST', async () => {
+  const { api, options, tasks } = fixture()
+  const pending = () => readdirSync(options.journalDirectory).some(key =>
+    existsSync(join(options.journalDirectory, key, 'create.pending')))
+  const boundarySignal = { get aborted() { return pending() } }
+  await assert.rejects(syncWritingGoal(api, { ...options, signal: boundarySignal }), /cancelled/)
+  assert.equal(tasks.length, 0)
+  assert.equal(pending(), false)
+  assert.equal((await syncWritingGoal(api, options)).taskId, tasks[0].id)
+})
+
+test('an interrupted first adoption still blocks creation from a stale empty list', async () => {
+  const source = fixture()
+  const link = await syncWritingGoal(source.api, source.options)
+  const { options } = fixture()
+  const script = `
+    const { createRequire, syncBuiltinESMExports } = await import('node:module')
+    const { dirname } = await import('node:path')
+    const fs = createRequire(process.argv[1])('node:fs/promises')
+    fs.rename = async () => process.exit(74)
+    syncBuiltinESMExports()
+    const { createWritingGoalWriter } = await import(process.argv[1])
+    const { journalDirectory, ...options } = JSON.parse(process.argv[2])
+    const writer = createWritingGoalWriter(dirname(journalDirectory), () => true)
+    await writer({ async listPage() { return {} } }, options)`
+  const module = new URL('../src/main/writing-goal-tasks.ts', import.meta.url).href
+  assert.throws(() => execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script,
+    module, JSON.stringify({ ...options, link })], { encoding: 'utf8', timeout: 10000 }),
+  error => error.status === 74)
+  assert.match(syncInNewProcessWithEmptyList(options), /unconfirmed/)
+})
+
+test('damaged or conflicting links fail closed without recording private content', async () => {
+  const { api, options, calls } = fixture()
+  const link = await syncWritingGoal(api, options)
+  const [key] = readdirSync(options.journalDirectory)
+  assert.match(key, /^[0-9a-f]{64}$/)
+  const record = join(options.journalDirectory, key, 'link.json')
+  assert.equal(readFileSync(record, 'utf8'), JSON.stringify(link.taskId))
+  calls.length = 0
+  await assert.rejects(syncWritingGoal(api, { ...options, link: { ...link, taskId: 'wrong' } }), /disagree/)
+  writeFileSync(record, 'private-corrupted-data')
+  await assert.rejects(syncWritingGoal(api, options), { message: 'Cannot read the local writing task link.' })
+  assert.deepEqual(calls, [])
+})
+
+test('an unavailable local journal cannot authorize an insert', async () => {
+  const { api, options, tasks } = fixture()
+  const path = join(mkdtempSync(join(scratch, 'blocked-profile-')), 'writing-task-links')
+  writeFileSync(path, 'private')
+  await assert.rejects(syncWritingGoal(api, { ...options, journalDirectory: path }), /local writing task link/)
+  await assert.rejects(syncWritingGoal(api, { ...options, journalDirectory: 'relative' }), /private writing task directory/)
+  assert.equal(tasks.length, 0)
 })

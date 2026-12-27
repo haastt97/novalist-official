@@ -1,7 +1,9 @@
 // Desktop-side boundary. The caller supplies an authenticated, account-bound
 // transport, a stable opaque book identifier, and the writer's local ISO day.
 // Never pass the full dashboard, project name or manuscript to the transport.
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
 
 export type Period = 'daily' | 'weekly' | 'monthly' | 'project'
 type Horizon = { current: number, goal: number }
@@ -54,11 +56,12 @@ function goal(period: Period, totals: GoalTotals, day: string) {
   }
 }
 
-async function findTask(api: GoalTasks, listId: string, marker: string, linkedId?: string) {
+async function findTask(api: GoalTasks, listId: string, marker: string, linkedId?: string, signal?: AbortSignal) {
   let task: Task | undefined
   const seen = new Set<string>()
   let pageToken: string | undefined
   do {
+    checkCancellation(signal)
     const page: Page = await api.listPage(listId, { showCompleted: true, showHidden: true,
       maxResults: 100, pageToken })
     for (const item of page.items ?? []) {
@@ -75,19 +78,117 @@ async function findTask(api: GoalTasks, listId: string, marker: string, linkedId
   return task
 }
 
-/**
- * Sync one opted-in period. Persist the returned link in the account's local
- * settings. A lost response or a second device can recover by the same marker.
- * Simultaneous first writes from different devices are not atomic.
- */
 type SyncOptions = {
   accountId: string, bookId: string, listId: string, period: Period, today: string, totals: GoalTotals,
-  selected: boolean, link?: TaskLink
+  selected: boolean, link?: TaskLink, signal?: AbortSignal
 }
 
-async function applyGoal(api: GoalTasks, options: SyncOptions): Promise<TaskLink | undefined> {
-  const { accountId, bookId, listId, period, today, totals, selected, link } = options
+function validTaskId(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim() || value === '.' || value === '..') return false
+  try { encodeURIComponent(value); return true } catch { return false }
+}
+
+function checkCancellation(signal: AbortSignal | undefined) {
+  if (signal?.aborted) throw new Error('Writing task sync cancelled.')
+}
+
+// A pending file records an uncertain create. A separate confirmed record
+// allows recovery once Google lists the task.
+async function readLinkedId(directory: string): Promise<string | undefined> {
+  try {
+    const id: unknown = JSON.parse(await readFile(join(directory, 'link.json'), 'utf8'))
+    if (validTaskId(id)) return id
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+  }
+  throw new Error('Cannot read the local writing task link.')
+}
+
+async function syncDirectory(path: string) {
+  // Windows does not expose directory fsync through Node. Exclusive creation
+  // protects against desktop process exits there.
+  if (process.platform === 'win32') return
+  const directory = await open(path, 'r')
+  try { await directory.sync() } finally { await directory.close() }
+}
+
+async function ensureJournalDirectory(path: string) {
+  try {
+    await mkdir(path, { mode: 0o700 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await lstat(path)).isDirectory()) throw error
+  }
+  await syncDirectory(dirname(path))
+}
+
+async function prepareJournal(root: string, directory: string) {
+  try {
+    if (!(await lstat(dirname(root))).isDirectory()) throw new Error('Invalid private profile directory.')
+    await ensureJournalDirectory(root)
+    await ensureJournalDirectory(directory)
+  } catch {
+    throw new Error('Cannot prepare the local writing task journal.')
+  }
+}
+
+async function rememberId(directory: string, id: string) {
+  if (!validTaskId(id)) throw new Error('Invalid linked writing task ID.')
+  const prior = await readLinkedId(directory)
+  if (prior === id) return
+  if (prior) throw new Error('Writing task links disagree. Review the selected list.')
+  // First-time adoption can also be interrupted before publishing link.json.
+  await reservePending(directory, true)
+  const temporary = join(directory, randomUUID() + '.tmp')
+  let created = false
+  try {
+    const file = await open(temporary, 'wx', 0o600)
+    created = true
+    try {
+      await file.writeFile(JSON.stringify(id), 'utf8')
+      await file.sync()
+    } finally { await file.close() }
+    // The profile lock and local queue give this path one writer.
+    await rename(temporary, join(directory, 'link.json'))
+    await syncDirectory(directory)
+  } catch {
+    throw new Error('Cannot confirm the local writing task link.')
+  } finally {
+    if (created) await unlink(temporary).catch(() => {})
+  }
+}
+
+async function clearPending(path: string) {
+  try {
+    await unlink(path)
+    await syncDirectory(dirname(path))
+  } catch {
+    throw new Error('Cannot clear the local writing task reservation. Check the list before retrying.')
+  }
+}
+
+async function reservePending(directory: string, allowExisting = false) {
+  const pending = join(directory, 'create.pending')
+  let owned = false
+  try {
+    const reservation = await open(pending, 'wx', 0o600)
+    owned = true
+    try { await reservation.sync() } finally { await reservation.close() }
+    await syncDirectory(directory)
+  } catch (error) {
+    if (owned) await clearPending(pending)
+    else if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      if (allowExisting) return pending
+      throw new Error('Writing task creation unconfirmed. Check the list before retrying.')
+    }
+    throw new Error('Cannot record writing task creation locally.')
+  }
+  return pending
+}
+
+async function applyGoal(api: GoalTasks, options: SyncOptions, journalDirectory: string): Promise<TaskLink | undefined> {
+  const { accountId, bookId, listId, period, today, totals, selected, link, signal } = options
   if (!selected) return link
+  checkCancellation(signal)
   if (!accountId.trim() || (link && link.accountId !== accountId))
     throw new Error('Check the Google Tasks account before syncing.')
   if (!bookId.trim() || !listId.trim()) throw new Error('Choose a book and a task list.')
@@ -100,10 +201,26 @@ async function applyGoal(api: GoalTasks, options: SyncOptions): Promise<TaskLink
   // Editing a project deadline updates the same task. Other periods roll over.
   const identity = JSON.stringify([bookId, period, period === 'project' ? '' : due.slice(0, 10)])
   const marker = 'Novalist goal ' + createHash('sha256').update(identity).digest('hex')
-  const linkedId = link?.marker === marker && link.listId === listId ? link.taskId : undefined
-  const existing = await findTask(api, listId, marker, linkedId)
-  const insertKey = JSON.stringify([accountId, listId, marker])
-  if (existing) uncertainInserts.delete(insertKey)
+  if (!isAbsolute(journalDirectory)) throw new Error('Choose a private writing task directory.')
+  const key = createHash('sha256').update(JSON.stringify([accountId, listId, marker])).digest('hex')
+  const directory = join(journalDirectory, key)
+  const supplied = link?.marker === marker && link.listId === listId ? link : undefined
+  if (supplied && !validTaskId(supplied.taskId))
+    throw new Error('Invalid linked writing task ID.')
+  const storedId = await readLinkedId(directory)
+  if (storedId && supplied && storedId !== supplied.taskId)
+    throw new Error('Writing task links disagree. Review the selected list.')
+  if (!storedId && supplied) {
+    await prepareJournal(journalDirectory, directory)
+    await rememberId(directory, supplied.taskId)
+  }
+  const linkedId = storedId ?? supplied?.taskId
+  const existing = await findTask(api, listId, marker, linkedId, signal)
+  if (existing && !linkedId) {
+    await prepareJournal(journalDirectory, directory)
+    await rememberId(directory, existing.id)
+  }
+  checkCancellation(signal)
   const changes: Change = {}
   if (existing?.title !== title) changes.title = title
   if (existing?.due?.slice(0, 10) !== due.slice(0, 10)) changes.due = due
@@ -113,39 +230,62 @@ async function applyGoal(api: GoalTasks, options: SyncOptions): Promise<TaskLink
   if (!existing) {
     // A timed-out POST can still commit after the next list response. Only
     // reconnect to a matching task until the writer can verify its absence.
-    if (uncertainInserts.has(insertKey)) throw new Error('Writing task creation unconfirmed. Check the list before retrying.')
-    uncertainInserts.add(insertKey)
+    await prepareJournal(journalDirectory, directory)
+    const pending = await reservePending(directory)
+    let dispatched = false
     try {
+      checkCancellation(signal)
+      dispatched = true
       result = await api.insert(listId, { ...changes, notes: marker })
     } catch (error) {
-      if (error instanceof RejectedInsert) uncertainInserts.delete(insertKey)
+      if (!dispatched || error instanceof RejectedInsert) await clearPending(pending)
       throw error
     }
-  } else if (Object.keys(changes).length) result = await api.patch(listId, existing.id, changes)
-  else result = existing
-  if (!result.id || (existing && result.id !== existing.id)) throw new Error('Unexpected writing task response.')
-  uncertainInserts.delete(insertKey)
+  } else if (Object.keys(changes).length) {
+    checkCancellation(signal)
+    result = await api.patch(listId, existing.id, changes)
+  } else result = existing
+  if (!validTaskId(result.id) || (existing && result.id !== existing.id))
+    throw new Error('Unexpected writing task response.')
+  if (!existing) await rememberId(directory, result.id)
   return { accountId, listId, taskId: result.id, marker }
 }
 
-// A single desktop process can receive overlapping dashboard refreshes. Do
-// the marker lookup after any previous write, including an uncertain response.
-// Session-local. The account integration must also persist unresolved
-// markers across restarts before enabling automatic synchronization.
-const uncertainInserts = new Set<string>()
+// Serialize all operations on the goal, including reading and publishing links.
 const inFlight = new Map<string, Promise<void>>()
 
-export async function syncWritingGoal(api: GoalTasks, options: SyncOptions): Promise<TaskLink | undefined> {
-  if (!options.selected) return options.link
-  const key = JSON.stringify([options.accountId, options.bookId, options.listId, options.period])
-  const previous = inFlight.get(key) ?? Promise.resolve()
-  const result = previous.then(() => applyGoal(api, options))
-  const settled = result.then(() => {}, () => {})
-  inFlight.set(key, settled)
-  try {
-    return await result
-  } finally {
-    if (inFlight.get(key) === settled) inFlight.delete(key)
+/**
+ * Create the app-owned writer only from the Electron main process holding
+ * the profile's single-instance lock. Use its existing userData directory.
+ * Independent devices need coordination before enabling creation.
+ */
+export function createWritingGoalWriter(profileDirectory: string, ownsProfileLock: () => boolean) {
+  if (!isAbsolute(profileDirectory)) throw new Error('Choose a private writing task directory.')
+  const journalDirectory = join(profileDirectory, 'writing-task-links')
+  return async function syncWritingGoal(api: GoalTasks, options: SyncOptions): Promise<TaskLink | undefined> {
+    if (!options.selected) return options.link
+    if (!ownsProfileLock()) throw new Error('This window cannot update writing tasks.')
+    const t = options.totals
+    const snapshot = {
+      ...options,
+      link: options.link && { ...options.link },
+      totals: { dailyGoalTarget: t.dailyGoalTarget, dailyGoalCurrent: t.dailyGoalCurrent,
+        week: { ...t.week }, month: { ...t.month }, projectGoalTarget: t.projectGoalTarget,
+        totalWords: t.totalWords, deadline: t.deadline },
+    }
+    const key = JSON.stringify([journalDirectory, options.accountId, options.bookId, options.listId, options.period])
+    const previous = inFlight.get(key) ?? Promise.resolve()
+    const result = previous.then(() => {
+      if (!ownsProfileLock()) throw new Error('This window cannot update writing tasks.')
+      return applyGoal(api, snapshot, journalDirectory)
+    })
+    const settled = result.then(() => {}, () => {})
+    inFlight.set(key, settled)
+    try {
+      return await result
+    } finally {
+      if (inFlight.get(key) === settled) inFlight.delete(key)
+    }
   }
 }
 
